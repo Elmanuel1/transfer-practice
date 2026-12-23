@@ -1,17 +1,14 @@
 package com.example.transfers.apis.exchangerate;
 
+import com.example.transfers.clients.CacheResult.Unavailable;
 import com.example.transfers.clients.ExchangeRateCache;
 import com.example.transfers.clients.ExchangeRateProvider;
 import com.example.transfers.models.exchangerate.ExchangeRate;
 import com.example.transfers.services.exchangerate.ExchangeRateService;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.retry.RetryPolicy;
-import org.springframework.core.retry.RetryTemplate;
-import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,12 +17,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class ExchangeRateJob {
-
-    private static final RetryTemplate RETRY = new RetryTemplate(RetryPolicy.builder()
-            .maxRetries(3)
-            .delay(Duration.ofMillis(100))
-            .multiplier(2)
-            .build());
 
     private final ExchangeRateProvider provider;
     private final ExchangeRateService rates;
@@ -44,11 +35,9 @@ class ExchangeRateJob {
             // Saved first: a lookup between a delete and the save would put the old rate back in the cache.
             rates.save(fetched);
             metrics.saved(fetched);
-            try {
-                RETRY.invoke(() -> cache.deleteAll(fetched));
-            } catch (DataAccessException exception) {
+            if (cache.deleteAll(fetched) instanceof Unavailable(RuntimeException cause)) {
                 metrics.invalidationFailed();
-                log.warn("The old rates in the cache are used until they expire", exception);
+                log.warn("The old rates in the cache are used until they expire", cause);
             }
             log.info("Fetched {} exchange rates", fetched.size());
         } catch (RuntimeException exception) {

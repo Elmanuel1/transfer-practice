@@ -203,9 +203,10 @@ between would put the old rate back. The job does not look for the rates that ch
 one costs a single read of the database every minute. A delete is tried 4 times. When all fail, the old
 rates count until their copies expire, so for at most 60 seconds, and the next run deletes them again. The same
 happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
-writes it to Redis just after the delete. A lookup in the cache is `Found`, `Missing` or
-`Unavailable` with its cause, so the service cannot mistake a Redis that is down for a rate that is not cached: it logs a
-warning and reads the database.
+writes it to Redis just after the delete. Each call to the cache returns a
+`CacheResult`: `Found`, `Missing` or `Unavailable` for a read, `Done` or `Unavailable` for a write. So nobody can mistake a
+Redis that is down for a rate that is not cached, and code that ignores the result does not compile. A lookup then logs a
+warning and reads the database, and the job counts the failed delete.
 
 **Size of the rate table**: every fetch adds a row per pair, 1,440 a day. A row takes about 160 bytes with its indexes, so
 6 pairs make 3.2 million rows and 0.5 GB a year, and 32 million rows and 5 GB in ten years. A test with 7.9 million rows on

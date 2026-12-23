@@ -1,9 +1,9 @@
 package com.example.transfers.services.exchangerate;
 
 import com.example.transfers.clients.ExchangeRateCache;
-import com.example.transfers.clients.ExchangeRateCache.Lookup.Found;
-import com.example.transfers.clients.ExchangeRateCache.Lookup.Missing;
-import com.example.transfers.clients.ExchangeRateCache.Lookup.Unavailable;
+import com.example.transfers.clients.CacheResult.Found;
+import com.example.transfers.clients.CacheResult.Missing;
+import com.example.transfers.clients.CacheResult.Unavailable;
 import com.example.transfers.config.ExchangeRateProperties;
 import com.example.transfers.exception.ExchangeRatesUnavailableException;
 import com.example.transfers.exception.MissingExchangeRateException;
@@ -33,7 +33,9 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
             // Too old in the cache is not the end: the database can have a newer one.
             case Found _, Missing _ -> {
                 ExchangeRate newest = findInDatabase(from, to, now);
-                cache.save(newest);
+                if (cache.save(newest) instanceof Unavailable(RuntimeException cause)) {
+                    log.warn("The cache is down, the exchange rate from {} to {} is not cached", from, to, cause);
+                }
                 yield newest.rate();
             }
             case Unavailable(RuntimeException cause) -> {

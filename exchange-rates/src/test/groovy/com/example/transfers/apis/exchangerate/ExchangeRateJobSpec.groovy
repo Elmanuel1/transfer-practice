@@ -1,11 +1,11 @@
 package com.example.transfers.apis.exchangerate
 
+import com.example.transfers.clients.CacheResult
 import com.example.transfers.clients.ExchangeRateCache
 import com.example.transfers.clients.ExchangeRateProvider
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import org.springframework.data.redis.RedisConnectionFailureException
 import spock.lang.Specification
 
 import java.time.Instant
@@ -36,28 +36,11 @@ class ExchangeRateJobSpec extends Specification {
         1 * rates.save([toEuro, toYen])
 
         then:
-        1 * cache.deleteAll([toEuro, toYen])
+        1 * cache.deleteAll([toEuro, toYen]) >> new CacheResult.Done()
         failures() == 0
     }
 
-    def "a delete that fails once is tried again, and is no failure"() {
-        given:
-        provider.fetchAll(_) >> [toEuro]
-        def attempts = 0
-
-        when:
-        job.fetch()
-
-        then:
-        2 * cache.deleteAll([toEuro]) >> {
-            if (++attempts == 1) {
-                throw new RedisConnectionFailureException('down')
-            }
-        }
-        failures() == 0
-    }
-
-    def "a delete that keeps failing is counted, and the next run tries again"() {
+    def "a failed delete is counted, and the next run tries again"() {
         given:
         provider.fetchAll(_) >> [toEuro]
 
@@ -65,7 +48,7 @@ class ExchangeRateJobSpec extends Specification {
         2.times { job.fetch() }
 
         then:
-        8 * cache.deleteAll([toEuro]) >> { throw new RedisConnectionFailureException('down') }
+        2 * cache.deleteAll([toEuro]) >> new CacheResult.Unavailable(new IllegalStateException('down'))
         failures() == 2
     }
 
