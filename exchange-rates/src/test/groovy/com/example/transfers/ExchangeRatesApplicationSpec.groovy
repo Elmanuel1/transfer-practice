@@ -66,7 +66,8 @@ class ExchangeRatesApplicationSpec extends Specification {
     def "it sends the metrics that the alarms need"() {
         expect:
         eventually {
-            RECEIVED.any { it.contains('exchange.rates.age') && it.contains('exchange.rates.invalidation.failures') }
+            RECEIVED.any { it.contains('exchange.rates.age') && it.contains('exchange.rates.invalidation.failures')
+                    && it.contains('exchange.rates.fetch.failures') }
         }
     }
 

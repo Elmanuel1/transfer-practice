@@ -26,6 +26,7 @@ class ExchangeRateJob {
     private final ExchangeRateProvider provider;
     private final ExchangeRateService rates;
     private final ExchangeRateCache cache;
+    private final Counter failedFetches;
     private final Counter failedInvalidations;
 
     // The oldest one, so one pair that the provider stopped updating shows too. Until the first save, the start: an app
@@ -37,6 +38,8 @@ class ExchangeRateJob {
         this.provider = provider;
         this.rates = rates;
         this.cache = cache;
+        failedFetches = metrics.counter(
+                "exchange.rates.fetch.failures", "Fetches after which no new exchange rate was saved");
         failedInvalidations = metrics.counter(
                 "exchange.rates.invalidation.failures",
                 "Fetches after which the old rates could not be deleted from the cache");
@@ -61,6 +64,7 @@ class ExchangeRateJob {
             Instant now = Instant.now();
             List<ExchangeRate> fetched = provider.fetchAll(now);
             if (fetched.isEmpty()) {
+                failedFetches.increment();
                 log.warn("The provider sent no exchange rate that can be used");
                 return;
             }
@@ -73,6 +77,7 @@ class ExchangeRateJob {
             }
             log.info("Fetched {} exchange rates", fetched.size());
         } catch (RuntimeException exception) {
+            failedFetches.increment();
             log.error("The exchange rates were not fetched, the next run tries again", exception);
         }
     }

@@ -225,6 +225,7 @@ lambda, so no metric needs a class of its own.
 
 | Metric | What it is | Alarm when |
 |---|---|---|
+| `exchange.rates.fetch.failures` | Fetches that failed, or that got no usable rate | it grew by 3 or more in the last 5 minutes, over all copies |
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
 | `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds | the lowest value of all copies is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
 

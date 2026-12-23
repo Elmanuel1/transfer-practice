@@ -42,6 +42,7 @@ class ExchangeRateJobSpec extends Specification {
         then:
         1 * cache.deleteAll([toEuro, toYen]) >> new CacheResult.Done()
         failures() == 0
+        failedFetches() == 0
     }
 
     def "a copy that does not get the lease fetches nothing"() {
@@ -53,6 +54,7 @@ class ExchangeRateJobSpec extends Specification {
         0 * provider._
         0 * rates._
         0 * cache._
+        failedFetches() == 0
     }
 
     def "without Redis it fetches anyway"() {
@@ -75,6 +77,7 @@ class ExchangeRateJobSpec extends Specification {
         then:
         2 * cache.deleteAll([toEuro]) >> new CacheResult.Unavailable(new IllegalStateException('down'))
         failures() == 2
+        failedFetches() == 0
     }
 
     def "when the save fails, the cache keeps the rates that are still the newest"() {
@@ -87,15 +90,17 @@ class ExchangeRateJobSpec extends Specification {
 
         then:
         0 * cache._
+        failedFetches() == 1
     }
 
-    def "the age of the rates grows while #problem, and starts again after a save"() {
+    def "while #problem the failure is counted and the age of the rates grows, until the next save"() {
         when:
         2.times { job.fetch() }
 
         then:
         2 * provider.fetchAll(_) >> [publishedAgo(600)] >> { answer() }
         age() >= 600
+        failedFetches() == 1
 
         when:
         job.fetch()
@@ -104,6 +109,7 @@ class ExchangeRateJobSpec extends Specification {
         1 * provider.fetchAll(_) >> [toEuro]
         1 * rates.save(_)
         age() < 10
+        failedFetches() == 1
 
         where:
         problem                    | answer
@@ -129,6 +135,10 @@ class ExchangeRateJobSpec extends Specification {
 
     private double failures() {
         registry.get('exchange.rates.invalidation.failures').counter().count()
+    }
+
+    private double failedFetches() {
+        registry.get('exchange.rates.fetch.failures').counter().count()
     }
 
     private double age() {
