@@ -1,0 +1,8 @@
+// Everything an app needs to send metrics. An app depends on this module and asks the Metrics bean for them.
+
+dependencies {
+    api libs.spring.boot.starter.micrometer.metrics
+    // Spring sends metrics over OTLP only when both of these are here. Without one it sends nothing, and says nothing.
+    runtimeOnly libs.micrometer.registry.otlp
+    runtimeOnly libs.spring.boot.opentelemetry
+}

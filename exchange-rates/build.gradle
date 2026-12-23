@@ -6,13 +6,10 @@ plugins {
 
 dependencies {
     implementation project(':core')
+    implementation project(':metrics')
     implementation libs.spring.boot.starter
-    implementation libs.spring.boot.starter.micrometer.metrics
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.tx
-    // Spring sends metrics over OTLP only when both of these are here. Without one it sends nothing, and says nothing.
-    runtimeOnly libs.micrometer.registry.otlp
-    runtimeOnly libs.spring.boot.opentelemetry
 
     testImplementation testFixtures(project(':core'))
     testImplementation libs.spock.spring

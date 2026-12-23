@@ -28,6 +28,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `transfer-service` | The app that customers and banks call. Only this one changes the database tables |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
+| `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
