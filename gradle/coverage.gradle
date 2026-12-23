@@ -2,7 +2,7 @@
 // configuration classes do not count.
 
 def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
-def modules = [':core', ':transfer-service', ':scheduler']
+def modules = [':core', ':transfer-service', ':scheduler', ':exchange-rates']
 modules.each { evaluationDependsOn(it) }
 
 def tests = modules.collect { project(it).tasks.named('test') }

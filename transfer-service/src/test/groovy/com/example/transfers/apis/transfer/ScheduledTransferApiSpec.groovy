@@ -5,33 +5,17 @@ import com.example.transfers.Samples
 import com.example.transfers.exception.MissingExchangeRateException
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 class ScheduledTransferApiSpec extends ApiSpecification {
 
-    static final File RATES = File.createTempFile('rates', '.properties')
-
-    @DynamicPropertySource
-    static void rates(DynamicPropertyRegistry registry) {
-        registry.add('exchange-rates.file') { RATES.toString() }
-    }
-
     @Autowired
     TransferService transfers
 
     LocalDate today = LocalDate.now(ZoneOffset.UTC)
-
-    def setup() {
-        RATES.text = 'USD.EUR=0.92'
-    }
-
-    def cleanupSpec() {
-        RATES.delete()
-    }
 
     def "to someone outside, the money is held until the payment date, and then goes to the bank once"() {
         given:
@@ -127,7 +111,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         [balances(from), balances(to)] == [[1000, 899], [0, 0]]
 
         when:
-        RATES.text = "USD.EUR=$rate"
+        setRates('USD.EUR': rate)
         2.times { sendDue(3) }
 
         then:
@@ -150,7 +134,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(account, Samples.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
 
         when:
-        RATES.text = 'USD.EUR=0.90'
+        setRates('USD.EUR': 0.90)
         sendDue(3)
 
         then:
@@ -176,7 +160,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(account, Samples.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
 
         when:
-        RATES.text = 'USD.EUR=0.50'
+        setRates('USD.EUR': 0.50)
         sendDue(3)
 
         then:
@@ -191,7 +175,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(newAccount(1000), [accountId: to])
 
         when:
-        RATES.text = ''
+        setRates([:])
         sendDue(3)
 
         then:
@@ -205,7 +189,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(from, [accountId: newAccount(0, 'EUR')], [maxRateChangePercent: 5])
 
         when:
-        RATES.text = ''
+        setRates([:])
         sendDue(3)
 
         then:
@@ -214,7 +198,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         balances(from) == [1000, 899]
 
         when:
-        RATES.text = 'USD.EUR=0.92'
+        setRates('USD.EUR': 0.92)
         sendDue(3)
 
         then:
@@ -228,7 +212,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def quote = createQuote(order(from, 100) + [counterparty: [accountId: to], maxRateChangePercent: 5]).body
 
         when:
-        RATES.text = "USD.EUR=$rate"
+        setRates('USD.EUR': rate)
         def transfer = createTransfer(quote.id).body
 
         then:
@@ -248,7 +232,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(midnight.plusSeconds(20), quote.id).update()
 
         when:
-        RATES.text = 'USD.EUR=0.80'
+        setRates('USD.EUR': 0.80)
         def transfer = transfers.create(quote.id, midnight.plusSeconds(5).toInstant())
 
         then:
@@ -293,6 +277,6 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     }
 
     private void sendDue(int daysFromNow) {
-        transfers.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it) }
+        transfers.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it, Instant.now()) }
     }
 }

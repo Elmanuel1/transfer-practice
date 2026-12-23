@@ -11,6 +11,8 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -28,6 +30,10 @@ abstract class ApiSpecification extends Specification {
 
     @Autowired
     JdbcClient jdbc
+
+    def setup() {
+        setRates('USD.EUR': 0.92, 'EUR.USD': 1.05, 'USD.JPY': 150.25, 'USD.KWD': 0.307)
+    }
 
     // Every API test, whatever it did, must leave a ledger that adds up.
     def cleanup() {
@@ -69,6 +75,16 @@ abstract class ApiSpecification extends Specification {
         jdbc.sql("INSERT INTO accounts (id, bank, user_id) VALUES (?, ?, 'user_1')").params(id, bank).update()
         addBalance(id, balance, currency)
         id
+    }
+
+    // In place of the exchange-rates app. There is no Redis in these tests, so a new rate counts at once.
+    void setRates(Map<String, BigDecimal> rates, Instant fetchedAt = Instant.now()) {
+        jdbc.sql('DELETE FROM exchange_rates').update()
+        rates.each { pair, rate ->
+            def (from, to) = pair.tokenize('.')
+            jdbc.sql('INSERT INTO exchange_rates (from_currency, to_currency, rate, fetched_at) VALUES (?, ?, ?, ?)')
+                    .params(from, to, rate, fetchedAt.atOffset(ZoneOffset.UTC)).update()
+        }
     }
 
     void addBalance(String accountId, BigDecimal balance, String currency) {

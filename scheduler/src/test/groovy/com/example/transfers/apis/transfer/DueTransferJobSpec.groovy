@@ -14,7 +14,7 @@ class DueTransferJobSpec extends Specification {
 
         then:
         1 * transfers.findDue(_) >> ['first', 'second']
-        1 * transfers.sendScheduled('first') >> { throw new IllegalStateException('no database') }
-        1 * transfers.sendScheduled('second')
+        1 * transfers.sendScheduled('first', _) >> { throw new IllegalStateException('no database') }
+        1 * transfers.sendScheduled('second', _)
     }
 }

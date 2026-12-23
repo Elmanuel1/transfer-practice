@@ -4,27 +4,11 @@ import com.example.transfers.Samples
 import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 class InternalTransferApiSpec extends ApiSpecification {
-
-    static final File RATES = File.createTempFile('rates', '.properties')
-
-    @DynamicPropertySource
-    static void rates(DynamicPropertyRegistry registry) {
-        registry.add('exchange-rates.file') { RATES.toString() }
-    }
-
-    def setup() {
-        RATES.text = 'USD.EUR=0.92'
-    }
-
-    def cleanupSpec() {
-        RATES.delete()
-    }
 
     def "a quote gives the price, with a fee of 1% rounded up, and moves no money"() {
         given:
@@ -71,7 +55,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         def quoted = quote(from, to, 3.33).body
 
         when:
-        RATES.text = 'USD.EUR=0.50'
+        setRates('USD.EUR': 0.50)
         def transfer = createTransfer(quoted.id).body
 
         then:
@@ -123,9 +107,9 @@ class InternalTransferApiSpec extends ApiSpecification {
         [balances(from), balances(to)] == [[98, 98], [200, 200]]
     }
 
-    def "without exchange rates a conversion is 503, and a transfer in one currency still works"() {
+    def "with a rate of 11 minutes ago a conversion is 503, and a transfer in one currency still works"() {
         given:
-        RATES.text = 'USD.EUR=abc'
+        setRates('USD.EUR': 0.92, Instant.now().minus(11, ChronoUnit.MINUTES))
 
         expect:
         quote('acc_1', 'acc_4', 100).status == 503
@@ -170,7 +154,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         def first = quote(from, to, 100, 'USD', key)
 
         when:
-        RATES.text = ''
+        setRates([:])
 
         then:
         first.status == 201

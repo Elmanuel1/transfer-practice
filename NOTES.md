@@ -8,11 +8,12 @@ export SPRING_DATASOURCE_USERNAME=... SPRING_DATASOURCE_PASSWORD=...
 ./gradlew :transfer-service:bootRun                    # http://localhost:8080
 SERVER_PORT=9090 ./gradlew :transfer-service:bootRun   # another port
 ./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day
+./gradlew :exchange-rates:bootRun                      # fetches the exchange rates every minute
 ./gradlew test                                         # tests and architecture rules
 ./gradlew build                                        # everything the pre-commit hook checks
 ```
 
-The database is PostgreSQL. Without its address neither app starts. The first start of `transfer-service` creates the schema and our
+The database is PostgreSQL. Without its address no app starts. The first start of `transfer-service` creates the schema and our
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
 `users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
@@ -25,7 +26,12 @@ SPRING_DATASOURCE_PASSWORD=... SPRING_FLYWAY_PLACEHOLDERS_STORED=STORED ./gradle
 ```
 
 The fee share and the life of a quote are in `core/src/main/resources/core.properties`. The exchange rates are in
-`exchange-rates.properties`, read again for every quote, so an edit counts without a restart.
+`exchange-rates.properties`. The `exchange-rates` app reads it every minute, so an edit counts without a restart. It
+must run before the first quote between two currencies.
+
+`SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
+where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` runs only with the address of a
+Redis in `TEST_REDIS_URL`, as in CI.
 
 ## Plan
 
@@ -49,7 +55,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 | R14 | After an early `RETURNED`, only `SETTLED` can follow; `REJECTED` is `409` | assumed |
 | R15 | `POST /quotes` gives the fee, the rate and the received amount, and moves no money | asked |
 | R16 | `POST /transfers` with a quote id works once per quote, at the quoted price: inside the money moves, through a bank it is held; an expired quote is `409` | asked |
-| R17 | The fee share is a setting; the exchange rate comes from its own service, read from a file here | asked |
+| R17 | The fee share is a setting; the exchange rate comes from its own service, which has its own app. The provider is a file here | asked |
 | R19 | The fee is rounded up and the received amount down. A bank's return keeps the fee and uses the rate of the transfer; a rejection gives the fee back | assumed |
 | R20 | Each bank sends its own format, mapped to one `BankEvent`; an event id is unique within its bank, and one used for another transfer or type is `409` | asked |
 | R21 | A transfer keeps the bank of its account; a report from another bank is `404` and changes nothing | asked |
@@ -70,13 +76,14 @@ outside, which decides the route, and the quote keeps the bank, or none. `Transf
 moves at once; outside, it is held until the bank reports. A later payment date holds it first on both routes. The
 caller sends the same two requests for both.
 
-**Modules**: `core` has the rules and the database code, and two apps are built from it. `transfer-service` answers
+**Modules**: `core` has the rules and the database code, and three apps are built from it. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
-number of copies. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
-together. Only `transfer-service` has Flyway, so two apps never change the tables at the same moment. A scheduler that
+number of copies. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
+together. Only `transfer-service` has Flyway, so two apps never change the tables at the same moment. Another app that
 starts before the tables exist logs an error and tries again.
 
-**Structure**: a folder per layer, and in it a folder per entity: `account`, `ledger`, `quote` and `transfer`. `models`
+**Structure**: a folder per layer, and in it a folder per entity: `account`, `ledger`, `quote`, `transfer` and
+`exchangerate`. `models`
 and `apis` also have `bankevent`, for the banks' formats. Architecture tests fail the build when a class is anywhere
 else, so `services.ledger` is the only place for `LedgerService`. One transaction still spans several entities (R5, R9,
 R10); the services pass its `tx` along.
@@ -96,8 +103,9 @@ R10); the services pass its `tx` along.
 - `repositories`: one interface per entity, with its SQL in a hidden `Impl`. A ledger transaction and its entries are
   one entity.
   A transfer is read together with its quote, with a join, because it means nothing without it.
-- `clients`: what we ask of others, behind an interface. `ExchangeRateClient` gives a rate; `FileExchangeRateClient`
-  reads it from a file, and a real rate provider replaces only that class.
+- `clients`: what we ask of others, behind an interface. `ExchangeRateCache` keeps copies of the rates in
+  Redis. In `exchange-rates`, `ExchangeRateProvider` fetches them; `FileExchangeRateProvider` reads a file, and a real
+  provider replaces only that class.
 - `apis`: controllers and their request and response types. Each bank has one `BankEventRequest`, which turns its
   format into our `BankEvent`. Nothing behind the controller knows which formats exist.
 - `config`: the settings, checked when an app starts, the ISO reason codes, read once at the start, and the shared
@@ -114,7 +122,8 @@ receiver_account_id, or receiver_name + account number and bank, received_curren
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
 reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
-`ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`. An empty `bank` means that the money stays
+`ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
+`exchange_rates(id, from_currency, to_currency, rate, fetched_at)`. An empty `bank` means that the money stays
 inside. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -178,9 +187,27 @@ Inside, the hold is cancelled and the money moved in one transaction.
 The limit is for a scheduled transfer. With a limit, what the receiver gets is not fixed until the payment date. So at
 first it holds only the sender's currency: the amount and the fee. On the day the rate is read before the row is locked. Within
 the limit, the other currency is held for the bank, or both are moved inside. Beyond it, the hold is cancelled. Without
-a rate nothing is sent, and the job tries again. After an outage it uses the rate it finds then, because the file has no
-rates of earlier days. The limit still protects the receiver. The transfer then has the price that was used, and its
+a rate nothing is sent, and the job tries again. After an outage it uses the rate it finds then, not the one of the
+payment date. The limit still protects the receiver. The transfer then has the price that was used, and its
 quote the price that was promised.
+
+**Exchange rates**: `ExchangeRateJob` fetches all rates every minute and saves each as a new row, so the table is also
+the history. A rate that cannot be right (zero or less, a million or more, more than 18 decimals) is left out with an
+error in the log. A lookup reads Redis, then the newest row, and keeps that in Redis for 60 seconds
+(`exchange-rates.cache-for`). A rate that was fetched more than 10 minutes ago is refused (`exchange-rates.max-age`): a quote then gets `503`,
+and a scheduled transfer that needs a rate waits.
+
+When a rate changes, its copy in Redis is deleted, after the save. The other way around, a lookup in between would put
+the old rate back. A delete is tried 4 times. When all fail, the old rate counts until its copy expires, so for at most 60 seconds. The same
+happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
+writes it to Redis just after the delete. Without Redis, every lookup reads the database.
+
+**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
+
+| Metric | What it is | Alarm when |
+|---|---|---|
+| `exchange.rates.invalidation.failures` | Changed rates whose copy in Redis could not be deleted | it grew in the last 5 minutes |
+| `exchange.rates.age` | Time since rates were last fetched and saved, in milliseconds | it is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
@@ -271,9 +298,13 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 - An account has one user. A joint account needs a table between the two.
 - An account has one bank. Choosing a bank per transfer, by price or by outage, needs a rule and a retry at the next
   bank.
-- **Exchange rates come from a file.** Before real use, call a rate provider with a timeout, and refuse a rate that is
-  too old. One that has the rates of earlier days could price a late payment at the rate of its payment date. Our
+- **Exchange rates come from a file.** Before real use, call a rate provider, with a timeout. The table has the rates of
+  earlier days, so a late payment could get the rate of its payment date. Our
   exchange accounts also carry the risk of the rate until the currency is really bought.
+- A rate that is wrong but possible, such as 9.2 for 0.92, is accepted. A limit on the change between two fetches would
+  stop it.
+- `exchange.rates.age` is about all rates together. When the provider leaves out one pair, only the refused quotes show it.
+- `exchange_rates` gets a row per pair and minute, about 3 million a year for 6 pairs. Delete or archive old ones once it grows.
 - A bank gets money in the received currency, but nothing checks that this bank can pay out in it. Add the currencies a
   bank supports before adding a currency.
 - A new currency needs a line in `Currency`, a migration with its clearing, in transit, fee and exchange accounts, and its rates.

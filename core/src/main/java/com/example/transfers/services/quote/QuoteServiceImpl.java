@@ -1,6 +1,5 @@
 package com.example.transfers.services.quote;
 
-import com.example.transfers.clients.ExchangeRateClient;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.account.Account;
 import com.example.transfers.models.bank.Bank;
@@ -12,6 +11,7 @@ import com.example.transfers.models.quote.TransferOrder;
 import com.example.transfers.models.quote.TransferRules;
 import com.example.transfers.repositories.quote.QuoteRepository;
 import com.example.transfers.services.account.AccountService;
+import com.example.transfers.services.exchangerate.ExchangeRateService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
@@ -27,7 +27,7 @@ class QuoteServiceImpl implements QuoteService {
 
     private final QuoteRepository quotes;
     private final AccountService accounts;
-    private final ExchangeRateClient rates;
+    private final ExchangeRateService rates;
     private final TransferRules rules;
 
     @Override
@@ -51,7 +51,7 @@ class QuoteServiceImpl implements QuoteService {
                 idempotencyKey,
                 bank,
                 complete,
-                Price.of(complete, findExchangeRate(complete), rules.feeRate()),
+                Price.of(complete, findExchangeRate(complete, now), rules.feeRate()),
                 rules.quoteExpiry(now));
         quotes.insert(quote);
         log.info("Created quote {}", quote.id());
@@ -69,9 +69,9 @@ class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public BigDecimal findExchangeRate(TransferOrder order) {
+    public BigDecimal findExchangeRate(TransferOrder order, Instant now) {
         Currency from = order.currency();
         Currency to = order.payoutCurrency();
-        return from.equals(to) ? BigDecimal.ONE : rates.findExchangeRate(from, to);
+        return from.equals(to) ? BigDecimal.ONE : rates.find(from, to, now);
     }
 }

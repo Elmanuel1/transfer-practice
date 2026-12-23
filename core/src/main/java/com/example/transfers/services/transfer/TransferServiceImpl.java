@@ -60,12 +60,12 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public void sendScheduled(String id) {
+    public void sendScheduled(String id, Instant now) {
         if (!(transfers.findById(id) instanceof ScheduledTransfer due)) {
             return;
         }
-        // Read before the row is locked, so a slow rate provider holds nothing up. Without a rate, nothing is sent.
-        BigDecimal rate = due.isRepriced() ? quotes.findExchangeRate(due.order()) : due.price().exchangeRate();
+        // Read before the row is locked, so a slow lookup holds nothing up. Without a rate, nothing is sent.
+        BigDecimal rate = due.isRepriced() ? quotes.findExchangeRate(due.order(), now) : due.price().exchangeRate();
         database.inTransaction(tx -> {
             // Another copy of the service may have sent it while this one waited for the lock.
             if (transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled) {

@@ -5,9 +5,10 @@ A guide to the code: what to read first, then questions about the design with th
 ## Reading order
 
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
-`exception/ApiExceptionHandler.java` are in `transfer-service`, and `DueTransferJob` is in `scheduler`.
+`exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`,
+and `ExchangeRateJob` is in `exchange-rates`.
 
-1. `core/src/main/resources/db/migration/V1` to `V17`: the eight tables, and the constraints that hold when code is wrong.
+1. `core/src/main/resources/db/migration/V1` to `V18`: the nine tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.
@@ -23,7 +24,8 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 8. `services/ledger/LedgerServiceImpl.java`: record: save each locked balance, insert the
    transactions and their entries in one batch per table.
 9. `services/quote/QuoteServiceImpl.java`: check the key, price the order, insert the quote. The settings are in
-   `models/quote/TransferRules.java`, and the rate comes from `clients/`.
+   `models/quote/TransferRules.java`, and the rate comes from
+   `services/exchangerate/`.
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, and send a scheduled one.
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, applied to its transfer once.
 11. `models/ledger/TransferMovement.java`: the ledger entries of every step.
@@ -285,9 +287,22 @@ From there they go to the receiver's account, or to the bank that pays them out.
 went in and out, and the balances of the exchange accounts show how much of each currency we must buy.
 
 **Where does the exchange rate come from?**
-Only `QuoteService` asks for one, through `ExchangeRateClient`. `FileExchangeRateClient` reads
-`exchange-rates.properties` again for each quote. A real provider replaces that one class. The rate is read before the
-database transaction opens, so a slow provider does not keep a connection waiting.
+The `exchange-rates` app fetches them every minute and saves them. `ExchangeRateService` finds one: first in Redis, then
+in the database. No quote ever waits for the provider. `FileExchangeRateProvider` stands in for a real one, which
+replaces that one class.
+
+**What if Redis is down, or has an old rate?**
+Down: the rate comes from the database, and the log says so. Old: a changed rate is deleted from Redis after it is
+saved. When that fails 4 times, a metric counts it, and the old rate is used for at most 60 more seconds. The copy then
+expires.
+
+**Why delete the copy, and not write the new rate over it?**
+Two writers could end in the wrong order and leave the old rate in Redis. After a delete, the next lookup reads the
+newest row.
+
+**What if the provider stops answering?**
+The last rates count for 10 minutes, and then quotes between two currencies get `503`. The metric
+`exchange.rates.age` grows all that time, so the alarm comes before the customers notice.
 
 **Where is the 1% fee set?**
 `transfers.fee-rate` in `core.properties`. An app does not start when it is missing, below 0, or 1

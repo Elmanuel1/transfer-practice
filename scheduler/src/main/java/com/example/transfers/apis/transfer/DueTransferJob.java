@@ -17,9 +17,10 @@ class DueTransferJob {
 
     @Scheduled(fixedDelayString = "${transfers.send-due-every}")
     void sendDue() {
-        for (String id : transfers.findDue(Instant.now())) {
+        Instant now = Instant.now();
+        for (String id : transfers.findDue(now)) {
             try {
-                transfers.sendScheduled(id);
+                transfers.sendScheduled(id, now);
             } catch (RuntimeException exception) {
                 log.error("Scheduled transfer {} was not sent, the next run tries it again", id, exception);
             }

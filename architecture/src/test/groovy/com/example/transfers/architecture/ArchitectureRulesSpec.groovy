@@ -40,7 +40,7 @@ class ArchitectureRulesSpec extends Specification {
         production.contain("${BASE_PACKAGE}.$name")
 
         where:
-        name << ['models.transfer.Transfer', 'TransferServiceApplication', 'SchedulerApplication']
+        name << ['models.transfer.Transfer', 'TransferServiceApplication', 'SchedulerApplication', 'ExchangeRatesApplication']
     }
 
     def "#rule.description"() {
