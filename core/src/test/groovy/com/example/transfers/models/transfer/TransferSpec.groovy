@@ -21,10 +21,10 @@ class TransferSpec extends Specification {
         def quote = Samples.quote(order, new Price(1.00, 0.92, 92, EUR), bank, EXPIRY)
 
         expect:
-        Transfer.start('tr', quote, 1.0, EXPIRY.minusMillis(1)).transfer().status() == status
+        Transfer.start('tr', quote, EXPIRY.minusMillis(1)).transfer().status() == status
 
         when:
-        Transfer.start('tr', quote, 1.0, EXPIRY)
+        Transfer.start('tr', quote, EXPIRY)
 
         then:
         thrown(QuoteExpiredException)

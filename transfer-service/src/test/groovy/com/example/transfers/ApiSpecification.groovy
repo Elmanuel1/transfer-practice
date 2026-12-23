@@ -140,6 +140,8 @@ abstract class ApiSpecification extends Specification {
             start.countDown()
             running*.get()
         } finally {
+            // When not all could start, those that did still wait here, and closing would wait for them forever.
+            start.countDown()
             pool.close()
         }
     }

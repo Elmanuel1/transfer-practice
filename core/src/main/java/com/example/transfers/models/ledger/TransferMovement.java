@@ -67,7 +67,7 @@ public final class TransferMovement {
 
     // Before a repriced transfer is sent, only the sender's side is held: what the receiver gets can still change.
     private static List<LedgerTransaction> withFixedAmounts(Transfer transfer, List<LedgerTransaction> transactions) {
-        if (!(transfer instanceof ScheduledTransfer) || !transfer.quote().isRepriced()) {
+        if (!(transfer instanceof ScheduledTransfer scheduled) || !scheduled.isRepriced()) {
             return transactions;
         }
         return transactions.stream()

@@ -37,7 +37,7 @@ class ScheduledTransferSpec extends Specification {
         def transfer = scheduled(5, 100, USD, 1.0, 100)
 
         expect:
-        !transfer.quote().isRepriced()
+        !transfer.isRepriced()
         transfer.send(0.10).transfer().price() == transfer.price()
     }
 

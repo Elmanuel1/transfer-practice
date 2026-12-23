@@ -221,7 +221,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         get("/transfers/$id").body.status == 'COMPLETED'
     }
 
-    def "sent today with a limit of 5%, a rate of #rate: #status, the receiver gets #received"() {
+    def "sent today, the quoted price counts, also with a limit of 5% and a rate of #rate"() {
         given:
         def from = newAccount(1000)
         def to = newAccount(0, 'EUR')
@@ -229,74 +229,31 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         RATES.text = "USD.EUR=$rate"
-        def reply = createTransfer(quote.id)
+        def transfer = createTransfer(quote.id).body
 
         then:
-        reply.status == 201
-        [reply.body.status, reply.body.failure?.code, reply.body.exchangeRate] == [status, failure, used]
-        [balances(from), balances(to)] == [[left, left], [received, received]]
-
-        when: 'it is sent again, without any rates'
-        RATES.text = ''
-
-        then:
-        createTransfer(quote.id).body == reply.body
+        [transfer.status, transfer.exchangeRate] == ['COMPLETED', 0.92]
+        [balances(from), balances(to)] == [[899, 899], [92, 92]]
 
         where:
-        rate | status      | used | received | left | failure
-        0.90 | 'COMPLETED' | 0.90 | 90       | 899  | null
-        1.10 | 'COMPLETED' | 1.10 | 110      | 899  | null
-        0.80 | 'CANCELLED' | 0.92 | 0        | 1000 | 'RATE_CHANGED'
+        rate << [0.80, 1.10]
     }
 
-    def "sent today to someone outside with a limit, the bank gets the new price"() {
+    def "a quote for tomorrow that is used just after midnight, while it is valid, keeps its price"() {
         given:
-        def account = newAccount(1000)
-        def quote = createQuote(order(account, 100) + [receivedCurrency: 'EUR', maxRateChangePercent: 5]).body
-
-        when:
-        RATES.text = 'USD.EUR=0.90'
-        def id = createTransfer(quote.id).body.id
-        bankEvent(id, 'SETTLED')
-
-        then:
-        balances(account) == [899, 899]
-        clearing(id) == 90
-    }
-
-    def "sent today with a limit and no rate, nothing moves, and the quote can be used again"() {
-        given:
-        def from = newAccount(1000)
-        def quote = createQuote(order(from, 100) + [receivedCurrency: 'EUR', maxRateChangePercent: 5]).body
-
-        when:
-        RATES.text = ''
-
-        then:
-        createTransfer(quote.id).status == 422
-        balances(from) == [1000, 1000]
-
-        when:
-        RATES.text = 'USD.EUR=0.92'
-
-        then:
-        createTransfer(quote.id).body.status == 'PENDING'
-    }
-
-    def "a quote for tomorrow that is used just after midnight still has its limit"() {
-        given:
-        def from = newAccount(1000)
+        def to = newAccount(0, 'EUR')
         def tomorrow = today.plusDays(1)
-        def quote = createQuote(order(from, 100) + [receivedCurrency: 'EUR', maxRateChangePercent: 5, paymentDate: tomorrow.toString()]).body
-        def midnight = tomorrow.atStartOfDay().toInstant(ZoneOffset.UTC)
-        jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(midnight.plusSeconds(20).atOffset(ZoneOffset.UTC), quote.id).update()
+        def quote = createQuote(order(newAccount(1000), 100) + [counterparty: [accountId: to], maxRateChangePercent: 5, paymentDate: tomorrow.toString()]).body
+        def midnight = tomorrow.atStartOfDay().atOffset(ZoneOffset.UTC)
+        jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(midnight.plusSeconds(20), quote.id).update()
 
         when:
         RATES.text = 'USD.EUR=0.80'
+        def transfer = transfers.create(quote.id, midnight.plusSeconds(5).toInstant())
 
         then:
-        transfers.create(quote.id, midnight.plusSeconds(5)).status().name() == 'CANCELLED'
-        balances(from) == [1000, 1000]
+        transfer.status().name() == 'COMPLETED'
+        balances(to) == [92, 92]
     }
 
     def "a limit of #limit is #status"() {

@@ -34,13 +34,6 @@ class TransferServiceImpl implements TransferService {
 
     @Override
     public Transfer create(String quoteId, Instant now) {
-        Quote asked = quotes.find(quoteId);
-        // A repeat needs no rate, so it also works when there are no rates.
-        Optional<Transfer> known = transfers.findByQuoteId(quoteId);
-        if (known.isPresent()) {
-            return known.get();
-        }
-        BigDecimal rate = asked.order().isForLater(now) ? asked.price().exchangeRate() : findRateToSendAt(asked);
         return database.inTransaction(tx -> {
             // The lock comes first: a second request for this quote waits here, then finds the transfer of the first.
             Quote quote = quotes.findForUpdate(tx, quoteId);
@@ -49,7 +42,7 @@ class TransferServiceImpl implements TransferService {
                 return earlier.get();
             }
             // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
-            TransferOutcome<?> outcome = Transfer.start(UUID.randomUUID().toString(), quote, rate, now);
+            TransferOutcome<?> outcome = Transfer.start(UUID.randomUUID().toString(), quote, now);
             transfers.insert(tx, outcome.transfer());
             moveMoney(tx, outcome);
             log.info(
@@ -71,7 +64,8 @@ class TransferServiceImpl implements TransferService {
         if (!(transfers.findById(id) instanceof ScheduledTransfer due)) {
             return;
         }
-        BigDecimal rate = findRateToSendAt(due.quote());
+        // Read before the row is locked, so a slow rate provider holds nothing up. Without a rate, nothing is sent.
+        BigDecimal rate = due.isRepriced() ? quotes.findExchangeRate(due.order()) : due.price().exchangeRate();
         database.inTransaction(tx -> {
             // Another copy of the service may have sent it while this one waited for the lock.
             if (transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled) {
@@ -101,11 +95,6 @@ class TransferServiceImpl implements TransferService {
     public void save(DbTransaction tx, TransferOutcome<?> outcome) {
         transfers.update(tx, outcome.transfer());
         moveMoney(tx, outcome);
-    }
-
-    // Called before a row is locked, so a slow rate provider holds nothing up. Without a rate, nothing is sent.
-    private BigDecimal findRateToSendAt(Quote quote) {
-        return quote.isRepriced() ? quotes.findExchangeRate(quote.order()) : quote.price().exchangeRate();
     }
 
     private void moveMoney(DbTransaction tx, TransferOutcome<?> outcome) {

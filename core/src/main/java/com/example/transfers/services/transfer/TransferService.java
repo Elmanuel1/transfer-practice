@@ -10,8 +10,7 @@ public interface TransferService {
 
     /**
      * Creates the transfer of a quote: moves the money to one of our accounts, or holds it until the bank reports. With a
-     * later payment date, it holds the money until that day. When the exchange rate fell by more than the limit of the
-     * quote, the transfer is cancelled and no money moves. A quote gives one transfer: using it again returns that
+     * later payment date, it holds the money until that day. A quote gives one transfer: using it again returns that
      * transfer as it is now.
      */
     Transfer create(String quoteId, Instant now);

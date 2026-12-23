@@ -4,12 +4,14 @@ import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 /** Has a later payment date. The money is already held, so it cannot be short on the day. */
 public record ScheduledTransfer(String id, Quote quote) implements Transfer {
+
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     @Override
     public Price price() {
@@ -21,14 +23,28 @@ public record ScheduledTransfer(String id, Quote quote) implements Transfer {
         return TransferStatus.SCHEDULED;
     }
 
-    /** The payment date has come. The rate is the one of now. It counts only when the quote is repriced. */
+    /** The customer set a limit, so the rate of the payment date counts. Otherwise the price of the quote stays fixed. */
+    public boolean isRepriced() {
+        return order().maxRateChangePercent() != null && isConverted();
+    }
+
+    /** The payment date has come. The rate is the one of today. It counts only when this transfer is repriced. */
     public TransferOutcome<? extends Transfer> send(BigDecimal exchangeRate) {
-        Optional<Price> now = quote.priceAt(exchangeRate);
-        if (now.isEmpty()) {
+        BigDecimal limit = order().maxRateChangePercent();
+        if (limit == null || !isConverted()) {
+            return sendAt(price());
+        }
+        BigDecimal lowest = price().exchangeRate().multiply(HUNDRED.subtract(limit)).movePointLeft(2);
+        BigDecimal received =
+                price().receivedCurrency().round(order().amount().multiply(exchangeRate), RoundingMode.DOWN);
+        if (exchangeRate.compareTo(lowest) < 0 || received.signum() <= 0) {
             return new TransferOutcome<>(new CancelledTransfer(id, quote), TransferMovement.cancel(this));
         }
-        Price price = now.get();
-        // A bank gets the held money. Inside, the hold becomes a move.
+        return sendAt(price().withExchangeRate(exchangeRate).withReceivedAmount(received));
+    }
+
+    // A bank gets the held money. Inside, the hold becomes a move.
+    private TransferOutcome<? extends Transfer> sendAt(Price price) {
         if (quote.bank() == null) {
             CompletedTransfer completed = new CompletedTransfer(id, quote, price);
             return new TransferOutcome<>(
@@ -37,6 +53,6 @@ public record ScheduledTransfer(String id, Quote quote) implements Transfer {
                             .toList());
         }
         BankTransfer.Pending pending = new BankTransfer.Pending(id, quote, price);
-        return new TransferOutcome<>(pending, quote.isRepriced() ? TransferMovement.holdReceived(pending) : List.of());
+        return new TransferOutcome<>(pending, isRepriced() ? TransferMovement.holdReceived(pending) : List.of());
     }
 }
