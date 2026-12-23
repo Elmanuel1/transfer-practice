@@ -215,6 +215,7 @@ history does not slow a lookup down. That is why there is no second table for cu
 currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
+A class that needs a metric asks `Metrics` for a counter, or for an age with a lambda, so no metric needs a class of its own.
 
 | Metric | What it is | Alarm when |
 |---|---|---|

@@ -3,6 +3,7 @@ package com.example.transfers.apis.exchangerate
 import com.example.transfers.clients.CacheResult
 import com.example.transfers.clients.ExchangeRateCache
 import com.example.transfers.clients.ExchangeRateProvider
+import com.example.transfers.config.Metrics
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -16,11 +17,10 @@ import static com.example.transfers.models.currency.Currency.*
 class ExchangeRateJobSpec extends Specification {
 
     def registry = new SimpleMeterRegistry()
-    def metrics = new ExchangeRateMetrics(registry)
     def provider = Mock(ExchangeRateProvider)
     def rates = Mock(ExchangeRateService)
     def cache = Mock(ExchangeRateCache)
-    def job = new ExchangeRateJob(provider, rates, cache, metrics)
+    def job = new ExchangeRateJob(provider, rates, cache, new Metrics(registry))
 
     def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now(), Instant.now())
     def toYen = new ExchangeRate(USD, JPY, 150, Instant.now(), Instant.now())
@@ -65,14 +65,11 @@ class ExchangeRateJobSpec extends Specification {
     }
 
     def "the age of the rates grows while #problem, and starts again after a save"() {
-        given:
-        metrics.saved([publishedAgo(600)])
-
         when:
-        job.fetch()
+        2.times { job.fetch() }
 
         then:
-        1 * provider.fetchAll(_) >> { answer() }
+        2 * provider.fetchAll(_) >> [publishedAgo(600)] >> { answer() }
         age() >= 600
 
         when:
