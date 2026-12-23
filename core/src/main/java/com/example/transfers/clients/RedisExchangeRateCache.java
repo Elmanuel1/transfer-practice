@@ -6,7 +6,6 @@ import com.example.transfers.models.exchangerate.ExchangeRate;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -23,15 +22,17 @@ class RedisExchangeRateCache implements ExchangeRateCache {
     private final ExchangeRateProperties properties;
 
     @Override
-    public Optional<ExchangeRate> find(Currency from, Currency to) {
+    public Lookup find(Currency from, Currency to) {
         try {
-            return Optional.ofNullable(redis.opsForValue().get(key(from, to))).map(value -> {
-                String[] parts = value.split(" ");
-                return new ExchangeRate(from, to, new BigDecimal(parts[0]), Instant.parse(parts[1]), Instant.parse(parts[2]));
-            });
+            String value = redis.opsForValue().get(key(from, to));
+            if (value == null) {
+                return new Lookup.Missing();
+            }
+            String[] parts = value.split(" ");
+            return new Lookup.Found(
+                    new ExchangeRate(from, to, new BigDecimal(parts[0]), Instant.parse(parts[1]), Instant.parse(parts[2])));
         } catch (DataAccessException exception) {
-            log.warn("Redis is not available, the exchange rate comes from the database: {}", exception.getMessage());
-            return Optional.empty();
+            return new Lookup.Unavailable(exception);
         }
     }
 
@@ -44,7 +45,7 @@ class RedisExchangeRateCache implements ExchangeRateCache {
                             rate.rate().toPlainString() + " " + rate.publishedAt() + " " + rate.fetchedAt(),
                             properties.cacheFor());
         } catch (DataAccessException exception) {
-            log.warn("Redis is not available, the exchange rate is not cached: {}", exception.getMessage());
+            log.warn("Redis is not available, the exchange rate is not cached", exception);
         }
     }
 

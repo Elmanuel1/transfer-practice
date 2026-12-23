@@ -1,6 +1,9 @@
 package com.example.transfers.services.exchangerate;
 
 import com.example.transfers.clients.ExchangeRateCache;
+import com.example.transfers.clients.ExchangeRateCache.Lookup.Found;
+import com.example.transfers.clients.ExchangeRateCache.Lookup.Missing;
+import com.example.transfers.clients.ExchangeRateCache.Lookup.Unavailable;
 import com.example.transfers.config.ExchangeRateProperties;
 import com.example.transfers.exception.ExchangeRatesUnavailableException;
 import com.example.transfers.exception.MissingExchangeRateException;
@@ -10,10 +13,11 @@ import com.example.transfers.repositories.exchangerate.ExchangeRateRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class ExchangeRateServiceImpl implements ExchangeRateService {
@@ -24,23 +28,32 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
 
     @Override
     public BigDecimal find(Currency from, Currency to, Instant now) {
-        // Too old in the cache is not the end: the database can have a newer one.
-        Optional<ExchangeRate> cached =
-                cache.find(from, to).filter(rate -> !rate.isTooOldAt(now, properties.maxAge()));
-        if (cached.isPresent()) {
-            return cached.get().rate();
-        }
-        ExchangeRate newest = rates.findNewest(from, to)
-                .orElseThrow(() -> new MissingExchangeRateException(from.name(), to.name()));
-        if (newest.isTooOldAt(now, properties.maxAge())) {
-            throw new ExchangeRatesUnavailableException(from.name(), to.name(), newest.publishedAt());
-        }
-        cache.save(newest);
-        return newest.rate();
+        return switch (cache.find(from, to)) {
+            case Found(ExchangeRate rate) when !rate.isTooOldAt(now, properties.maxAge()) -> rate.rate();
+            // Too old in the cache is not the end: the database can have a newer one.
+            case Found _, Missing _ -> {
+                ExchangeRate newest = findInDatabase(from, to, now);
+                cache.save(newest);
+                yield newest.rate();
+            }
+            case Unavailable(RuntimeException cause) -> {
+                log.warn("The cache is down, the exchange rate from {} to {} comes from the database", from, to, cause);
+                yield findInDatabase(from, to, now).rate();
+            }
+        };
     }
 
     @Override
     public void save(List<ExchangeRate> fetched) {
         rates.insertAll(fetched);
+    }
+
+    private ExchangeRate findInDatabase(Currency from, Currency to, Instant now) {
+        ExchangeRate newest = rates.findNewest(from, to)
+                .orElseThrow(() -> new MissingExchangeRateException(from.name(), to.name()));
+        if (newest.isTooOldAt(now, properties.maxAge())) {
+            throw new ExchangeRatesUnavailableException(from.name(), to.name(), newest.publishedAt());
+        }
+        return newest;
     }
 }
