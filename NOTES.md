@@ -60,7 +60,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 | R26 | A rejection or return keeps the bank's ISO 20022 reason code, and the API explains it; an unknown code does not stop the event | asked, the unknown code is assumed |
 | R27 | A transfer id is a version 4 UUID, the format of the ISO 20022 tracking id (UETR) | asked |
 | R28 | A later payment date holds the money at once and sends it once on the day, at the quoted price; without a date it leaves today | asked, the hold and the limit of 30 days, a setting, are assumed |
-| R29 | A limit in percent on a fall of the rate, per transfer or as a setting: a later payment is then sent at the rate of the moment it is sent, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
+| R29 | A limit in percent on a fall of the rate, per transfer or as a setting: with a limit, a payment is sent at the rate of the moment it is sent, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
 | R30 | A quote is a resource of its own: it never changes, and stays readable next to the rate that was used | asked |
 | R31 | An account holds one balance per currency. Money moves between them at a quoted rate; the wrong balance is never used | asked |
 
@@ -172,8 +172,9 @@ status. Each is sent in its own transaction, so one failure does not stop the ot
 the job: the row lock and the state let one of them send. The hold makes sure that the money is there on the day.
 Inside, the hold is cancelled and the money moved in one transaction.
 
-**Limit on the rate change**: with a limit, what the receiver gets is not fixed until the payment date. So at first it
-holds only the sender's currency: the amount and the fee. On the day the rate is read before the row is locked. Within
+**Limit on the rate change**: with a limit, `Quote.priceAt` compares the rate of the moment with the quoted one each time
+money is sent, today or later. A payment of today moves at that price, or is cancelled without a ledger entry. For a
+later one, what the receiver gets is not fixed until the payment date. So at first it holds only the sender's currency: the amount and the fee. On the day the rate is read before the row is locked. Within
 the limit, the other currency is held for the bank, or both are moved inside. Beyond it, the hold is cancelled. Without
 a rate nothing is sent, and the job tries again. After an outage it uses the rate it finds then, because the file has no
 rates of earlier days. The limit still protects the receiver. The transfer then has the price that was used, and its

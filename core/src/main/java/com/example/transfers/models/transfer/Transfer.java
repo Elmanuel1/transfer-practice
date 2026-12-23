@@ -7,8 +7,10 @@ import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /** Money that a customer sends, as a quote said. It leaves through a bank, or moves at once to another of our accounts. */
 public sealed interface Transfer permits ScheduledTransfer, CancelledTransfer, BankTransfer, CompletedTransfer {
@@ -17,26 +19,31 @@ public sealed interface Transfer permits ScheduledTransfer, CancelledTransfer, B
 
     Quote quote();
 
-    /** The price of the quote, unless the transfer was sent later at the rate of its payment date. */
+    /** The price of the quote, unless the transfer was sent at the rate of that moment. */
     Price price();
 
     TransferStatus status();
 
     /**
      * Picks the route: inside, the money moves at once. Through a bank, it is held until the bank reports. Before its
-     * payment date, it is held and waits.
+     * payment date, it is held and waits. The rate is the one of now. When it fell by more than the customer allows,
+     * nothing moves.
      */
-    static TransferOutcome<? extends Transfer> start(String id, Quote quote, Instant now) {
+    static TransferOutcome<? extends Transfer> start(String id, Quote quote, BigDecimal exchangeRate, Instant now) {
         quote.requireNotExpired(now);
         if (quote.order().isForLater(now)) {
             ScheduledTransfer scheduled = new ScheduledTransfer(id, quote);
             return new TransferOutcome<>(scheduled, TransferMovement.hold(scheduled));
         }
+        Optional<Price> price = quote.priceAt(exchangeRate);
+        if (price.isEmpty()) {
+            return new TransferOutcome<>(new CancelledTransfer(id, quote), List.of());
+        }
         if (quote.bank() == null) {
-            CompletedTransfer completed = new CompletedTransfer(id, quote, quote.price());
+            CompletedTransfer completed = new CompletedTransfer(id, quote, price.get());
             return new TransferOutcome<>(completed, TransferMovement.move(completed));
         }
-        BankTransfer.Pending pending = new BankTransfer.Pending(id, quote, quote.price());
+        BankTransfer.Pending pending = new BankTransfer.Pending(id, quote, price.get());
         return new TransferOutcome<>(pending, TransferMovement.hold(pending));
     }
 

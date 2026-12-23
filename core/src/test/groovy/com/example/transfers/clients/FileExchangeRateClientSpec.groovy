@@ -46,7 +46,7 @@ class FileExchangeRateClientSpec extends Specification {
         thrown(ExchangeRatesUnavailableException)
 
         where:
-        rate << ['', 'abc', '0', '-1', '\\uZZZZ', '0.9200000000000000001']
+        rate << ['', 'abc', '0', '-1', '\\uZZZZ', '0.9200000000000000001', '1000000', '1E+30']
     }
 
     def "a rate keeps up to 18 decimals, and zeros after them do not count"() {
@@ -54,7 +54,7 @@ class FileExchangeRateClientSpec extends Specification {
         clientFor("USD.EUR=$rate").findExchangeRate(USD, EUR) == new BigDecimal(rate)
 
         where:
-        rate << ['0.920000000000000001', '0.92000000000000000000']
+        rate << ['0.920000000000000001', '0.92000000000000000000', '999999.99']
     }
 
     def "a missing file means the rates are unavailable"() {

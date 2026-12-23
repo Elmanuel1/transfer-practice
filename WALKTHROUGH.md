@@ -58,10 +58,13 @@ The money is held and the transfer is `SCHEDULED`. A job looks every minute for 
 come, locks each one, and sends it if it is still `SCHEDULED`. Two copies of the scheduler can run the job at the same
 moment: the second waits for the lock and then finds it sent.
 
-**What if the exchange rate moves before that date?**
+**What if the exchange rate moves before the money is sent?**
 Without a limit, nothing: the price of the quote stays. With `maxRateChangePercent` set to 5, a quote at 0.92 is sent
-at any rate of 0.874 or higher, at the rate of the moment it is sent. That is on the payment date, or later after an
-outage. Below it, the transfer is `CANCELLED` and all the money is free again, also the fee. A better rate is good for the receiver, so it never cancels.
+at any rate of 0.874 or higher, at the rate of the moment it is sent. That is at once for a payment of today, and
+otherwise on the payment date, or later after an outage. Below it, the transfer is `CANCELLED` and all the money is
+free again, also the fee. A better rate is good for the receiver, so it never cancels.
+The rule is `Quote.priceAt`, and both ways of sending use it. So a quote for tomorrow that is used just after midnight
+keeps its limit.
 
 **Why does such a transfer hold only one currency?**
 The dollars to send are known, the euros to pay out are not. The dollars are held at once. The euros are held on the
@@ -265,7 +268,8 @@ called on a transfer that no bank sends.
 **Why does every transfer need a quote?**
 The quote says how much the receiver gets. The rate moves all the time, so the customer must see the exact amounts
 before agreeing, and get those amounts. The quote stores the fee, the rate and the received amount, and the transfer
-uses only what is stored. It expires after 30 seconds, because we carry the risk that the rate moves in between.
+uses what is stored, unless the customer set a limit on the rate change. It expires after 30 seconds, because we carry
+the risk that the rate moves in between.
 
 **Why is a quote its own table, and not a first status of the transfer?**
 They are two things. A quote is an offer: it never changes, moves no money, and most are never used. A transfer is

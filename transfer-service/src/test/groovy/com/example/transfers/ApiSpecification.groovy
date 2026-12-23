@@ -129,7 +129,7 @@ abstract class ApiSpecification extends Specification {
         send(request(path))
     }
 
-    // Fails when one of them fails.
+    // Fails when one of them fails, and returns only when all of them have ended.
     static <T> List<T> atTheSameMoment(int times = REQUESTS, Closure<T> work) {
         def start = new CountDownLatch(1)
         def pool = Executors.newFixedThreadPool(times)
@@ -140,7 +140,7 @@ abstract class ApiSpecification extends Specification {
             start.countDown()
             running*.get()
         } finally {
-            pool.shutdownNow()
+            pool.close()
         }
     }
 

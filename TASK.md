@@ -22,9 +22,9 @@ It says what the sender pays and what the receiver gets.
 - `receivedCurrency` can be left out. A person outside then receives the sender's currency. One of our
   accounts with one currency receives that one. With several, it receives what was sent, unless another is named.
 - `paymentDate` can be left out, and is then today, in UTC. It can be at most 30 days ahead, which is a setting.
-- `maxRateChangePercent` can be left out. It counts for a later payment date with a conversion, and says how far the
-  exchange rate may fall until then: `5` is 5%, from `0` to `99.99`. A setting gives the limit for those who send none.
-  It is empty to start, and then the price of the quote stays fixed.
+- `maxRateChangePercent` can be left out. It counts when the money is converted, and says how far the exchange rate may
+  fall between the quote and the moment of sending: `5` is 5%, from `0` to `99.99`. Without it, the price of the quote
+  stays fixed. A setting gives a limit to later payments that come without one. It is empty to start.
 - `message` can be left out. It is a text for the receiver, such as `Invoice 123`, of at most 140 characters.
 - An account can send to itself in another currency: that is an exchange.
 - A key belongs to the sending account, so two accounts can use the same key. For one account, the same key with the
@@ -49,12 +49,13 @@ It says what the sender pays and what the receiver gets.
 - To one of our accounts, the money moves at once. Status `COMPLETED`.
 - With a later payment date, the money is held on both routes. Status `SCHEDULED`. On the day it goes to the bank
   (`PENDING`), or moves to our account (`COMPLETED`), at the price of the quote.
-- With a limit on the rate change, the rate at the moment of sending counts instead, also when it is better. That is on
-  the payment date, or later when the scheduler or the rates were down that day. When the rate fell by more than the
-  limit, nothing is sent and the whole hold is released, also the fee. Status `CANCELLED`, and `failure` has the code
-  `RATE_CHANGED`. The fee never changes.
+- With a limit on the rate change, the rate at the moment of sending counts instead, also when it is better. That is now
+  for a payment of today. For a later one it is on the payment date, or after it when the scheduler or the rates were
+  down that day. When the rate fell by more than the limit, nothing is sent, and nothing stays held, also not the fee.
+  Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never changes.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
-  and the fee. After a `422` the quote can be sent again until it expires.
+  and the fee. A payment of today with a limit needs the rate, so it is also `422` when its currencies have no rate, and
+  `503` when the rates cannot be read. After a `422` or a `503` the quote can be sent again until it expires.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When a bank rejected or returned it with a reason, it has
 `"failure": {"code","description"}`.

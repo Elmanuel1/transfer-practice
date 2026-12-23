@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the customer asked for. The amount is in the sender's currency. Someone outside receives that currency too, unless
  * another one is asked for. One of our accounts can decide it, see {@link Account#receives}. Without a payment date, the money leaves today.
- * With a limit on the rate change, a later payment is converted at the rate of its day, unless that fell by more.
+ * With a limit on the rate change, it is converted at the rate of the moment it is sent, unless that fell by more.
  */
 @With
 public record TransferOrder(
@@ -46,7 +46,7 @@ public record TransferOrder(
         return Objects.requireNonNullElse(receivedCurrency, currency);
     }
 
-    /** Fills in what the customer left open. The default limit counts only when the rate can still move. */
+    /** Fills in what the customer left open. The default limit is only for a later payment. */
     public TransferOrder completed(TransferRules rules, Instant now) {
         TransferOrder dated = dated(now, rules.maxDaysAhead());
         boolean rateCanMove = dated.isForLater(now) && currency != payoutCurrency();

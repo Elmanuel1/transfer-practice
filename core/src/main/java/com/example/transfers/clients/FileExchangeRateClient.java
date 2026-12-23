@@ -19,6 +19,9 @@ class FileExchangeRateClient implements ExchangeRateClient {
 
     private static final int MAX_DECIMALS = 18;
 
+    // No real pair comes near it. Below it, the largest amount still converts to one that the tables can store.
+    private static final BigDecimal TOO_HIGH = BigDecimal.valueOf(1_000_000);
+
     private final ExchangeRateProperties properties;
 
     @Override
@@ -35,7 +38,9 @@ class FileExchangeRateClient implements ExchangeRateClient {
         }
         try {
             BigDecimal found = new BigDecimal(rate.trim());
-            if (found.signum() <= 0 || found.stripTrailingZeros().scale() > MAX_DECIMALS) {
+            if (found.signum() <= 0
+                    || found.compareTo(TOO_HIGH) >= 0
+                    || found.stripTrailingZeros().scale() > MAX_DECIMALS) {
                 throw new ExchangeRatesUnavailableException(found);
             }
             return found;
