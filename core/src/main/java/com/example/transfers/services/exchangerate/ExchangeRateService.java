@@ -11,6 +11,6 @@ public interface ExchangeRateService {
     /** Always above zero and below a million, with at most the 18 decimals that a quote stores. */
     BigDecimal find(Currency from, Currency to, Instant now);
 
-    /** Returns those with another rate than before. Their copies in the cache are old now. */
-    List<ExchangeRate> save(List<ExchangeRate> fetched);
+    /** Their copies in the cache are old from here on. */
+    void save(List<ExchangeRate> fetched);
 }

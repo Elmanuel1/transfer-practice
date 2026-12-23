@@ -197,8 +197,10 @@ error in the log. A lookup reads Redis, then the newest row, and keeps that in R
 (`exchange-rates.cache-for`). A rate that was fetched more than 10 minutes ago is refused (`exchange-rates.max-age`): a quote then gets `503`,
 and a scheduled transfer that needs a rate waits.
 
-When a rate changes, its copy in Redis is deleted, after the save. The other way around, a lookup in between would put
-the old rate back. A delete is tried 4 times. When all fail, the old rate counts until its copy expires, so for at most 60 seconds. The same
+After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
+between would put the old rate back. The job does not look for the rates that changed: a copy lives as long as the time
+between two fetches, so keeping the others would save almost nothing. A delete is tried 4 times. When all fail, the old
+rates count until their copies expire, so for at most 60 seconds, and the next run deletes them again. The same
 happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
 writes it to Redis just after the delete. Without Redis, every lookup reads the database.
 
@@ -206,7 +208,7 @@ writes it to Redis just after the delete. Without Redis, every lookup reads the 
 
 | Metric | What it is | Alarm when |
 |---|---|---|
-| `exchange.rates.invalidation.failures` | Changed rates whose copy in Redis could not be deleted | it grew in the last 5 minutes |
+| `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
 | `exchange.rates.age` | Time since rates were last fetched and saved, in milliseconds | it is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
@@ -215,8 +217,9 @@ line. They are read once, at the start, and stay in memory. The table keeps only
 **Transactions**: `create` and `sendScheduled` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
-none of them can be called outside a block. The one exception is saving a quote: it is a single insert that moves no
-money, so there is nothing to save together with it. The architecture test names that method.
+none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one
+insert that moves no money, so there is nothing to save together with it. The rates do not depend on each other: when some are saved
+and others not, the next run saves a full set again. The architecture test names both methods.
 
 **Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
 the handler answers. Nothing is stored for a refused request or event. A ledger transaction that does not add up to

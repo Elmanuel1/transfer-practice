@@ -2,6 +2,7 @@ package com.example.transfers.clients;
 
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.exchangerate.ExchangeRate;
+import java.util.List;
 import java.util.Optional;
 
 /** Copies of the newest rates, each for a short time. The database has the real ones. */
@@ -14,5 +15,5 @@ public interface ExchangeRateCache {
     void save(ExchangeRate rate);
 
     /** Fails when the cache is down, because an old copy can still be in it. */
-    void delete(Currency from, Currency to);
+    void deleteAll(List<ExchangeRate> rates);
 }

@@ -5,6 +5,7 @@ import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.exchangerate.ExchangeRate;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,8 +49,8 @@ class RedisExchangeRateCache implements ExchangeRateCache {
     }
 
     @Override
-    public void delete(Currency from, Currency to) {
-        redis.delete(key(from, to));
+    public void deleteAll(List<ExchangeRate> rates) {
+        redis.delete(rates.stream().map(rate -> key(rate.from(), rate.to())).toList());
     }
 
     private static String key(Currency from, Currency to) {

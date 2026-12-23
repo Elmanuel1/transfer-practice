@@ -26,8 +26,8 @@ class ArchitectureRulesSpec extends Specification {
 
     static final String CRUD_VERBS = '(find|insert|update|upsert|save|delete|exists|count)([A-Z0-9].*)?'
 
-    // A quote moves no money: one insert, and nothing else to save together with it.
-    static final String WRITES_ALONE = /.*\.QuoteRepository(Impl)?\.insert\(.*/
+    // Quotes and exchange rates move no money: one insert, and nothing else to save together with it.
+    static final String WRITES_ALONE = /.*\.(QuoteRepository(Impl)?\.insert|ExchangeRateRepository(Impl)?\.insertAll)\(.*/
 
     @Shared
     JavaClasses production = new ClassFileImporter()
@@ -145,7 +145,7 @@ class ArchitectureRulesSpec extends Specification {
                     .and().haveNameMatching('(insert|update|upsert|save|delete).*|.*ForUpdate')
                     .and().haveFullNameNotMatching(WRITES_ALONE)
                     .should(takeAnOpenTransaction())
-                    .as('A repository method that locks or writes takes the open DbTransaction, except the insert of a quote'),
+                    .as('A repository method that locks or writes takes the open DbTransaction, except the inserts of a quote and of exchange rates'),
 
             noClasses().that().resideOutsideOfPackage("${BASE_PACKAGE}.database")
                     .should().dependOnClassesThat().resideInAPackage('org.springframework.transaction..')

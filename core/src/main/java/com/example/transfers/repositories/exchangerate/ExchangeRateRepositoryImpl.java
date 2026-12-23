@@ -1,6 +1,5 @@
 package com.example.transfers.repositories.exchangerate;
 
-import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.exchangerate.ExchangeRate;
 import java.time.OffsetDateTime;
@@ -40,7 +39,7 @@ class ExchangeRateRepositoryImpl implements ExchangeRateRepository {
     }
 
     @Override
-    public void insertAll(DbTransaction tx, List<ExchangeRate> rates) {
+    public void insertAll(List<ExchangeRate> rates) {
         batch.batchUpdate(
                 "INSERT INTO exchange_rates (from_currency, to_currency, rate, fetched_at) VALUES (?, ?, ?, ?)",
                 rates.stream()

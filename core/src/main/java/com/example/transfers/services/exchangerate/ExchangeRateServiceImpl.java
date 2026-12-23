@@ -2,7 +2,6 @@ package com.example.transfers.services.exchangerate;
 
 import com.example.transfers.clients.ExchangeRateCache;
 import com.example.transfers.config.ExchangeRateProperties;
-import com.example.transfers.database.Database;
 import com.example.transfers.exception.ExchangeRatesUnavailableException;
 import com.example.transfers.exception.MissingExchangeRateException;
 import com.example.transfers.models.currency.Currency;
@@ -21,7 +20,6 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
 
     private final ExchangeRateRepository rates;
     private final ExchangeRateCache cache;
-    private final Database database;
     private final ExchangeRateProperties properties;
 
     @Override
@@ -42,15 +40,7 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
     }
 
     @Override
-    public List<ExchangeRate> save(List<ExchangeRate> fetched) {
-        List<ExchangeRate> changed = fetched.stream()
-                .filter(rate -> rates.findNewest(rate.from(), rate.to())
-                        .filter(rate::hasSameRateAs)
-                        .isEmpty())
-                .toList();
-        database.inTransaction(tx -> {
-            rates.insertAll(tx, fetched);
-        });
-        return changed;
+    public void save(List<ExchangeRate> fetched) {
+        rates.insertAll(fetched);
     }
 }

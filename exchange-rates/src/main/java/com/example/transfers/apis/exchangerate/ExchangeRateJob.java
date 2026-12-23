@@ -37,20 +37,20 @@ class ExchangeRateJob {
         try {
             Instant now = Instant.now();
             List<ExchangeRate> fetched = provider.fetchAll(now);
+            if (fetched.isEmpty()) {
+                log.warn("The provider sent no exchange rate that can be used");
+                return;
+            }
             // Saved first: a lookup between a delete and the save would put the old rate back in the cache.
-            List<ExchangeRate> changed = rates.save(fetched);
-            if (!fetched.isEmpty()) {
-                metrics.saved(now);
+            rates.save(fetched);
+            metrics.saved(now);
+            try {
+                RETRY.invoke(() -> cache.deleteAll(fetched));
+            } catch (DataAccessException exception) {
+                metrics.invalidationFailed();
+                log.warn("The old rates in the cache are used until they expire", exception);
             }
-            for (ExchangeRate rate : changed) {
-                try {
-                    RETRY.invoke(() -> cache.delete(rate.from(), rate.to()));
-                } catch (DataAccessException exception) {
-                    metrics.invalidationFailed();
-                    log.warn("The old rate from {} to {} is used until it expires", rate.from(), rate.to(), exception);
-                }
-            }
-            log.info("Fetched {} exchange rates, {} changed", fetched.size(), changed.size());
+            log.info("Fetched {} exchange rates", fetched.size());
         } catch (RuntimeException exception) {
             log.error("The exchange rates were not fetched, the next run tries again", exception);
         }

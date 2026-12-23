@@ -25,7 +25,7 @@ class ExchangeRateJobSpec extends Specification {
     def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now())
     def toYen = new ExchangeRate(USD, JPY, 150, Instant.now())
 
-    def "a changed rate is deleted from the cache after the save, the others stay"() {
+    def "all rates are deleted from the cache in one go, after the save"() {
         when:
         job.fetch()
 
@@ -33,25 +33,23 @@ class ExchangeRateJobSpec extends Specification {
         1 * provider.fetchAll(_) >> [toEuro, toYen]
 
         then:
-        1 * rates.save([toEuro, toYen]) >> [toEuro]
+        1 * rates.save([toEuro, toYen])
 
         then:
-        1 * cache.delete(USD, EUR)
-        0 * cache._
+        1 * cache.deleteAll([toEuro, toYen])
         failures() == 0
     }
 
     def "a delete that fails once is tried again, and is no failure"() {
         given:
         provider.fetchAll(_) >> [toEuro]
-        rates.save(_) >> [toEuro]
         def attempts = 0
 
         when:
         job.fetch()
 
         then:
-        2 * cache.delete(USD, EUR) >> {
+        2 * cache.deleteAll([toEuro]) >> {
             if (++attempts == 1) {
                 throw new RedisConnectionFailureException('down')
             }
@@ -59,18 +57,28 @@ class ExchangeRateJobSpec extends Specification {
         failures() == 0
     }
 
-    def "a delete that keeps failing is counted, and the next rate is still deleted"() {
+    def "a delete that keeps failing is counted, and the next run tries again"() {
         given:
-        provider.fetchAll(_) >> [toEuro, toYen]
-        rates.save(_) >> [toEuro, toYen]
+        provider.fetchAll(_) >> [toEuro]
+
+        when:
+        2.times { job.fetch() }
+
+        then:
+        8 * cache.deleteAll([toEuro]) >> { throw new RedisConnectionFailureException('down') }
+        failures() == 2
+    }
+
+    def "when the save fails, the cache keeps the rates that are still the newest"() {
+        given:
+        provider.fetchAll(_) >> [toEuro]
+        rates.save(_) >> { throw new IllegalStateException('no database') }
 
         when:
         job.fetch()
 
         then:
-        4 * cache.delete(USD, EUR) >> { throw new RedisConnectionFailureException('down') }
-        1 * cache.delete(USD, JPY)
-        failures() == 1
+        0 * cache._
     }
 
     def "the age of the rates grows while #problem, and starts again after a save"() {
@@ -82,7 +90,6 @@ class ExchangeRateJobSpec extends Specification {
 
         then:
         1 * provider.fetchAll(_) >> { answer() }
-        rates.save(_) >> []
         age() >= 600
 
         when:
@@ -90,7 +97,7 @@ class ExchangeRateJobSpec extends Specification {
 
         then:
         1 * provider.fetchAll(_) >> [toEuro]
-        1 * rates.save(_) >> []
+        1 * rates.save(_)
         age() < 10
 
         where:

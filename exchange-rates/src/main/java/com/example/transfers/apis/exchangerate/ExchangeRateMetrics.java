@@ -19,7 +19,7 @@ class ExchangeRateMetrics {
 
     ExchangeRateMetrics(MeterRegistry registry) {
         failedInvalidations = Counter.builder("exchange.rates.invalidation.failures")
-                .description("Changed rates whose old copy could not be deleted from the cache")
+                .description("Fetches after which the old rates could not be deleted from the cache")
                 .register(registry);
         TimeGauge.builder(
                         "exchange.rates.age",

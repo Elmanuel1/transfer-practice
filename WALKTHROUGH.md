@@ -292,8 +292,8 @@ in the database. No quote ever waits for the provider. `FileExchangeRateProvider
 replaces that one class.
 
 **What if Redis is down, or has an old rate?**
-Down: the rate comes from the database, and the log says so. Old: a changed rate is deleted from Redis after it is
-saved. When that fails 4 times, a metric counts it, and the old rate is used for at most 60 more seconds. The copy then
+Down: the rate comes from the database, and the log says so. Old: after each save, all copies in Redis are
+deleted. When that fails 4 times, a metric counts it, and the old rate is used for at most 60 more seconds. The copy then
 expires.
 
 **Why delete the copy, and not write the new rate over it?**

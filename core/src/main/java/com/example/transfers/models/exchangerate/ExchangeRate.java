@@ -26,8 +26,4 @@ public record ExchangeRate(Currency from, Currency to, BigDecimal rate, Instant 
     public boolean isTooOldAt(Instant now, Duration maxAge) {
         return fetchedAt.plus(maxAge).isBefore(now);
     }
-
-    public boolean hasSameRateAs(ExchangeRate other) {
-        return rate.compareTo(other.rate) == 0;
-    }
 }

@@ -2,13 +2,10 @@ package com.example.transfers.services.exchangerate
 
 import com.example.transfers.clients.ExchangeRateCache
 import com.example.transfers.config.ExchangeRateProperties
-import com.example.transfers.database.Database
 import com.example.transfers.exception.ExchangeRatesUnavailableException
 import com.example.transfers.exception.MissingExchangeRateException
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.repositories.exchangerate.ExchangeRateRepository
-import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.support.TransactionTemplate
 import spock.lang.Specification
 
 import java.time.Duration
@@ -23,7 +20,6 @@ class ExchangeRateServiceSpec extends Specification {
     def repository = Mock(ExchangeRateRepository)
     def cache = Mock(ExchangeRateCache)
     def service = new ExchangeRateServiceImpl(repository, cache,
-            new Database(new TransactionTemplate(Stub(PlatformTransactionManager))),
             new ExchangeRateProperties(Duration.ofSeconds(60), Duration.ofMinutes(10)))
 
     def "a cached rate is used without the database"() {
@@ -78,23 +74,6 @@ class ExchangeRateServiceSpec extends Specification {
 
         then:
         thrown(MissingExchangeRateException)
-    }
-
-    def "every rate is saved, and only a new or changed one is returned"() {
-        given:
-        def same = rate(0.920)
-        def changed = new ExchangeRate(EUR, USD, 1.09, NOW)
-        def first = new ExchangeRate(USD, CAD, 1.36, NOW)
-        repository.findNewest(USD, EUR) >> Optional.of(rate(0.92, 1))
-        repository.findNewest(EUR, USD) >> Optional.of(new ExchangeRate(EUR, USD, 1.08, NOW))
-        repository.findNewest(USD, CAD) >> Optional.empty()
-
-        when:
-        def result = service.save([same, changed, first])
-
-        then:
-        1 * repository.insertAll(_, [same, changed, first])
-        result == [changed, first]
     }
 
     private static ExchangeRate rate(BigDecimal rate, int minutesAgo = 0) {
