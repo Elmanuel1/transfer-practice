@@ -28,34 +28,24 @@ public record Balance(BalanceId id, BigDecimal posted, BigDecimal held) {
     public Balance afterAll(List<LedgerTransaction> transactions) {
         Balance balance = this;
         for (LedgerTransaction transaction : transactions) {
-            balance = transaction.concerns(id) ? balance.after(transaction) : balance;
+            if (transaction.concerns(id)) {
+                BigDecimal amount = transaction.amountFor(id);
+                balance = switch (transaction.kind()) {
+                    case HOLD -> balance.requireAvailable(amount.negate()).withHeld(balance.held.subtract(amount));
+                    case POST -> balance.withHeld(balance.held.add(amount)).withPosted(balance.posted.add(amount));
+                    case CANCEL -> balance.withHeld(balance.held.subtract(amount));
+                    case REVERSE, MOVE ->
+                        balance.requireAvailable(amount.negate()).withPosted(balance.posted.add(amount));
+                };
+            }
         }
         return balance;
     }
 
-    Balance after(LedgerTransaction transaction) {
-        BigDecimal amount = transaction.amountFor(id);
-        return switch (transaction.kind()) {
-            case HOLD -> hold(amount.negate());
-            case POST -> withHeld(held.add(amount)).withPosted(posted.add(amount));
-            case CANCEL -> withHeld(held.subtract(amount));
-            case REVERSE, MOVE -> move(amount);
-        };
-    }
-
-    Balance hold(BigDecimal amount) {
-        requireAvailable(amount);
-        return withHeld(held.add(amount));
-    }
-
-    void requireAvailable(BigDecimal amount) {
+    private Balance requireAvailable(BigDecimal amount) {
         if (available().compareTo(amount) < 0) {
             throw new InsufficientFundsException(id.accountId(), id.currency().name());
         }
-    }
-
-    Balance move(BigDecimal amount) {
-        requireAvailable(amount.negate());
-        return withPosted(posted.add(amount));
+        return this;
     }
 }

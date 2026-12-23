@@ -20,7 +20,7 @@ class ExchangeRateJobSpec extends Specification {
     def provider = Mock(ExchangeRateProvider)
     def rates = Mock(ExchangeRateService)
     def cache = Mock(ExchangeRateCache)
-    def job = new ExchangeRateJob(provider, rates, new ExchangeRateInvalidation(cache, metrics), metrics)
+    def job = new ExchangeRateJob(provider, rates, cache, metrics)
 
     def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now())
     def toYen = new ExchangeRate(USD, JPY, 150, Instant.now())

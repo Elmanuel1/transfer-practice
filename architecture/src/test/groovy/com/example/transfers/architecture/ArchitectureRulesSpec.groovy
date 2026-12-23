@@ -123,10 +123,9 @@ class ArchitectureRulesSpec extends Specification {
             classes().that(REPOSITORY).should(haveOneVersionOfEachMethod())
                     .as('Repositories declare each method once, not with and without a DSLContext'),
 
-            methods().that().arePrivate()
-                    .and().doNotHaveModifier(JavaModifier.SYNTHETIC).and().doNotHaveModifier(JavaModifier.BRIDGE)
-                    .should(haveMoreThanOneCaller())
-                    .as('A private method called from one place is inlined into its caller'),
+            methods().that().doNotHaveModifier(JavaModifier.SYNTHETIC).and().doNotHaveModifier(JavaModifier.BRIDGE)
+                    .should(notServeOneCallerInTheirOwnClass())
+                    .as('A method used just once, by its own class, is inlined into its caller, whatever its visibility'),
 
             slices().matching("${BASE_PACKAGE}.(*)..").should().beFreeOfCycles()
                     .as('Layers have no dependency cycles'),

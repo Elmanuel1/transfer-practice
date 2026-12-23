@@ -270,11 +270,7 @@ class ArchitecturePredicates {
         new ArchCondition<JavaMethod>('be called from production code') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
-                def owner = method.owner
-                def overrides = (owner.allRawInterfaces + owner.allRawSuperclasses).any { parent ->
-                    parent.methods.any { it.name == method.name && it.rawParameterTypes.size() == method.rawParameterTypes.size() }
-                }
-                if (!overrides && method.annotations.empty && method.accessesToSelf.empty) {
+                if (!overrides(method) && method.annotations.empty && method.accessesToSelf.empty) {
                     events.add(SimpleConditionEvent.violated(method, "${method.fullName} is never called in ${method.sourceCodeLocation}"))
                 }
             }
@@ -292,17 +288,32 @@ class ArchitecturePredicates {
         }
     }
 
-    static ArchCondition<JavaMethod> haveMoreThanOneCaller() {
-        new ArchCondition<JavaMethod>('be called from more than one place') {
+    // One use by another class is that class's need. One use by its own class is a piece of the caller with a name.
+    static ArchCondition<JavaMethod> notServeOneCallerInTheirOwnClass() {
+        new ArchCondition<JavaMethod>('not be used just once, by their own class') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
                 def callers = method.accessesToSelf
-                if (callers.size() == 1) {
+                if (callers.size() == 1 && callers.first().originOwner == method.owner
+                        && !writtenByTheCompiler(method) && !overrides(method) && method.annotations.empty) {
                     events.add(SimpleConditionEvent.violated(method,
                             "${method.fullName} is only called from ${callers.first().origin.fullName} in ${method.sourceCodeLocation}"))
                 }
             }
         }
+    }
+
+    static boolean overrides(JavaMethod method) {
+        (method.owner.allRawInterfaces + method.owner.allRawSuperclasses).any { parent ->
+            parent.methods.any { it.name == method.name && it.rawParameterTypes.size() == method.rawParameterTypes.size() }
+        }
+    }
+
+    // The accessors of a record, and values() and valueOf() of an enum.
+    static boolean writtenByTheCompiler(JavaMethod method) {
+        def owner = method.owner
+        (owner.record && method.rawParameterTypes.empty && owner.fields.any { it.name == method.name }) ||
+                (owner.enum && method.name in ['values', 'valueOf'])
     }
 
     // The package segments after the base package; empty for the base package itself.

@@ -14,7 +14,7 @@ and `ExchangeRateJob` is in `exchange-rates`.
    `Quote.java`: what it costs, and until when.
 3. `models/ledger/LedgerTransaction.java`, `LedgerEntry.java`: one movement of money, which must add up to zero. The
    kinds are `HOLD`, `POST`, `CANCEL` and `REVERSE` through a bank, `MOVE` inside.
-4. `models/account/Account.java`, `Balance.java`: an account has one balance per currency. `after` has the rules: it
+4. `models/account/Account.java`, `Balance.java`: an account has one balance per currency. `afterAll` has the rules: it
    says what each kind does to posted and held.
 5. `models/transfer/Transfer.java`: what all transfers share. `start` turns a quote into one, and picks the route.
    `CompletedTransfer.java` and `BankTransfer.java`: where it leads. One record per state, with only its legal moves.

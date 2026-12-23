@@ -91,7 +91,7 @@ R10); the services pass its `tx` along.
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
   transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer` or
   a `CompletedTransfer`, with one type per state, and each owns the moves that are legal from it. `LedgerTransaction`
-  is one balanced movement of money, and `Balance.after` owns the balance rules: what each movement does to posted and
+  is one balanced movement of money, and `Balance.afterAll` owns the balance rules: what each movement does to posted and
   held. An `Account` has one `Balance` per currency. `TransferOutcome` is the result of a step: the transfer and its
   ledger transactions. `TransferMovement` has the ledger entries of every step.
   `QuoteRow` and `TransferRow` are the flat rows.
@@ -114,7 +114,7 @@ R10); the services pass its `tx` along.
 - `exception`: one class per failure, and the handler that maps them to HTTP.
 - Next likely requirement, a new event type: one enum value, a `switch` case the compiler demands for each state that
   accepts events, and one method on the state it is legal from. A new kind of movement also needs a
-  `LedgerTransactionKind`, a case in `Account.after` and a migration.
+  `LedgerTransactionKind`, a case in `Balance.afterAll` and a migration.
 
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `balances(account_id + currency primary key,
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
