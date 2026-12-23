@@ -7,7 +7,7 @@ A guide to the code: what to read first, then questions about the design with th
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
 `exception/ApiExceptionHandler.java` are in `transfer-service`, and `DueTransferJob` is in `scheduler`.
 
-1. `core/src/main/resources/db/migration/V1` to `V16`: the eight tables, and the constraints that hold when code is wrong.
+1. `core/src/main/resources/db/migration/V1` to `V17`: the eight tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.

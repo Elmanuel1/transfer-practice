@@ -93,6 +93,22 @@ class DatabaseRulesSpec extends ApiSpecification {
         ]
     }
 
+    def "an account of our own cannot be the #side of a quote"() {
+        given:
+        def quote = quote(newAccount(1000), newAccount(0), 10).body.id
+
+        when:
+        jdbc.sql("UPDATE quotes SET $column = 'fee_income_USD' WHERE id = ?".toString()).param(quote).update()
+
+        then:
+        thrown(DataIntegrityViolationException)
+
+        where:
+        side       | column
+        'sender'   | 'account_id'
+        'receiver' | 'receiver_account_id'
+    }
+
     private void addToLedger(String id, String transfer, String kind, String resolves) {
         jdbc.sql('INSERT INTO ledger_transactions (id, transfer_id, kind, resolves_id) VALUES (?, ?, ?, ?)')
                 .params(id.toString(), transfer, kind, resolves.toString()).update()
