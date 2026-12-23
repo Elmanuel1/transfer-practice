@@ -81,7 +81,7 @@ class RedisSpec extends Specification {
         2.times { assert rates.find(EUR, JPY, now) == 160 }
 
         when:
-        rates.find(EUR, JPY, now.plusSeconds(3601))
+        rates.find(EUR, JPY, now.plusSeconds(601))
 
         then:
         thrown(ExchangeRatesUnavailableException)
