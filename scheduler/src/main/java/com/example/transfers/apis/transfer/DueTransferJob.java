@@ -1,0 +1,28 @@
+package com.example.transfers.apis.transfer;
+
+import com.example.transfers.services.transfer.TransferService;
+import java.time.Instant;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Runs in every copy of the scheduler. The row lock lets only one of them send a transfer. One that fails does not stop the others. */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+class DueTransferJob {
+
+    private final TransferService transfers;
+
+    @Scheduled(fixedDelayString = "${transfers.send-due-every}")
+    void sendDue() {
+        for (String id : transfers.findDue(Instant.now())) {
+            try {
+                transfers.sendScheduled(id);
+            } catch (RuntimeException exception) {
+                log.error("Scheduled transfer {} was not sent, the next run tries it again", id, exception);
+            }
+        }
+    }
+}

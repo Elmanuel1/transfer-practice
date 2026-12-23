@@ -1,0 +1,135 @@
+package com.example.transfers
+
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.jdbc.core.simple.JdbcClient
+import spock.lang.Specification
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
+
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+abstract class ApiSpecification extends Specification {
+
+    private static final JsonMapper JSON = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private static final HttpClient HTTP = HttpClient.newHttpClient()
+
+    @LocalServerPort
+    int port
+
+    @Autowired
+    JdbcClient jdbc
+
+    // Every API test, whatever it did, must leave a ledger that adds up.
+    def cleanup() {
+        assert sumOfAllEntries() == 0
+        assert unbalancedTransactions() == []
+        assert balancesThatAreNotExplained() == []
+    }
+
+    BigDecimal sumOfAllEntries() {
+        jdbc.sql('SELECT COALESCE(SUM(amount), 0) FROM ledger_entries').query(BigDecimal).single()
+    }
+
+    List<String> unbalancedTransactions() {
+        jdbc.sql('''SELECT t.id FROM ledger_transactions t LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id
+                    GROUP BY t.id
+                    HAVING COUNT(e.id) < 2 OR SUM(e.amount) <> 0 OR COUNT(DISTINCT e.currency) <> 1''')
+                .query(String).list()
+    }
+
+    List<String> balancesThatAreNotExplained() {
+        jdbc.sql('''SELECT b.account_id || ' ' || b.currency FROM balances b
+                    LEFT JOIN ledger_entries e ON e.account_id = b.account_id AND e.currency = b.currency
+                    LEFT JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
+                    LEFT JOIN ledger_transactions r ON r.resolves_id = t.id AND t.kind = 'HOLD'
+                    GROUP BY b.account_id, b.currency, b.starting_balance, b.posted_balance, b.held_amount
+                    HAVING b.posted_balance <> b.starting_balance
+                               + SUM(CASE WHEN t.kind IN ('POST', 'REVERSE', 'MOVE') THEN e.amount ELSE 0 END)
+                        OR b.held_amount <> -SUM(CASE WHEN t.kind = 'HOLD' AND r.id IS NULL THEN e.amount ELSE 0 END)''')
+                .query(String).list()
+    }
+
+    static class Reply {
+        int status
+        Object body
+    }
+
+    String newAccount(BigDecimal balance, String currency = 'USD', String bank = 'PARTNER') {
+        def id = "acc_${UUID.randomUUID()}".toString()
+        jdbc.sql("""INSERT INTO accounts (id, bank, holder_name, holder_street, holder_postcode, holder_town, holder_country)
+                    VALUES (?, ?, 'Alice', '1 Street', '10001', 'New York', 'US')""").params(id, bank).update()
+        addBalance(id, balance, currency)
+        id
+    }
+
+    void addBalance(String accountId, BigDecimal balance, String currency) {
+        jdbc.sql('INSERT INTO balances (account_id, currency, starting_balance, posted_balance) VALUES (?, ?, ?, ?)')
+                .params(accountId, currency, balance, balance).update()
+    }
+
+    static Map order(String accountId, BigDecimal amount) {
+        [accountId: accountId, amount: amount, currency: 'USD', counterparty: Samples.ADA_JSON]
+    }
+
+    Reply createQuote(Map order, String key = UUID.randomUUID()) {
+        post('/quotes', order, ['Idempotency-Key': key])
+    }
+
+    // Through the bank of the account: the money is held.
+    Reply sendOut(String accountId, BigDecimal amount) {
+        createTransfer(createQuote(order(accountId, amount)).body.id)
+    }
+
+    String pendingTransfer(String accountId, BigDecimal amount) {
+        sendOut(accountId, amount).body.id
+    }
+
+    Reply quote(String from, String to, Object amount, String currency = 'USD', String key = UUID.randomUUID()) {
+        createQuote([accountId: from, amount: amount, currency: currency, counterparty: [accountId: to]], key)
+    }
+
+    Reply createTransfer(String quoteId) {
+        post('/transfers', [quoteId: quoteId])
+    }
+
+    Reply moveMoney(String from, String to, BigDecimal amount) {
+        createTransfer(quote(from, to, amount).body.id)
+    }
+
+    Reply bankEvent(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
+        post('/bank-events', [eventId: eventId, transferId: transferId, type: type, reasonCode: reasonCode])
+    }
+
+    // Posted and available. An account with several currencies needs the currency too.
+    List<BigDecimal> balances(String accountId, String currency = null) {
+        def found = get("/accounts/$accountId").body.balances.findAll { currency in [null, it.currency] }
+        assert found.size() == 1
+        [found[0].postedBalance, found[0].availableBalance]
+    }
+
+    Reply post(String path, Object body, Map<String, String> headers = [:]) {
+        def json = body instanceof String ? body : JSON.writeValueAsString(body)
+        def request = request(path).header('Content-Type', 'application/json')
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+        headers.each { name, value -> request.header(name, value) }
+        send(request)
+    }
+
+    Reply get(String path) {
+        send(request(path))
+    }
+
+    private HttpRequest.Builder request(String path) {
+        HttpRequest.newBuilder(URI.create("http://localhost:$port$path"))
+    }
+
+    private static Reply send(HttpRequest.Builder request) {
+        def response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString())
+        new Reply(status: response.statusCode(), body: response.body() ? JSON.readValue(response.body(), Object) : null)
+    }
+}

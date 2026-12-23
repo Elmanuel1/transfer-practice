@@ -1,0 +1,22 @@
+// The coding rules a source scan can see (config/pmd/rules.xml), on production code. Any violation fails the build.
+
+def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
+
+pmd {
+    toolVersion = catalog.findVersion('pmd').get().requiredVersion
+    ruleSets = []
+    ruleSetFiles = files("$rootDir/config/pmd/rules.xml")
+    consoleOutput = true
+    incrementalAnalysis = true
+    sourceSets = [project.sourceSets.main]
+}
+
+// PMD resolves JDK types from the toolchain's jrt-fs.jar; without it PMD guesses from its own JVM and warns.
+dependencies {
+    pmdAux javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.files('lib/jrt-fs.jar') }
+}
+
+def generatedSourcesPrefix = layout.buildDirectory.get().asFile.absolutePath + File.separator
+tasks.named('pmdMain') {
+    exclude { it.file.absolutePath.startsWith(generatedSourcesPrefix) }
+}

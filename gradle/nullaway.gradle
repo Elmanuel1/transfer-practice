@@ -1,0 +1,21 @@
+// Compile-time null checking of all production code: NullAway is the only Error Prone check. A value that may be null
+// is marked with org.jspecify.annotations.Nullable.
+
+def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
+
+dependencies {
+    errorprone catalog.findLibrary('errorprone-core').get()
+    errorprone catalog.findLibrary('nullaway').get()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.errorprone {
+        disableAllChecks = true
+        error('NullAway')
+        option('NullAway:AnnotatedPackages', basePackage)
+        option('NullAway:JSpecifyMode', 'true')
+        // Spring 7's @Contract, for a method whose result is non-null whenever its argument is.
+        option('NullAway:CustomContractAnnotations', 'org.springframework.lang.Contract')
+        excludedPaths = '.*/build/generated/.*'
+    }
+}

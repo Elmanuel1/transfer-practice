@@ -1,0 +1,46 @@
+// Line coverage of all modules together stays at or above 80%: the tests of an app also cover core. Start-up and
+// configuration classes do not count.
+
+def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
+def modules = [':core', ':transfer-service', ':scheduler']
+modules.each { evaluationDependsOn(it) }
+
+def tests = modules.collect { project(it).tasks.named('test') }
+def executed = files(tests.collect { task -> task.map { it.extensions.getByType(JacocoTaskExtension).destinationFile } })
+def sources = files(modules.collect { project(it).sourceSets.main.java.srcDirs })
+def counted = files(modules.collect { project(it).sourceSets.main.output.classesDirs }).asFileTree.matching {
+    exclude '**/generated/**', '**/*Application.class', '**/*Config.class', '**/config/**'
+}
+
+allprojects {
+    jacoco {
+        toolVersion = catalog.findVersion('jacoco').get().requiredVersion
+    }
+}
+
+tasks.register('coverageReport', JacocoReport) {
+    dependsOn tests
+    executionData.from(executed)
+    sourceDirectories.from(sources)
+    classDirectories.from(counted)
+    reports {
+        xml.required = true
+    }
+}
+
+tasks.register('coverageVerification', JacocoCoverageVerification) {
+    dependsOn tests, 'coverageReport'
+    executionData.from(executed)
+    classDirectories.from(counted)
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.80
+            }
+        }
+    }
+}
+
+tasks.register('build') { dependsOn 'coverageVerification' }

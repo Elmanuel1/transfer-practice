@@ -1,0 +1,45 @@
+package com.example.transfers.services.ledger
+
+import com.example.transfers.Samples
+import com.example.transfers.database.DbTransaction
+import com.example.transfers.models.ledger.TransferMovement
+import com.example.transfers.models.transfer.BankTransfer
+import com.example.transfers.models.quote.Price
+import com.example.transfers.repositories.ledger.LedgerRepository
+import com.example.transfers.services.account.AccountService
+import spock.lang.Specification
+
+import static com.example.transfers.models.currency.Currency.*
+
+class LedgerServiceSpec extends Specification {
+
+    static final Price PRICE = new Price(3, 1.0, 300, USD)
+    static final BankTransfer TRANSFER = new BankTransfer.Pending(
+            'tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
+
+    def tx = new DbTransaction()
+    def repository = Mock(LedgerRepository)
+    def accounts = Mock(AccountService)
+    def ledger = new LedgerServiceImpl(repository, accounts)
+
+    def "several transactions save the balance once and are inserted together"() {
+        given:
+        def transactions = TransferMovement.post(TRANSFER) + TransferMovement.giveBack(TRANSFER)
+
+        when:
+        ledger.record(tx, [Samples.balance(1000, 303)], transactions)
+
+        then:
+        1 * accounts.save(tx, Samples.balance(997, 0))
+        1 * repository.insertAll(tx, transactions)
+        0 * _
+    }
+
+    def "an event that moves no money touches neither the balance nor the ledger"() {
+        when:
+        ledger.record(tx, [Samples.balance(1000, 303)], [])
+
+        then:
+        0 * _
+    }
+}

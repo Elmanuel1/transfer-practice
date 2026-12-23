@@ -1,0 +1,290 @@
+# Transfers: notes
+
+## How to run and test
+
+```bash
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/transfers
+export SPRING_DATASOURCE_USERNAME=... SPRING_DATASOURCE_PASSWORD=...
+./gradlew :transfer-service:bootRun                    # http://localhost:8080
+SERVER_PORT=9090 ./gradlew :transfer-service:bootRun   # another port
+./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day
+./gradlew test                                         # tests and architecture rules
+./gradlew build                                        # everything the pre-commit hook checks
+```
+
+The database is PostgreSQL. Without its address neither app starts. The first start of `transfer-service` creates the schema and our
+own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
+`accounts` and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
+
+The tests run on H2, which accepts almost the same SQL. The one difference is a Flyway placeholder, `stored`.
+They also run on PostgreSQL, one app at a time, each against an empty database:
+
+```bash
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/transfers SPRING_DATASOURCE_USERNAME=... \
+SPRING_DATASOURCE_PASSWORD=... SPRING_FLYWAY_PLACEHOLDERS_STORED=STORED ./gradlew :transfer-service:test --rerun
+```
+
+The fee share and the life of a quote are in `core/src/main/resources/core.properties`. The exchange rates are in
+`exchange-rates.properties`, read again for every quote, so an edit counts without a restart.
+
+## Plan
+
+**Requirements**
+
+| Id | Requirement | Source |
+|---|---|---|
+| R1 | A transfer to someone outside is `PENDING`; it lowers available by the amount and the fee, not posted | asked |
+| R2 | A key belongs to one account: the same body returns the first quote, another body is `422`, and a copy at the same moment can get `409` and is sent again; another account can use the same key | asked |
+| R3 | `400` missing key or invalid body, `404` unknown account, `422` wrong currency, or too little available for the transfer | asked |
+| R4 | `GET /transfers/{id}`, `GET /quotes/{id}` and `GET /accounts/{id}`, or `404` | asked |
+| R5 | `SETTLED` lowers posted, `REJECTED` releases the hold, `RETURNED` credits the money again | asked |
+| R6 | A repeated `eventId` is `200` and changes nothing | asked |
+| R7 | `RETURNED` before `SETTLED` is `200` and takes effect once `SETTLED` arrives | asked |
+| R8 | `409` for an event that can never apply, `404` for an unknown transfer | asked |
+| R9 | Ledger lists changes to posted, newest first; starting balance plus entries equals posted | asked |
+| R10 | R1 to R9 and R15 to R17 hold when requests arrive at the same moment | asked |
+| R11 | Data survives a restart, also a killed process | asked, the kill is assumed |
+| R12 | A key whose request failed is free: a retry runs again | assumed |
+| R13 | A new `eventId` that repeats a past step (a second `SETTLED`) can never apply: `409` | assumed |
+| R14 | After an early `RETURNED`, only `SETTLED` can follow; `REJECTED` is `409` | assumed |
+| R15 | `POST /quotes` gives the fee, the rate and the received amount, and moves no money | asked |
+| R16 | `POST /transfers` with a quote id works once per quote, at the quoted price: inside the money moves, through a bank it is held; an expired quote is `409` | asked |
+| R17 | The fee share is a setting; the exchange rate comes from its own service, read from a file here | asked |
+| R19 | The fee is rounded up and the received amount down. A bank's return keeps the fee and uses the rate of the transfer; a rejection gives the fee back | assumed |
+| R20 | Each bank sends its own format, mapped to one `BankEvent`; an event id is unique within its bank, and one used for another transfer or type is `409` | asked |
+| R21 | A transfer keeps the bank of its account; a report from another bank is `404` and changes nothing | asked |
+| R22 | One request for every transfer; the service picks the route from the kind of counterparty. An unknown account id is `404`, never sent to a bank | asked |
+| R23 | Someone outside can receive another currency than the sender sends | asked |
+| R24 | Someone outside has a name, an account number and a bank (BIC); a transfer can carry a message of 140 characters | asked |
+| R25 | An account stores the name and address of its holder | asked |
+| R26 | A rejection or return keeps the bank's ISO 20022 reason code, and the API explains it; an unknown code does not stop the event | asked, the unknown code is assumed |
+| R27 | A transfer id is a version 4 UUID, the format of the ISO 20022 tracking id (UETR) | asked |
+| R28 | A later payment date holds the money at once and sends it once on the day, at the quoted price; without a date it leaves today | asked, the hold and the limit of 30 days, a setting, are assumed |
+| R29 | A limit in percent on a fall of the rate, per transfer or as a setting: a later payment is then sent at the rate of its day, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
+| R30 | A quote is a resource of its own: it never changes, and stays readable next to the rate that was used | asked |
+| R31 | An account holds one balance per currency. Money moves between them at a quoted rate; the wrong balance is never used | asked |
+
+**Quote, then transfer**: a quote says what the customer asked for and what it costs. It has its own table and
+endpoint, and moves no money. Sending its id creates the transfer. `Counterparty` is our own account or someone
+outside, which decides the route, and the quote keeps the bank, or none. `Transfer.start` follows it: inside, the money
+moves at once; outside, it is held until the bank reports. A later payment date holds it first on both routes. The
+caller sends the same two requests for both.
+
+**Modules**: `core` has the rules and the database code, and two apps are built from it. `transfer-service` answers
+customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
+number of copies. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
+together. Only `transfer-service` has Flyway, so two apps never change the tables at the same moment. A scheduler that
+starts before the tables exist logs an error and tries again.
+
+**Structure**: a folder per layer, and in it a folder per entity: `account`, `ledger`, `quote` and `transfer`. `models`
+and `apis` also have `bankevent`, for the banks' formats. Architecture tests fail the build when a class is anywhere
+else, so `services.ledger` is the only place for `LedgerService`. One transaction still spans several entities (R5, R9,
+R10); the services pass its `tx` along.
+
+- `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
+  transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer` or
+  a `CompletedTransfer`, with one type per state, and each owns the moves that are legal from it. `LedgerTransaction`
+  is one balanced movement of money, and `Balance.after` owns the balance rules: what each movement does to posted and
+  held. An `Account` has one `Balance` per currency. `TransferOutcome` is the result of a step: the transfer and its
+  ledger transactions. `TransferMovement` has the ledger entries of every step.
+  `QuoteRow` and `TransferRow` are the flat rows.
+- `services`: `QuoteService` prices an order at the rate of the moment and saves the quote. `TransferService` creates
+  transfers from quotes and sends the scheduled ones, and `BankEventService` applies what a bank reports to them. `LedgerService`
+  records each movement together with the new balance, and `AccountService` reads accounts, and locks and saves their
+  balances. Each uses only its own repository, and only `LedgerService` changes a balance. Each is an interface with one hidden `Impl`. Architecture
+  tests require that, and exactly one repository per service.
+- `repositories`: one interface per entity, with its SQL in a hidden `Impl`. A ledger transaction and its entries are
+  one entity.
+  A transfer is read together with its quote, with a join, because it means nothing without it.
+- `clients`: what we ask of others, behind an interface. `ExchangeRateClient` gives a rate; `FileExchangeRateClient`
+  reads it from a file, and a real rate provider replaces only that class.
+- `apis`: controllers and their request and response types. Each bank has one `BankEventRequest`, which turns its
+  format into our `BankEvent`. Nothing behind the controller knows which formats exist.
+- `config`: the settings, checked when an app starts, the ISO reason codes, read once at the start, and the shared
+  check of the `Idempotency-Key` header.
+- `database`: opens a database transaction, and gives out the `DbTransaction` that proves one is open.
+- `exception`: one class per failure, and the handler that maps them to HTTP.
+- Next likely requirement, a new event type: one enum value, a `switch` case the compiler demands for each state that
+  accepts events, and one method on the state it is legal from. A new kind of movement also needs a
+  `LedgerTransactionKind`, a case in `Account.after` and a migration.
+
+**Model**: `accounts(id, kind, holder_name + address, bank)`, `balances(account_id + currency primary key,
+starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
+counterparty + its account number and bank, received_currency, payment_date, max_rate_change_percent, message, bank,
+fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
+reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
+`ledger_transactions(id, transfer_id, kind, resolves_id)`,
+`ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`. An empty `bank` means that the money stays
+inside. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
+used. A `refunds` table exists too, but nothing reads or writes it.
+
+**Money**: a `BigDecimal` together with a `Currency`, an enum in which each currency has its number of decimals: USD,
+EUR and CAD two, JPY none, KWD three. The currency sets the decimals where an amount enters, is read or is rounded, so
+`10.5` and `10.50` USD are the same amount everywhere. An amount with too many decimals is `400`. The columns are
+`DECIMAL(19, 3)`, because three is the most that a currency here has.
+
+**Ledger**: every change of money is a ledger transaction whose entries add up to zero in one currency. Entries are
+only inserted, never edited. The receiver's side is their account, or `bank_clearing_<currency>` when a bank sends the
+money.
+
+| Kind | When | Entries | Resolves | Posted | Held |
+|---|---|---|---|---|---|
+| `HOLD` | created, through a bank or with a later date | sender minus amount and fee, clearing plus, `fee_income` plus | | same | up |
+| `POST` | `SETTLED` | the same as the hold | the hold | down | down |
+| `CANCEL` | `REJECTED`, or the date of an inside transfer has come | the opposite of the hold | the hold | same | down |
+| `MOVE` | created inside, or its date has come | sender minus amount and fee, receiver plus, `fee_income` plus | | down, receiver up | same |
+| `REVERSE` | `RETURNED` | sender plus amount, clearing minus | the post | up | same |
+
+Between two currencies, each row is two ledger transactions, one per currency. Our own `exchange_<currency>` accounts
+stand between them: the first takes in what the sender sends, and the other pays out what the receiver gets.
+
+`resolves_id` names the transaction that a new one settles or undoes. A hold is posted or cancelled once:
+`settled_hold_id` is unique. A post is reversed once, because the id of that `REVERSE` comes from its transfer.
+
+**Balances**: posted is the starting balance plus the entries of every kind except `HOLD` and `CANCEL`. Held is the sum
+of the holds that nothing resolves. Available is posted minus held. Posted and held are stored as second copies of the
+ledger, so the balance check reads one row. They stay equal because one database transaction, holding the lock on the
+balance row, writes both. Each currency has its own row, so a payment in dollars does not wait for one in euros. The
+balances of our own accounts (clearing, fee income, exchange) are not stored: every transfer would wait for their lock.
+Add up their entries when one is needed.
+
+**Access paths**: every lookup is by primary key or unique key, except the due transfers, by status. The ledger uses an
+index on `(account_id, id)`, and reads each entry's kind by primary key.
+
+**Approach**: stored balances under a row lock, over summing the ledger on each request. A transfer costs O(1) instead
+of O(entries of the account). The cost is that transfers from one balance run one at a time. Each movement inserts at
+most seven rows. All movements of one event go in one batch per table, with one update of each balance.
+
+**States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
+`Transfer.start` turns a quote into a `CompletedTransfer`, which is final, a `BankTransfer.Pending`, or a
+`ScheduledTransfer`. The `send` of the last one leads to one of the other two on the payment date, or to a
+`CancelledTransfer`, which is final. From `Pending` the bank decides:
+
+| State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
+|---|---|---|---|---|
+| `Pending` | `PENDING` | `Settled` | `Rejected` | `ReturnedEarly` |
+| `ReturnedEarly` | `PENDING`, return received | `Returned` | refused | refused |
+| `Settled` | `SETTLED` | refused | refused | `Returned` |
+| `Rejected`, `Returned` | the same name | refused | refused | refused |
+
+**Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
+status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs
+the job: the row lock and the state let one of them send. The hold makes sure that the money is there on the day.
+Inside, the hold is cancelled and the money moved in one transaction.
+
+**Limit on the rate change**: with a limit, what the receiver gets is not fixed until the payment date. So at first it
+holds only the sender's currency: the amount and the fee. On the day the rate is read before the row is locked. Within
+the limit, the other currency is held for the bank, or both are moved inside. Beyond it, the hold is cancelled. Without
+a rate nothing is sent, and the job tries again. The transfer then has the price that was used, and its
+quote the price that was promised.
+
+**Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
+line. They are read once, at the start, and stay in memory. The table keeps only the code.
+
+**Transactions**: `create` and `sendScheduled` on `TransferService`, and `receive` on `BankEventService`, each
+open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
+not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
+none of them can be called outside a block. The one exception is saving a quote: it is a single insert that moves no
+money, so there is nothing to save together with it. The architecture test names that method.
+
+**Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
+the handler answers. Nothing is stored for a refused request or event. A ledger transaction that does not add up to
+zero cannot be built. That is a bug in our code, so it answers `500` and stores nothing.
+
+**Ledger checks**: after every API test, `cleanup()` in `ApiSpecification` checks that all entries add up to zero, that
+each ledger transaction has at least two entries in one currency that add up to zero, and that each stored balance
+equals its entries. `LedgerSpec` checks the same after each step of a transfer.
+
+**Slices**
+
+1. Quote, create and read a transfer, with holds, keys and errors (R1 to R4, R12)
+2. Bank events and the ledger, with duplicates and early returns (R5 to R9, R13, R14)
+3. Requests at the same moment, and a restart (R10, R11)
+4. The route, the fee and conversion, inside and through a bank (R15 to R17, R19, R22, R23)
+5. Payment details, reasons and the payment date (R24 to R29)
+
+**Questions, with the answer taken**
+
+1. Does a failed request use up its key? No: a customer who adds money can retry (R12).
+2. Is a second `SETTLED` with a new `eventId` an error? Yes, `409`: it hides no money change and shows a bank fault
+   (R13).
+3. Does a replay show the transfer as first created, or as it is now? As it is now, with `201`.
+4. Does a bank's return give the fee back? No: we did the work of the transfer (R19). A rejected transfer
+   costs nothing.
+5. Does a quote check the balance? No: it holds no money, so only the check on the transfer can be trusted.
+6. When is the money of a later payment taken? It is held at once. The customer cannot use it until then, and the
+   payment cannot fail on the day for lack of money (R28).
+
+## Decisions
+
+| Decision | Standard pattern, who uses it | We do | We leave out, and when it would matter | Sources |
+|---|---|---|---|---|
+| Two writers at once | Lock the row before reading it, in the same order everywhere (PostgreSQL docs). The H2 of the tests has the same `FOR UPDATE` | Lock the quote or the transfer, then the balances in order of account and currency, then check and write | Retrying on version conflicts, better when one account has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html), [H2](https://www.h2database.com/html/commands.html) |
+| Price before payment | The quote is a resource of its own, and the transfer names it (Wise, Airwallex) | A `quotes` table, and one transfer per quote | Several transfers from one quote, once a customer pays many people at one rate | [Wise](https://docs.wise.com/api-docs/api-reference/quote), [Airwallex](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) |
+| Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
+| Duplicate event | Log the event id, skip logged ones (Stripe) | Bank and event id are the primary key, inserted in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |
+| Events out of order | The receiver must not depend on order (Stripe) | Remember an early return on the transfer, apply it when `SETTLED` arrives | A general event buffer, when more than one type can come early | [Stripe](https://docs.stripe.com/webhooks) |
+| Recording money | Double entry: every transaction balances to zero (Square, TigerBeetle) | Entries that add up to zero per movement and currency, holds included, with `bank_clearing_<currency>` as the outside | A stored clearing balance, once it is read often. Matching the clearing account to the bank's statement, once the bank sends one | [Square](https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/), [TigerBeetle](https://docs.tigerbeetle.com/concepts/debit-credit/) |
+| Reserving money | Two phases: a pending transfer is later posted or voided (TigerBeetle) | A `HOLD`, resolved once by a `POST` or a `CANCEL` | Posting part of a hold, once the bank can settle part of a transfer | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) |
+| Undoing posted money | Posted entries never change; a second, reversing transaction undoes them (Modern Treasury) | A return adds a `REVERSE` that points at the `POST` | Several reversals of one post, once the bank can return part of a transfer | [Modern Treasury](https://docs.moderntreasury.com/ledgers/docs/transaction-status-and-balances) |
+| Available balance | Posted minus pending money out (Modern Treasury) | Derived from posted and held | Holds that expire, when the bank may never answer | [Modern Treasury](https://moderntreasury.com/journal/how-to-think-about-ledger-balances) (search summary only, unchecked) |
+
+## Assumptions
+
+R11 to R14 and R19 above. Also: a transfer is at most 10,000,000,000.00, which fits the database columns also after
+conversion. A currency is one of the `Currency` enum, an amount is a JSON number above zero, and
+an event id sent again for an unknown transfer is `404`.
+
+### When the rate moves before the payment date
+
+| Company | What it does |
+|---|---|
+| Wise, [guaranteed rate](https://wise.com/help/articles/2448203/whats-a-guaranteed-rate) | Cancels and refunds when the rate drops 5% or more before the money arrives |
+| Wise, [scheduled transfer](https://wise.com/help/articles/2978063/what-are-scheduled-transfers) | Uses the rate of the day, without a limit |
+| Stripe, [FX Quotes](https://docs.stripe.com/payments/currencies/localize-prices/fx-quotes-api.md) | Ends a quote when the rate moves past 1% for a transfer, or 3.5% for a payment |
+| Airwallex, [transfer](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) | The caller picks: lock the rate now, or take the rate of the day |
+
+We take the cancel from Wise and Stripe, and the choice from Airwallex. The customer picks the percentage.
+
+## AI use
+
+An AI wrote the code, the tests and these notes. An engineer directed the design and decided on changes along the way.
+The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains the code step by step.
+
+## With more time
+
+- **Nothing calls the bank.** A transfer that is `PENDING` waits for events, as the task describes. A real bank needs
+  an outbox row, saved with the hold, and a worker that sends the holder, the receiver and the message to it.
+- A completed transfer between our accounts cannot be refunded. That is for our own staff, so it needs an admin API with
+  a login. It would write a `REVERSE` of the `MOVE`.
+- A scheduled transfer cannot be cancelled by the customer. That needs a request that writes a `CANCEL`.
+- Without a limit on the rate change, the price of a scheduled transfer stays fixed for up to 30 days
+  (`transfers.max-days-ahead`), and we carry the risk of the rate. `transfers.default-max-rate-change-percent` moves
+  that risk to the customer.
+- Banks do not work on weekends and holidays. A payment date does not know that yet.
+- An IBAN has check digits. Checking them would refuse most typing mistakes before the bank does.
+- An address of a person is private. It is in `GET /accounts/{id}`, so that needs a login before real use.
+- One person with two accounts is stored twice. A `customers` table would store them once.
+- All banks share one clearing account per currency. Give each bank its own before matching it to that bank's
+  statement.
+- The route is on the quote and the status on the transfer, so no database check can compare the two. The types do.
+- An account has one bank. Choosing a bank per transfer, by price or by outage, needs a rule and a retry at the next
+  bank.
+- **Exchange rates come from a file.** Before real use, call a rate provider with a timeout, and refuse a rate that is
+  too old. Our exchange accounts also carry the risk of the rate until the currency is really bought.
+- A bank gets money in the received currency, but nothing checks that this bank can pay out in it. Add the currencies a
+  bank supports before adding a currency.
+- A new currency needs a line in `Currency`, a migration with its clearing, fee and exchange accounts, and its rates. A
+  start-up check could refuse to run when one of the three accounts is missing.
+- Quotes that nobody uses stay in the table. Delete expired ones once it grows.
+- **`/bank-events` accepts anyone.** The task defines no signature, so none is checked. Before real use, verify each
+  bank's own signature on its own address and add authentication to the other endpoints.
+- The ledger returns every entry, as the task asks. It needs pages, and at 100 times the data it breaks first.
+- Transfers from one balance run one at a time. A very busy one would wait, then fail with `500` after 10 seconds.
+  Money coming in does not need the check, so it could be added up later instead of taking the lock. For money going
+  out, one balance can be split over several rows, each with its own lock and part of the money.
+- No request opens a balance in a new currency. Until then a currency that the account does not hold is refused.
+- A JSON number sent as `counterparty` or `accountId` is read as text instead of refused.
+- Idempotency keys and event ids are kept forever. Give them an expiry once the tables grow.
+- Run the three ledger checks from `cleanup()` on the live data on a schedule, and alert on a difference.
+- A request that creates a customer and opens its balances.

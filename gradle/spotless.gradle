@@ -1,0 +1,15 @@
+// Unused imports, trailing whitespace and the final newline. ./gradlew spotlessApply fixes them.
+
+spotless {
+    java {
+        target 'src/*/java/**/*.java'
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+    groovy {
+        target 'src/*/groovy/**/*.groovy'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
