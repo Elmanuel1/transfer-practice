@@ -1,0 +1,14 @@
+// The money rules, the ledger and the database code. It never runs alone: each app is built from it.
+
+plugins {
+    id 'java-test-fixtures'
+}
+
+dependencies {
+    implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.validation
+    runtimeOnly libs.postgresql
+
+    testFixturesImplementation platform(libs.spring.boot.dependencies)
+    testFixturesImplementation libs.groovy
+}

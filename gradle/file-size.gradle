@@ -1,0 +1,23 @@
+// A production Java file holds at most 200 lines, not counting package and import lines.
+
+def sizeLimit = 200
+def productionSources = fileTree('src/main/java') { include '**/*.java' }
+def projectPrefix = projectDir.absolutePath + File.separator
+
+tasks.register('fileSize') {
+    group = 'verification'
+    description = 'Fails when a production Java file is over 200 lines.'
+    inputs.files(productionSources)
+
+    doLast {
+        def oversize = productionSources.files.collectEntries { source ->
+            [source.absolutePath - projectPrefix, source.readLines().count { !(it ==~ /\s*(package|import)\s.*/) }]
+        }.findAll { path, lines -> lines > sizeLimit }
+        if (oversize) {
+            throw new GradleException("Files over $sizeLimit lines (package and import lines not counted). Split the class:\n" +
+                    oversize.collect { path, lines -> "$path: $lines lines" }.join('\n'))
+        }
+    }
+}
+
+tasks.named('check') { dependsOn 'fileSize' }

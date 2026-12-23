@@ -1,0 +1,66 @@
+plugins {
+    id 'jacoco'
+    alias(libs.plugins.spring.boot) apply false
+    alias(libs.plugins.spotless) apply false
+    alias(libs.plugins.errorprone) apply false
+}
+
+allprojects {
+    group = basePackage
+    version = '0.0.1'
+
+    repositories {
+        mavenCentral()
+    }
+
+    apply from: "$rootDir/gradle/dependency-locking.gradle"
+}
+
+// What every module has. Each module's own build.gradle adds only what that module needs.
+subprojects {
+    apply plugin: 'java-library'
+    apply plugin: 'groovy'
+    apply plugin: 'jacoco'
+    apply plugin: 'pmd'
+    apply plugin: 'com.diffplug.spotless'
+    apply plugin: 'net.ltgt.errorprone'
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(libs.versions.java.get().toInteger())
+        }
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs += ['-parameters']
+    }
+
+    dependencies {
+        implementation platform(libs.spring.boot.dependencies)
+        annotationProcessor platform(libs.spring.boot.dependencies)
+        implementation libs.jspecify
+        compileOnly libs.lombok
+        annotationProcessor libs.lombok
+        testImplementation libs.spring.boot.starter.test
+        testImplementation libs.groovy
+        testImplementation libs.spock.core
+        testRuntimeOnly libs.junit.platform.launcher
+    }
+
+    test {
+        useJUnitPlatform()
+        // The path of exchange-rates.properties is relative to the root.
+        workingDir = rootDir
+        testLogging {
+            events 'failed', 'skipped'
+            exceptionFormat = 'full'
+        }
+    }
+
+    apply from: "$rootDir/gradle/nullaway.gradle"
+    apply from: "$rootDir/gradle/pmd.gradle"
+    apply from: "$rootDir/gradle/file-size.gradle"
+    apply from: "$rootDir/gradle/spotless.gradle"
+}
+
+apply from: 'gradle/coverage.gradle'
