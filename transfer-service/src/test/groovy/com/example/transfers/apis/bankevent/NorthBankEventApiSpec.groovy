@@ -27,6 +27,19 @@ class NorthBankEventApiSpec extends ApiSpecification {
         ['SENT_BACK', 'COMPLETED']              | 'RETURNED' | [1000, 1000]
     }
 
+    def "a #status step is accepted without looking up its reference, and does not use up its id"() {
+        given:
+        def id = UUID.randomUUID().toString()
+        def transfer = pendingTransfer(newAccount(1000, 'USD', 'NORTH'), 300)
+
+        expect:
+        north('tr_unknown', status, id).status == 200
+        north(transfer, 'COMPLETED', id).status == 200
+
+        where:
+        status << ['RECEIVED', 'PROCESSING']
+    }
+
     def "a repeated notification changes nothing"() {
         given:
         def account = newAccount(1000, 'USD', 'NORTH')

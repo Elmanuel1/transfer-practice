@@ -10,6 +10,6 @@ public class ExchangeRatesUnavailableException extends RuntimeException {
     }
 
     public ExchangeRatesUnavailableException(BigDecimal rate) {
-        super("%s is not an exchange rate".formatted(rate));
+        super("%s cannot be used as an exchange rate".formatted(rate));
     }
 }

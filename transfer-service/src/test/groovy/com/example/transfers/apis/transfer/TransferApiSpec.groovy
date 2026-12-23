@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
 import org.springframework.test.context.TestPropertySource
+import spock.lang.Timeout
 
 // Without a fee, so the amounts show only what the bank does.
 @TestPropertySource(properties = 'transfers.fee-rate=0')
@@ -171,6 +172,13 @@ class TransferApiSpec extends ApiSpecification {
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"accountId":"acc_2"},"paymentDate":"tomorrow"}',
                 """{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"accountId":"acc_2"},"message":"${'m' * 141}"}""",
         ]
+    }
+
+    // A check that tries every split of the text takes over 10 seconds for this one.
+    @Timeout(5)
+    def "a very long name with a line break at the end is refused at once"() {
+        expect:
+        createQuote(order('acc_1', 1) + [counterparty: Samples.ADA_JSON + [name: 'a' * 40_000 + '\n']]).status == 400
     }
 
     def "a missing or blank key is 400"() {

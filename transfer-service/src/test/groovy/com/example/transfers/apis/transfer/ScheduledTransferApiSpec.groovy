@@ -13,8 +13,6 @@ import java.time.ZoneOffset
 
 class ScheduledTransferApiSpec extends ApiSpecification {
 
-    static final LocalDate TODAY = LocalDate.now(ZoneOffset.UTC)
-
     static final File RATES = File.createTempFile('rates', '.properties')
 
     @DynamicPropertySource
@@ -24,6 +22,8 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
     @Autowired
     TransferService transfers
+
+    LocalDate today = LocalDate.now(ZoneOffset.UTC)
 
     def setup() {
         RATES.text = 'USD.EUR=0.92'
@@ -39,7 +39,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(account, Samples.ADA_JSON)
 
         expect: "the bank does not have it yet"
-        get("/transfers/$id").body.with { [it.status, it.quote.paymentDate] } == ['SCHEDULED', TODAY.plusDays(3).toString()]
+        get("/transfers/$id").body.with { [it.status, it.quote.paymentDate] } == ['SCHEDULED', today.plusDays(3).toString()]
         balances(account) == [1000, 899]
         bankEvent(id, 'SETTLED').status == 404
 
@@ -89,8 +89,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(from, [accountId: to])
 
         when:
-        def runs = (1..4).collect { Thread.start { sendDue(3) } }
-        runs*.join()
+        atTheSameMoment(4) { sendDue(3) }
 
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
@@ -108,7 +107,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
     def "a payment date of today plus #days days is #status"() {
         expect:
-        createQuote(order(newAccount(1000), 100) + [paymentDate: TODAY.plusDays(days).toString()]).status == status
+        createQuote(order(newAccount(1000), 100) + [paymentDate: today.plusDays(days).toString()]).status == status
 
         where:
         days | status
@@ -252,13 +251,13 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     }
 
     private String scheduled(String from, Map to, Map more = [:]) {
-        def quoted = createQuote(order(from, 100) + [counterparty: to, paymentDate: TODAY.plusDays(3).toString()] + more)
+        def quoted = createQuote(order(from, 100) + [counterparty: to, paymentDate: today.plusDays(3).toString()] + more)
         def reply = createTransfer(quoted.body.id)
         assert reply.status == 201
         reply.body.id
     }
 
     private void sendDue(int daysFromNow) {
-        transfers.findDue(TODAY.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it) }
+        transfers.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it) }
     }
 }

@@ -49,9 +49,10 @@ It says what the sender pays and what the receiver gets.
 - To one of our accounts, the money moves at once. Status `COMPLETED`.
 - With a later payment date, the money is held on both routes. Status `SCHEDULED`. On the day it goes to the bank
   (`PENDING`), or moves to our account (`COMPLETED`), at the price of the quote.
-- With a limit on the rate change, the rate of the payment date counts instead, also when it is better. When it fell by
-  more than the limit, nothing is sent and the whole hold is released, also the fee. Status `CANCELLED`, and `failure`
-  has the code `RATE_CHANGED`. The fee never changes.
+- With a limit on the rate change, the rate at the moment of sending counts instead, also when it is better. That is on
+  the payment date, or later when the scheduler or the rates were down that day. When the rate fell by more than the
+  limit, nothing is sent and the whole hold is released, also the fee. Status `CANCELLED`, and `failure` has the code
+  `RATE_CHANGED`. The fee never changes.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
   and the fee. After a `422` the quote can be sent again until it expires.
 
@@ -72,8 +73,8 @@ It says what the sender pays and what the receiver gets.
 Each bank has its own format. `POST /bank-events` is the partner bank. `POST /bank-events/north` is North Bank, with
 body `{"notificationId","payment":{"reference","status","reasonCode"}}`, where the reference is our transfer id.
 `COMPLETED` is a settlement, `DECLINED` and `CANCELLED` are a rejection, `SENT_BACK` is a return, and `RECEIVED` and
-`PROCESSING` are `200` and change nothing. An account sends all its transfers through one bank, the partner bank or
-North Bank. A bank that reports on a transfer of another bank gets `404`.
+`PROCESSING` are `200` and change nothing: we do not look up their reference or store their notification id.
+An account sends all its transfers through one bank, the partner bank or North Bank. A bank that reports a settlement, a rejection or a return on a transfer of another bank gets `404`.
 The other rules are the same for every bank, and an event id is unique only within its bank.
 
 `GET /accounts/{id}` returns `{"id","holder","balances"}`, with one `{"currency","postedBalance","availableBalance"}`

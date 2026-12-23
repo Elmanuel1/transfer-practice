@@ -5,6 +5,6 @@ import java.math.BigDecimal;
 
 public interface ExchangeRateClient {
 
-    /** Always above zero. The rate can be different on every call. */
+    /** Always above zero, with at most the 18 decimals that a quote stores. The rate can be different on every call. */
     BigDecimal findExchangeRate(Currency from, Currency to);
 }

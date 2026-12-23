@@ -11,9 +11,14 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 abstract class ApiSpecification extends Specification {
+
+    static final int REQUESTS = 20
 
     private static final JsonMapper JSON = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
     private static final HttpClient HTTP = HttpClient.newHttpClient()
@@ -122,6 +127,21 @@ abstract class ApiSpecification extends Specification {
 
     Reply get(String path) {
         send(request(path))
+    }
+
+    // Fails when one of them fails.
+    static <T> List<T> atTheSameMoment(int times = REQUESTS, Closure<T> work) {
+        def start = new CountDownLatch(1)
+        def pool = Executors.newFixedThreadPool(times)
+        try {
+            def running = (0..<times).collect { index ->
+                pool.submit({ start.await(); work(index) } as Callable<T>)
+            }
+            start.countDown()
+            running*.get()
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     private HttpRequest.Builder request(String path) {

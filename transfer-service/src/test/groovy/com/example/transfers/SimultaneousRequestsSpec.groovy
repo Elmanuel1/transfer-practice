@@ -1,12 +1,6 @@
 package com.example.transfers
 
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-
 class SimultaneousRequestsSpec extends ApiSpecification {
-
-    static final int REQUESTS = 20
 
     def "transfers at the same moment never hold more than the available balance"() {
         given:
@@ -151,19 +145,5 @@ class SimultaneousRequestsSpec extends ApiSpecification {
         then:
         replies*.status.count { it != 422 } == 3
         balances(account)[1] == 91
-    }
-
-    private static List<Reply> atTheSameMoment(Closure<Reply> request) {
-        def start = new CountDownLatch(1)
-        def pool = Executors.newFixedThreadPool(REQUESTS)
-        try {
-            def running = (0..<REQUESTS).collect { index ->
-                pool.submit({ start.await(); request(index) } as Callable<Reply>)
-            }
-            start.countDown()
-            running*.get()
-        } finally {
-            pool.shutdownNow()
-        }
     }
 }

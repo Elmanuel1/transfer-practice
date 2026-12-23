@@ -17,6 +17,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class FileExchangeRateClient implements ExchangeRateClient {
 
+    private static final int MAX_DECIMALS = 18;
+
     private final ExchangeRateProperties properties;
 
     @Override
@@ -24,7 +26,7 @@ class FileExchangeRateClient implements ExchangeRateClient {
         Properties rates = new Properties();
         try (Reader file = Files.newBufferedReader(properties.file())) {
             rates.load(file);
-        } catch (IOException exception) {
+        } catch (IOException | IllegalArgumentException exception) {
             throw new ExchangeRatesUnavailableException(properties.file(), exception);
         }
         String rate = rates.getProperty(from + "." + to);
@@ -33,7 +35,7 @@ class FileExchangeRateClient implements ExchangeRateClient {
         }
         try {
             BigDecimal found = new BigDecimal(rate.trim());
-            if (found.signum() <= 0) {
+            if (found.signum() <= 0 || found.stripTrailingZeros().scale() > MAX_DECIMALS) {
                 throw new ExchangeRatesUnavailableException(found);
             }
             return found;

@@ -60,8 +60,8 @@ moment: the second waits for the lock and then finds it sent.
 
 **What if the exchange rate moves before that date?**
 Without a limit, nothing: the price of the quote stays. With `maxRateChangePercent` set to 5, a quote at 0.92 is sent
-at any rate of 0.874 or higher, at the rate of that day. Below it, the transfer is `CANCELLED` and all the money is
-free again, also the fee. A better rate is good for the receiver, so it never cancels.
+at any rate of 0.874 or higher, at the rate of the moment it is sent. That is on the payment date, or later after an
+outage. Below it, the transfer is `CANCELLED` and all the money is free again, also the fee. A better rate is good for the receiver, so it never cancels.
 
 **Why does such a transfer hold only one currency?**
 The dollars to send are known, the euros to pay out are not. The dollars are held at once. The euros are held on the
@@ -229,8 +229,9 @@ as they are. The `switch` in `toEvent` has no `default`, so every status of that
 
 **Why does `toEvent` return an `Optional`?**
 Banks report at different levels of detail. North Bank also sends `RECEIVED` and `PROCESSING`, which move no money.
-They are `200`, so the bank does not send them again, and nothing is stored. A status that we do not know is `400`: it
-might be about money, so it must not disappear without a sign.
+They are `200`, so the bank does not send them again, and their reference is not looked up and
+nothing is stored. A wrong reference is `404` once the bank reports a step that moves money. A status that we do not
+know is `400`: it might be about money, so it must not disappear without a sign.
 
 **Can one bank report on a transfer of another?**
 No. A quote stores the bank of the account, and `sentThrough` runs before the event is recorded. The wrong bank gets
