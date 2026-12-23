@@ -23,7 +23,7 @@ jobs:
       - name: Write the runtime lockfile
         run: |
           mkdir -p build/dependency-scan
-          grep -E '[=,](productionRuntimeClasspath|runtimeClasspath)(,|$)' gradle.lockfile > build/dependency-scan/gradle.lockfile
+          grep -hE '[=,](productionRuntimeClasspath|runtimeClasspath)(,|$)' */gradle.lockfile | sort -u > build/dependency-scan/gradle.lockfile
 
       - name: Scan dependencies for vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
