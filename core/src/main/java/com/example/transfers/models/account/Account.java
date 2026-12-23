@@ -3,10 +3,11 @@ package com.example.transfers.models.account;
 import com.example.transfers.exception.CurrencyMismatchException;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
+import com.example.transfers.models.user.User;
 import java.util.List;
 
 /** A customer's account, with one balance for each currency it holds. */
-public record Account(String id, Holder holder, Bank bank, List<Balance> balances) {
+public record Account(String id, User user, Bank bank, List<Balance> balances) {
 
     public Account {
         balances = List.copyOf(balances);

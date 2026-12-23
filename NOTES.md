@@ -14,7 +14,7 @@ SERVER_PORT=9090 ./gradlew :transfer-service:bootRun   # another port
 
 The database is PostgreSQL. Without its address neither app starts. The first start of `transfer-service` creates the schema and our
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
-`accounts` and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
+`users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
 The tests run on H2, which accepts almost the same SQL. The one difference is a Flyway placeholder, `stored`.
 They also run on PostgreSQL, one app at a time, each against an empty database:
@@ -56,7 +56,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 | R22 | One request for every transfer; the service picks the route from the kind of counterparty. An unknown account id is `404`, never sent to a bank | asked |
 | R23 | Someone outside can receive another currency than the sender sends | asked |
 | R24 | Someone outside has a name, an account number and a bank (BIC); a transfer can carry a message of 140 characters | asked |
-| R25 | An account stores the name and address of its holder | asked |
+| R25 | A user has a name and an address, and can have several accounts. Each account has one user | asked |
 | R26 | A rejection or return keeps the bank's ISO 20022 reason code, and the API explains it; an unknown code does not stop the event | asked, the unknown code is assumed |
 | R27 | A transfer id is a version 4 UUID, the format of the ISO 20022 tracking id (UETR) | asked |
 | R28 | A later payment date holds the money at once and sends it once on the day, at the quoted price; without a date it leaves today | asked, the hold and the limit of 30 days, a setting, are assumed |
@@ -108,15 +108,17 @@ R10); the services pass its `tx` along.
   accepts events, and one method on the state it is legal from. A new kind of movement also needs a
   `LedgerTransactionKind`, a case in `Account.after` and a migration.
 
-**Model**: `accounts(id, kind, holder_name + address, bank)`, `balances(account_id + currency primary key,
+**Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `balances(account_id + currency primary key,
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
-counterparty + its account number and bank, received_currency, payment_date, max_rate_change_percent, message, bank,
+receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
 reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`. An empty `bank` means that the money stays
 inside. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
-used. A `refunds` table exists too, but nothing reads or writes it.
+used. A customer's account has a user and no currency. An account
+of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
+the same transfer, are foreign keys on columns that the database works out itself.
 
 **Money**: a `BigDecimal` together with a `Currency`, an enum in which each currency has its number of decimals: USD,
 EUR and CAD two, JPY none, KWD three. The currency sets the decimals where an amount enters, is read or is rounded, so
@@ -124,12 +126,12 @@ EUR and CAD two, JPY none, KWD three. The currency sets the decimals where an am
 `DECIMAL(19, 3)`, because three is the most that a currency here has.
 
 **Ledger**: every change of money is a ledger transaction whose entries add up to zero in one currency. Entries are
-only inserted, never edited. The receiver's side is their account, or `bank_clearing_<currency>` when a bank sends the
-money.
+only inserted, never edited. The receiver's side is their account, or `bank_clearing_<bank>_<currency>` when a bank sends the
+money. A scheduled transfer inside is held against `in_transit_<currency>` until its day.
 
 | Kind | When | Entries | Resolves | Posted | Held |
 |---|---|---|---|---|---|
-| `HOLD` | created, through a bank or with a later date | sender minus amount and fee, clearing plus, `fee_income` plus | | same | up |
+| `HOLD` | created, through a bank or with a later date | sender minus amount and fee, clearing or in transit plus, `fee_income` plus | | same | up |
 | `POST` | `SETTLED` | the same as the hold | the hold | down | down |
 | `CANCEL` | `REJECTED`, or the date of an inside transfer has come | the opposite of the hold | the hold | same | down |
 | `MOVE` | created inside, or its date has come | sender minus amount and fee, receiver plus, `fee_income` plus | | down, receiver up | same |
@@ -145,7 +147,7 @@ stand between them: the first takes in what the sender sends, and the other pays
 of the holds that nothing resolves. Available is posted minus held. Posted and held are stored as second copies of the
 ledger, so the balance check reads one row. They stay equal because one database transaction, holding the lock on the
 balance row, writes both. Each currency has its own row, so a payment in dollars does not wait for one in euros. The
-balances of our own accounts (clearing, fee income, exchange) are not stored: every transfer would wait for their lock.
+balances of our own accounts (clearing, in transit, fee income, exchange) are not stored: every transfer would wait for their lock.
 Add up their entries when one is needed.
 
 **Access paths**: every lookup is by primary key or unique key, except the due transfers, by status. The ledger uses an
@@ -226,7 +228,7 @@ equals its entries. `LedgerSpec` checks the same after each step of a transfer.
 | Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
 | Duplicate event | Log the event id, skip logged ones (Stripe) | Bank and event id are the primary key, inserted in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |
 | Events out of order | The receiver must not depend on order (Stripe) | Remember an early return on the transfer, apply it when `SETTLED` arrives | A general event buffer, when more than one type can come early | [Stripe](https://docs.stripe.com/webhooks) |
-| Recording money | Double entry: every transaction balances to zero (Square, TigerBeetle) | Entries that add up to zero per movement and currency, holds included, with `bank_clearing_<currency>` as the outside | A stored clearing balance, once it is read often. Matching the clearing account to the bank's statement, once the bank sends one | [Square](https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/), [TigerBeetle](https://docs.tigerbeetle.com/concepts/debit-credit/) |
+| Recording money | Double entry: every transaction balances to zero (Square, TigerBeetle) | Entries that add up to zero per movement and currency, holds included, with `bank_clearing_<bank>_<currency>` as the outside | A stored clearing balance, once it is read often. Matching the clearing account to the bank's statement, once the bank sends one | [Square](https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/), [TigerBeetle](https://docs.tigerbeetle.com/concepts/debit-credit/) |
 | Reserving money | Two phases: a pending transfer is later posted or voided (TigerBeetle) | A `HOLD`, resolved once by a `POST` or a `CANCEL` | Posting part of a hold, once the bank can settle part of a transfer | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) |
 | Undoing posted money | Posted entries never change; a second, reversing transaction undoes them (Modern Treasury) | A return adds a `REVERSE` that points at the `POST` | Several reversals of one post, once the bank can return part of a transfer | [Modern Treasury](https://docs.moderntreasury.com/ledgers/docs/transaction-status-and-balances) |
 | Available balance | Posted minus pending money out (Modern Treasury) | Derived from posted and held | Holds that expire, when the bank may never answer | [Modern Treasury](https://moderntreasury.com/journal/how-to-think-about-ledger-balances) (search summary only, unchecked) |
@@ -266,10 +268,7 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 - Banks do not work on weekends and holidays. A payment date does not know that yet.
 - An IBAN has check digits. Checking them would refuse most typing mistakes before the bank does.
 - An address of a person is private. It is in `GET /accounts/{id}`, so that needs a login before real use.
-- One person with two accounts is stored twice. A `customers` table would store them once.
-- All banks share one clearing account per currency. Give each bank its own before matching it to that bank's
-  statement.
-- The route is on the quote and the status on the transfer, so no database check can compare the two. The types do.
+- An account has one user. A joint account needs a table between the two.
 - An account has one bank. Choosing a bank per transfer, by price or by outage, needs a rule and a retry at the next
   bank.
 - **Exchange rates come from a file.** Before real use, call a rate provider with a timeout, and refuse a rate that is
@@ -277,8 +276,9 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
   exchange accounts also carry the risk of the rate until the currency is really bought.
 - A bank gets money in the received currency, but nothing checks that this bank can pay out in it. Add the currencies a
   bank supports before adding a currency.
-- A new currency needs a line in `Currency`, a migration with its clearing, fee and exchange accounts, and its rates. A
-  start-up check could refuse to run when one of the three accounts is missing.
+- A new currency needs a line in `Currency`, a migration with its clearing, in transit, fee and exchange accounts, and its rates.
+  A new bank needs a line in `Bank` and a clearing account per currency. A
+  start-up check could refuse to run when one of these accounts is missing.
 - Quotes that nobody uses stay in the table. Delete expired ones once it grows.
 - **`/bank-events` accepts anyone.** The task defines no signature, so none is checked. Before real use, verify each
   bank's own signature on its own address and add authentication to the other endpoints.

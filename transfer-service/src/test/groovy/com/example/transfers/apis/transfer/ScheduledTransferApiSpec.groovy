@@ -282,7 +282,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
     private BigDecimal clearing(String id) {
         jdbc.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                    WHERE t.transfer_id = ? AND t.kind = 'POST' AND e.account_id = 'bank_clearing_EUR\'''').param(id).query(BigDecimal).single()
+                    WHERE t.transfer_id = ? AND t.kind = 'POST' AND e.account_id = 'bank_clearing_PARTNER_EUR\'''').param(id).query(BigDecimal).single()
     }
 
     private String scheduled(String from, Map to, Map more = [:]) {

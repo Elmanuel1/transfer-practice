@@ -17,9 +17,9 @@ class QuoteRepositoryImpl implements QuoteRepository {
 
     private static final String SELECT =
             """
-            SELECT id, idempotency_key, account_id, amount, currency, counterparty, counterparty_account_number,
-                   counterparty_bank, received_currency, payment_date, max_rate_change_percent, message, bank, fee,
-                   exchange_rate, received_amount, expires_at
+            SELECT id, idempotency_key, account_id, amount, currency, receiver_account_id, receiver_name,
+                   receiver_account_number, receiver_bank, received_currency, payment_date,
+                   max_rate_change_percent, message, bank, fee, exchange_rate, received_amount, expires_at
             FROM quotes
             """;
 
@@ -52,12 +52,12 @@ class QuoteRepositoryImpl implements QuoteRepository {
         try {
             jdbc.sql(
                             """
-                            INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, counterparty,
-                                                counterparty_account_number, counterparty_bank, received_currency,
+                            INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id,
+                                                receiver_name, receiver_account_number, receiver_bank, received_currency,
                                                 payment_date, max_rate_change_percent, message, bank, fee,
                                                 exchange_rate, received_amount, expires_at)
-                            VALUES (:id, :idempotencyKey, :accountId, :amount, :currency, :counterparty,
-                                    :counterpartyAccountNumber, :counterpartyBank, :receivedCurrency,
+                            VALUES (:id, :idempotencyKey, :accountId, :amount, :currency, :receiverAccountId,
+                                    :receiverName, :receiverAccountNumber, :receiverBank, :receivedCurrency,
                                     :paymentDate, :maxRateChangePercent, :message, :bank, :fee,
                                     :exchangeRate, :receivedAmount, :expiresAt)
                             """)

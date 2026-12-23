@@ -1,8 +1,14 @@
-INSERT INTO accounts (id, bank, holder_name, holder_street, holder_postcode, holder_town, holder_country)
-VALUES ('acc_1', 'PARTNER', 'Alice Martin', '12 Pine Street', '10001', 'New York', 'US'),
-       ('acc_2', 'PARTNER', 'Ben Okafor', '48 Lake Avenue', '60601', 'Chicago', 'US'),
-       ('acc_3', 'PARTNER', 'Chloe Tremblay', '7 King Street', 'M5H 1A1', 'Toronto', 'CA'),
-       ('acc_4', 'NORTH', 'Dieter Braun', '3 Lindenweg', '10115', 'Berlin', 'DE');
+INSERT INTO users (id, name, street, postcode, town, country)
+VALUES ('user_1', 'Alice Martin', '12 Pine Street', '10001', 'New York', 'US'),
+       ('user_2', 'Ben Okafor', '48 Lake Avenue', '60601', 'Chicago', 'US'),
+       ('user_3', 'Chloe Tremblay', '7 King Street', 'M5H 1A1', 'Toronto', 'CA'),
+       ('user_4', 'Dieter Braun', '3 Lindenweg', '10115', 'Berlin', 'DE');
+
+INSERT INTO accounts (id, user_id, bank)
+VALUES ('acc_1', 'user_1', 'PARTNER'),
+       ('acc_2', 'user_2', 'PARTNER'),
+       ('acc_3', 'user_3', 'PARTNER'),
+       ('acc_4', 'user_4', 'NORTH');
 
 INSERT INTO balances (account_id, currency, starting_balance, posted_balance)
 VALUES ('acc_1', 'USD', 1000, 1000),

@@ -2,6 +2,7 @@ package com.example.transfers.models.quote
 
 import com.example.transfers.Samples
 import com.example.transfers.exception.PaymentDateNotAllowedException
+import com.example.transfers.exception.TooManyDecimalsException
 import spock.lang.Specification
 
 import java.time.Duration
@@ -60,6 +61,23 @@ class TransferOrderSpec extends Specification {
         0     | '2026-01-01'       | 'accepted'
         0     | '2026-01-02'       | 'refused'
         30    | '+999999999-12-31' | 'refused'
+    }
+
+    def "the currency of one of our accounts is not guessed before the account is known"() {
+        when:
+        Samples.order('a', 100, new Counterparty.OurAccount('b')).payoutCurrency()
+
+        then:
+        thrown(NullPointerException)
+    }
+
+    def "an amount with a huge number of decimals is refused with a short message"() {
+        when:
+        Samples.order('a', new BigDecimal('1E-1000000000'))
+
+        then:
+        def refused = thrown(TooManyDecimalsException)
+        refused.message.endsWith('so 1E-1000000000 is not an amount')
     }
 
     def "asked for #asked% with #days days ahead to #to and a default of #standard%, the limit is #limit"() {

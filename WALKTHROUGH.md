@@ -7,7 +7,7 @@ A guide to the code: what to read first, then questions about the design with th
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
 `exception/ApiExceptionHandler.java` are in `transfer-service`, and `DueTransferJob` is in `scheduler`.
 
-1. `core/src/main/resources/db/migration/V1` to `V11`: the eight tables, and the constraints that hold when code is wrong.
+1. `core/src/main/resources/db/migration/V1` to `V16`: the eight tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.
@@ -126,7 +126,7 @@ No. The `HOLD` reserves the money and the `POST` takes it. Posted leaves out `HO
 counts only holds that nothing resolves. The kind decides what an entry means for a balance.
 
 **Why is the clearing balance not stored?**
-Every bank transfer in a currency uses the same clearing account. A stored balance would need its lock, so all
+Every transfer through one bank in one currency uses the same clearing account. A stored balance would need its lock, so all
 customers would wait for each other. Add up its `POST` and `REVERSE` entries when the balance is needed.
 
 **Why store the balances when the ledger already explains them?**
@@ -306,7 +306,7 @@ The bank stands in the middle, with one exchange account per currency.
 | `fee_income_USD` | +1 | |
 | `exchange_USD` | +100 | |
 | `exchange_EUR` | | -92 |
-| Receiver, or `bank_clearing_EUR` for someone outside | | +92 |
+| Receiver, or `bank_clearing_PARTNER_EUR` for someone outside | | +92 |
 
 It is two ledger transactions, one per currency, saved together. Each adds up to zero in its own currency. Through a
 bank, the same entries are first a `HOLD` and then a `POST`.

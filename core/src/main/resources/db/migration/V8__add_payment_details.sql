@@ -16,7 +16,8 @@ ALTER TABLE transfers ADD CONSTRAINT status_fits_the_route
     CHECK (status IN ('QUOTED', 'SCHEDULED') OR (bank IS NULL) = (status = 'COMPLETED'));
 CREATE INDEX transfers_by_status_and_payment_date ON transfers (status, payment_date);
 
--- Who owns a customer account. The country is an ISO 3166 code.
+-- Who owns a customer account. The country is an ISO 3166 code. No migration adds a customer, so this expects none: with
+-- one, it stops here, because nobody knows the address.
 ALTER TABLE accounts ADD COLUMN holder_name VARCHAR(140);
 ALTER TABLE accounts ADD COLUMN holder_street VARCHAR(140);
 ALTER TABLE accounts ADD COLUMN holder_postcode VARCHAR(16);

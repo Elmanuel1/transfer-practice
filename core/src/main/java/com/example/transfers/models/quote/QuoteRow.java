@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** A quote as the table stores it: one flat row. */
@@ -15,9 +16,10 @@ public record QuoteRow(
         String accountId,
         BigDecimal amount,
         String currency,
-        String counterparty,
-        @Nullable String counterpartyAccountNumber,
-        @Nullable String counterpartyBank,
+        @Nullable String receiverAccountId,
+        @Nullable String receiverName,
+        @Nullable String receiverAccountNumber,
+        @Nullable String receiverBank,
         String receivedCurrency,
         @Nullable LocalDate paymentDate,
         @Nullable BigDecimal maxRateChangePercent,
@@ -38,7 +40,8 @@ public record QuoteRow(
                 order.accountId(),
                 order.amount(),
                 order.currency().name(),
-                order.counterparty().reference(),
+                order.counterparty() instanceof Counterparty.OurAccount(String receiver) ? receiver : null,
+                outside == null ? null : outside.name(),
                 outside == null ? null : outside.accountNumber(),
                 outside == null ? null : outside.bank(),
                 price.receivedCurrency().name(),
@@ -59,9 +62,10 @@ public record QuoteRow(
                 accountId,
                 amount,
                 sent,
-                bank == null
-                        ? new Counterparty.OurAccount(counterparty)
-                        : new Counterparty.Outside(counterparty, counterpartyAccountNumber, counterpartyBank),
+                receiverAccountId == null
+                        ? new Counterparty.Outside(
+                                Objects.requireNonNull(receiverName), receiverAccountNumber, receiverBank)
+                        : new Counterparty.OurAccount(receiverAccountId),
                 received,
                 paymentDate,
                 maxRateChangePercent,

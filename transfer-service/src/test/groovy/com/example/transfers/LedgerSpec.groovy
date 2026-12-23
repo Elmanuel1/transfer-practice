@@ -55,9 +55,9 @@ class LedgerSpec extends ApiSpecification {
 
     def "the bank clearing account cannot be read or used through the API"() {
         expect:
-        get('/accounts/bank_clearing_USD').status == 404
-        get('/accounts/bank_clearing_USD/ledger').status == 404
-        createQuote(order('bank_clearing_USD', 1)).status == 404
+        get('/accounts/bank_clearing_PARTNER_USD').status == 404
+        get('/accounts/bank_clearing_PARTNER_USD/ledger').status == 404
+        createQuote(order('bank_clearing_PARTNER_USD', 1)).status == 404
     }
 
     private List<String> kinds(String transfer) {

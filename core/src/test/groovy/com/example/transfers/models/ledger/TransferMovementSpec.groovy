@@ -3,7 +3,9 @@ package com.example.transfers.models.ledger
 import com.example.transfers.Samples
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.transfer.BankTransfer
+import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
+import com.example.transfers.models.transfer.ScheduledTransfer
 import spock.lang.Specification
 
 import static com.example.transfers.models.currency.Currency.*
@@ -23,10 +25,10 @@ class TransferMovementSpec extends Specification {
 
         where:
         movement                         | kind                          | resolves  | entries
-        TransferMovement.hold(PLAIN)     | LedgerTransactionKind.HOLD    | null      | [acc: -303, bank_clearing_USD: 300, fee_income_USD: 3]
-        TransferMovement.post(PLAIN)     | LedgerTransactionKind.POST    | 'tr:HOLD' | [acc: -303, bank_clearing_USD: 300, fee_income_USD: 3]
-        TransferMovement.cancel(PLAIN)   | LedgerTransactionKind.CANCEL  | 'tr:HOLD' | [acc: 303, bank_clearing_USD: -300, fee_income_USD: -3]
-        TransferMovement.giveBack(PLAIN) | LedgerTransactionKind.REVERSE | 'tr:POST' | [acc: 300, bank_clearing_USD: -300]
+        TransferMovement.hold(PLAIN)     | LedgerTransactionKind.HOLD    | null      | [acc: -303, bank_clearing_PARTNER_USD: 300, fee_income_USD: 3]
+        TransferMovement.post(PLAIN)     | LedgerTransactionKind.POST    | 'tr:HOLD' | [acc: -303, bank_clearing_PARTNER_USD: 300, fee_income_USD: 3]
+        TransferMovement.cancel(PLAIN)   | LedgerTransactionKind.CANCEL  | 'tr:HOLD' | [acc: 303, bank_clearing_PARTNER_USD: -300, fee_income_USD: -3]
+        TransferMovement.giveBack(PLAIN) | LedgerTransactionKind.REVERSE | 'tr:POST' | [acc: 300, bank_clearing_PARTNER_USD: -300]
     }
 
     def "between two currencies there is one transaction for each, and our exchange accounts stand between them"() {
@@ -35,9 +37,19 @@ class TransferMovementSpec extends Specification {
 
         then:
         [euros.id(), euros.resolvesId(), amounts(euros)] ==
-                ['tr:POST:EUR', 'tr:HOLD:EUR', [exchange_EUR: -276, bank_clearing_EUR: 276]]
+                ['tr:POST:EUR', 'tr:HOLD:EUR', [exchange_EUR: -276, bank_clearing_PARTNER_EUR: 276]]
         [dollars.id(), dollars.resolvesId(), amounts(dollars)] ==
                 ['tr:POST', 'tr:HOLD', [acc: -303, exchange_USD: 300, fee_income_USD: 3]]
+    }
+
+    def "a scheduled transfer inside is held in transit, and no bank has a part in it"() {
+        given:
+        def price = new Price(3, 1, 300, USD)
+        def order = Samples.order('acc', 300, new Counterparty.OurAccount('acc_b'), USD)
+
+        expect:
+        amounts(TransferMovement.hold(new ScheduledTransfer('tr', Samples.quote(order, price, null)))[0]) ==
+                [acc: -303, in_transit_USD: 300, fee_income_USD: 3]
     }
 
     private static BankTransfer transfer(Currency receivedCurrency, BigDecimal received) {

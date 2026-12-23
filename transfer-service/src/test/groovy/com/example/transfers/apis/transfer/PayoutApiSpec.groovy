@@ -53,7 +53,7 @@ class PayoutApiSpec extends ApiSpecification {
     private BigDecimal sentToTheBank(String transfer) {
         jdbc.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e
                     JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                    WHERE t.transfer_id = ? AND e.account_id = 'bank_clearing_EUR' AND t.kind IN ('POST', 'REVERSE')''')
+                    WHERE t.transfer_id = ? AND e.account_id = 'bank_clearing_PARTNER_EUR' AND t.kind IN ('POST', 'REVERSE')''')
                 .params(transfer).query(BigDecimal).single()
     }
 }

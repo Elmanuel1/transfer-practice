@@ -41,9 +41,9 @@ public record TransferOrder(
         return LocalDate.ofInstant(now, ZoneOffset.UTC);
     }
 
-    /** The receiver gets the sender's currency, unless there is another one. */
+    /** Known at once for someone outside. For one of our accounts, {@link #receivedBy} comes first. */
     public Currency payoutCurrency() {
-        return Objects.requireNonNullElse(receivedCurrency, currency);
+        return Objects.requireNonNull(receivedCurrency, "The receiving account has not set the currency yet");
     }
 
     /** Fills in what the customer left open. The default limit counts only when the rate can still move. */

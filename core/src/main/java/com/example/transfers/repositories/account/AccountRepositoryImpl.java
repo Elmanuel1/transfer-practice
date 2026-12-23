@@ -5,9 +5,9 @@ import com.example.transfers.exception.AccountNotFoundException;
 import com.example.transfers.models.account.Account;
 import com.example.transfers.models.account.Balance;
 import com.example.transfers.models.account.BalanceId;
-import com.example.transfers.models.account.Holder;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
+import com.example.transfers.models.user.User;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
@@ -40,19 +40,21 @@ class AccountRepositoryImpl implements AccountRepository {
                 .list();
         return jdbc.sql(
                         """
-                        SELECT holder_name, holder_street, holder_postcode, holder_town, holder_country, bank
-                        FROM accounts
-                        WHERE id = :id AND kind = 'CUSTOMER'
+                        SELECT u.id, u.name, u.street, u.postcode, u.town, u.country, a.bank
+                        FROM accounts a
+                        JOIN users u ON u.id = a.user_id
+                        WHERE a.id = :id
                         """)
                 .param("id", id)
                 .query((row, rowNumber) -> new Account(
                         id,
-                        new Holder(
-                                row.getString("holder_name"),
-                                row.getString("holder_street"),
-                                row.getString("holder_postcode"),
-                                row.getString("holder_town"),
-                                row.getString("holder_country")),
+                        new User(
+                                row.getString("id"),
+                                row.getString("name"),
+                                row.getString("street"),
+                                row.getString("postcode"),
+                                row.getString("town"),
+                                row.getString("country")),
                         Bank.valueOf(row.getString("bank")),
                         balances))
                 .optional()

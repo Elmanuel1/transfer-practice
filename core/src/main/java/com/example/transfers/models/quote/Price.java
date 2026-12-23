@@ -19,7 +19,7 @@ public record Price(BigDecimal fee, BigDecimal exchangeRate, BigDecimal received
         Currency receivedCurrency = order.payoutCurrency();
         BigDecimal received = receivedCurrency.round(order.amount().multiply(exchangeRate), RoundingMode.DOWN);
         if (received.signum() <= 0) {
-            throw new AmountTooSmallException(order.amount());
+            throw new AmountTooSmallException(order.amount(), receivedCurrency.name());
         }
         return new Price(
                 order.currency().round(order.amount().multiply(feeRate), RoundingMode.UP),

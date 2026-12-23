@@ -66,8 +66,7 @@ abstract class ApiSpecification extends Specification {
 
     String newAccount(BigDecimal balance, String currency = 'USD', String bank = 'PARTNER') {
         def id = "acc_${UUID.randomUUID()}".toString()
-        jdbc.sql("""INSERT INTO accounts (id, bank, holder_name, holder_street, holder_postcode, holder_town, holder_country)
-                    VALUES (?, ?, 'Alice', '1 Street', '10001', 'New York', 'US')""").params(id, bank).update()
+        jdbc.sql("INSERT INTO accounts (id, bank, user_id) VALUES (?, ?, 'user_1')").params(id, bank).update()
         addBalance(id, balance, currency)
         id
     }
