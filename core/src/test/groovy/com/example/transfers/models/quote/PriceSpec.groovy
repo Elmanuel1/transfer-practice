@@ -25,12 +25,13 @@ class PriceSpec extends Specification {
         0       | 0.92 | 10.00  | 0    | 9.20
     }
 
-    def "an amount of #amount at #rate, which converts to less than one cent, is refused"() {
+    def "an amount of #amount at #rate, which converts to less than the receiver can get, is refused"() {
         when:
         price(0.01, rate, amount)
 
         then:
-        thrown(AmountTooSmallException)
+        def refused = thrown(AmountTooSmallException)
+        refused.message.endsWith('converts to less than the smallest amount of EUR')
 
         where:
         amount | rate

@@ -1,6 +1,7 @@
 package com.example.transfers.models.transfer;
 
 import com.example.transfers.models.account.BalanceId;
+import com.example.transfers.models.quote.Counterparty;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.util.List;
@@ -15,8 +16,9 @@ public record CompletedTransfer(String id, Quote quote, Price price) implements 
 
     @Override
     public List<BalanceId> customerBalances() {
-        return List.of(
-                new BalanceId(order().accountId(), order().currency()),
-                new BalanceId(order().counterparty().reference(), price.receivedCurrency()));
+        BalanceId sender = new BalanceId(order().accountId(), order().currency());
+        return order().counterparty() instanceof Counterparty.OurAccount(String receiver)
+                ? List.of(sender, new BalanceId(receiver, price.receivedCurrency()))
+                : List.of(sender);
     }
 }

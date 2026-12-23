@@ -2,7 +2,6 @@ package com.example.transfers
 
 import com.example.transfers.models.account.Balance
 import com.example.transfers.models.account.BalanceId
-import com.example.transfers.models.account.Holder
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
@@ -19,7 +18,6 @@ class Samples {
 
     static final Counterparty ADA = new Counterparty.Outside('Ada', 'DE89370400440532013000', 'DEUTDEFF')
     static final Map ADA_JSON = [name: 'Ada', accountNumber: 'DE89370400440532013000', bank: 'DEUTDEFF']
-    static final Holder HOLDER = new Holder('Alice', '1 Street', '10001', 'New York', 'US')
 
     static TransferOrder order(String from, BigDecimal amount, Counterparty to = ADA, Currency received = null, LocalDate date = null, BigDecimal limit = null) {
         new TransferOrder(from, amount, USD, to, received, date, limit, null)

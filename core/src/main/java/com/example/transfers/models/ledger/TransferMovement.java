@@ -4,6 +4,7 @@ import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.CompletedTransfer;
+import com.example.transfers.models.quote.Counterparty;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.TransferOrder;
@@ -22,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 public final class TransferMovement {
 
     private static final String BANK_CLEARING = "bank_clearing_";
+    private static final String IN_TRANSIT = "in_transit_";
     private static final String FEE_INCOME = "fee_income_";
     private static final String EXCHANGE = "exchange_";
 
@@ -93,9 +95,12 @@ public final class TransferMovement {
         TransferOrder order = transfer.order();
         Price price = transfer.price();
         String receiver =
-                transfer instanceof CompletedTransfer
-                        ? order.counterparty().reference()
-                        : BANK_CLEARING + price.receivedCurrency();
+                switch (order.counterparty()) {
+                    case Counterparty.OurAccount(String accountId) ->
+                        transfer instanceof CompletedTransfer ? accountId : IN_TRANSIT + price.receivedCurrency();
+                    case Counterparty.Outside _ ->
+                        BANK_CLEARING + transfer.quote().bank() + "_" + price.receivedCurrency();
+                };
         LedgerEntry sent = new LedgerEntry(order.accountId(), amount, order.currency());
         LedgerEntry received = new LedgerEntry(receiver, receiverAmount.negate(), price.receivedCurrency());
         if (!transfer.isConverted()) {
