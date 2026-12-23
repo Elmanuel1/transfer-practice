@@ -8,7 +8,7 @@ export SPRING_DATASOURCE_USERNAME=... SPRING_DATASOURCE_PASSWORD=...
 ./gradlew :transfer-service:bootRun                    # http://localhost:8080
 SERVER_PORT=9090 ./gradlew :transfer-service:bootRun   # another port
 ./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day
-./gradlew :exchange-rates:bootRun                      # fetches the exchange rates every minute
+./gradlew :exchange-rates:bootRun                      # fetches the exchange rates every 20 minutes
 ./gradlew test                                         # tests and architecture rules
 ./gradlew build                                        # everything the pre-commit hook checks
 ```
@@ -26,7 +26,7 @@ SPRING_DATASOURCE_PASSWORD=... SPRING_FLYWAY_PLACEHOLDERS_STORED=STORED ./gradle
 ```
 
 The fee share and the life of a quote are in `core/src/main/resources/core.properties`. The exchange rates are in
-`exchange-rates.properties`. The `exchange-rates` app reads it every minute, so an edit counts without a restart. It
+`exchange-rates.properties`. The `exchange-rates` app reads it when it starts and then every 20 minutes (`exchange-rates.fetch-every`), so an edit counts without a restart. It
 must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
@@ -123,7 +123,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, fetched_at)`. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. An empty `bank` means that the money stays
 inside. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -191,25 +191,37 @@ a rate nothing is sent, and the job tries again. After an outage it uses the rat
 payment date. The limit still protects the receiver. The transfer then has the price that was used, and its
 quote the price that was promised.
 
-**Exchange rates**: `ExchangeRateJob` fetches all rates every minute and saves each as a new row, so the table is also
+**Exchange rates**: `ExchangeRateJob` fetches all rates every 20 minutes and saves each as a new row, so the table is also
 the history. A rate that cannot be right (zero or less, a million or more, more than 18 decimals) is left out with an
 error in the log. A lookup reads Redis, then the newest row, and keeps that in Redis for 60 seconds
-(`exchange-rates.cache-for`). A rate that was fetched more than 10 minutes ago is refused (`exchange-rates.max-age`): a quote then gets `503`,
+(`exchange-rates.cache-for`). The provider's own time for a rate, `published_at`, decides
+which one is the newest and how old it is. One from the future is left out. A rate that was published more than 60 minutes ago is refused (`exchange-rates.max-age`), also when it was fetched just now: a quote then gets `503`,
 and a scheduled transfer that needs a rate waits.
 
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
-between would put the old rate back. The job does not look for the rates that changed: a copy lives as long as the time
-between two fetches, so keeping the others would save almost nothing. A delete is tried 4 times. When all fail, the old
+between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged
+one costs a single read of the database every 20 minutes. A delete is tried 4 times. When all fail, the old
 rates count until their copies expire, so for at most 60 seconds, and the next run deletes them again. The same
 happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
 writes it to Redis just after the delete. Without Redis, every lookup reads the database.
+
+**Size of the rate table**: every fetch adds a row per pair, 72 a day. Ten years of made-up rows on PostgreSQL 17 gave:
+
+| Pairs | Rows | Table and indexes | Finding the newest rate |
+|---|---|---|---|
+| 6 | 1.6 million | 247 MB | 4 pages, about 0.1 ms |
+| 30 | 7.9 million | 1.2 GB | 5 pages, about 0.1 ms |
+
+The index starts at the newest rate of a pair, so history does not slow a lookup down. That is why there is no second table for current rates,
+no partial index, no partitions and no deletion. Partition by month once old rows must go, or once there are hundreds of
+pairs. For many currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
 
 | Metric | What it is | Alarm when |
 |---|---|---|
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since rates were last fetched and saved, in milliseconds | it is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds | it is over 30 minutes, or missing: a fetch was missed, and at 60 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
@@ -306,8 +318,11 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
   exchange accounts also carry the risk of the rate until the currency is really bought.
 - A rate that is wrong but possible, such as 9.2 for 0.92, is accepted. A limit on the change between two fetches would
   stop it.
-- `exchange.rates.age` is about all rates together. When the provider leaves out one pair, only the refused quotes show it.
-- `exchange_rates` gets a row per pair and minute, about 3 million a year for 6 pairs. Delete or archive old ones once it grows.
+- When the provider leaves out one pair, `exchange.rates.age` does not show it, only the refused quotes do.
+- The file has no time of its own, so its rates count as published when they are read. A real provider must send a time,
+  and publish new rates at least every 10 minutes. With fewer, a rate can pass the 30 minutes of the alarm between two fetches.
+- A quote can use a rate that is up to 20 minutes old, or 60 when fetches fail, and we carry the difference. Fetch more often, or add a margin, when the
+  amounts grow.
 - A bank gets money in the received currency, but nothing checks that this bank can pay out in it. Add the currencies a
   bank supports before adding a currency.
 - A new currency needs a line in `Currency`, a migration with its clearing, in transit, fee and exchange accounts, and its rates.

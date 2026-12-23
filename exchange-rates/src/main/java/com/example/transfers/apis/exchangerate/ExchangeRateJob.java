@@ -43,7 +43,7 @@ class ExchangeRateJob {
             }
             // Saved first: a lookup between a delete and the save would put the old rate back in the cache.
             rates.save(fetched);
-            metrics.saved(now);
+            metrics.saved(fetched);
             try {
                 RETRY.invoke(() -> cache.deleteAll(fetched));
             } catch (DataAccessException exception) {

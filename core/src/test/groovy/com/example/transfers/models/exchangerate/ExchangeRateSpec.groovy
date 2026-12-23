@@ -14,7 +14,7 @@ class ExchangeRateSpec extends Specification {
 
     def "a rate of #rate is never used"() {
         when:
-        new ExchangeRate(USD, EUR, rate, NOON)
+        new ExchangeRate(USD, EUR, rate, NOON, NOON)
 
         then:
         thrown(ExchangeRatesUnavailableException)
@@ -25,19 +25,33 @@ class ExchangeRateSpec extends Specification {
 
     def "a rate keeps up to 18 decimals, and zeros after them do not count: #rate"() {
         expect:
-        new ExchangeRate(USD, EUR, rate, NOON).rate() == rate
+        new ExchangeRate(USD, EUR, rate, NOON, NOON).rate() == rate
 
         where:
         rate << [0.920000000000000001, 0.92000000000000000000, 999999.99]
     }
 
-    def "with a limit of 10 minutes, after #seconds seconds too old is #tooOld"() {
+    def "with a limit of 10 minutes, #seconds seconds after it was published too old is #tooOld"() {
         expect:
-        new ExchangeRate(USD, EUR, 0.92, NOON).isTooOldAt(NOON.plusSeconds(seconds), Duration.ofMinutes(10)) == tooOld
+        new ExchangeRate(USD, EUR, 0.92, NOON, NOON.plusSeconds(500)).isTooOldAt(NOON.plusSeconds(seconds), Duration.ofMinutes(10)) == tooOld
 
         where:
         seconds | tooOld
         600     | false
         601     | true
+    }
+
+    def "a rate that was published up to a minute after we fetched it is used, and a later one is not"() {
+        when:
+        new ExchangeRate(USD, EUR, 0.92, NOON.plusSeconds(60), NOON)
+
+        then:
+        noExceptionThrown()
+
+        when:
+        new ExchangeRate(USD, EUR, 0.92, NOON.plusSeconds(61), NOON)
+
+        then:
+        thrown(ExchangeRatesUnavailableException)
     }
 }

@@ -13,7 +13,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-/** The key is exchange-rate:USD:EUR. The value is the rate and when it was fetched, with a space between them. */
+/** The key is exchange-rate:USD:EUR. The value is the rate, when it was published and when it was fetched. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -27,7 +27,7 @@ class RedisExchangeRateCache implements ExchangeRateCache {
         try {
             return Optional.ofNullable(redis.opsForValue().get(key(from, to))).map(value -> {
                 String[] parts = value.split(" ");
-                return new ExchangeRate(from, to, new BigDecimal(parts[0]), Instant.parse(parts[1]));
+                return new ExchangeRate(from, to, new BigDecimal(parts[0]), Instant.parse(parts[1]), Instant.parse(parts[2]));
             });
         } catch (DataAccessException exception) {
             log.warn("Redis is not available, the exchange rate comes from the database: {}", exception.getMessage());
@@ -41,7 +41,7 @@ class RedisExchangeRateCache implements ExchangeRateCache {
             redis.opsForValue()
                     .set(
                             key(rate.from(), rate.to()),
-                            rate.rate().toPlainString() + " " + rate.fetchedAt(),
+                            rate.rate().toPlainString() + " " + rate.publishedAt() + " " + rate.fetchedAt(),
                             properties.cacheFor());
         } catch (DataAccessException exception) {
             log.warn("Redis is not available, the exchange rate is not cached: {}", exception.getMessage());

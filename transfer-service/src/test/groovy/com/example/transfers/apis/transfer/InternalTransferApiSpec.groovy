@@ -107,9 +107,9 @@ class InternalTransferApiSpec extends ApiSpecification {
         [balances(from), balances(to)] == [[98, 98], [200, 200]]
     }
 
-    def "with a rate of 11 minutes ago a conversion is 503, and a transfer in one currency still works"() {
+    def "with a rate of 61 minutes ago a conversion is 503, and a transfer in one currency still works"() {
         given:
-        setRates('USD.EUR': 0.92, Instant.now().minus(11, ChronoUnit.MINUTES))
+        setRates('USD.EUR': 0.92, Instant.now().minus(61, ChronoUnit.MINUTES))
 
         expect:
         quote('acc_1', 'acc_4', 100).status == 503

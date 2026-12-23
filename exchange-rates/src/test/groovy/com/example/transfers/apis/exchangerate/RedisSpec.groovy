@@ -1,5 +1,7 @@
 package com.example.transfers.apis.exchangerate
 
+import com.example.transfers.exception.ExchangeRatesUnavailableException
+import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -65,5 +67,23 @@ class RedisSpec extends Specification {
         then:
         !redis.hasKey('exchange-rate:USD:EUR')
         rates.find(USD, EUR, Instant.now()) == 0.95
+    }
+
+    def "a rate that the provider published earlier does not replace a newer one, and its time stays in the cache"() {
+        given:
+        def now = Instant.now()
+
+        when:
+        rates.save([new ExchangeRate(EUR, JPY, 160, now, now)])
+        rates.save([new ExchangeRate(EUR, JPY, 150, now.minusSeconds(60), now)])
+
+        then: "first from the database, then from Redis"
+        2.times { assert rates.find(EUR, JPY, now) == 160 }
+
+        when:
+        rates.find(EUR, JPY, now.plusSeconds(3601))
+
+        then:
+        thrown(ExchangeRatesUnavailableException)
     }
 }

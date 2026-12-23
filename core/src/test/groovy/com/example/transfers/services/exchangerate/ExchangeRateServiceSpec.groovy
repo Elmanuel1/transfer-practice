@@ -77,6 +77,6 @@ class ExchangeRateServiceSpec extends Specification {
     }
 
     private static ExchangeRate rate(BigDecimal rate, int minutesAgo = 0) {
-        new ExchangeRate(USD, EUR, rate, NOW.minusSeconds(60 * minutesAgo))
+        new ExchangeRate(USD, EUR, rate, NOW.minusSeconds(60 * minutesAgo), NOW)
     }
 }

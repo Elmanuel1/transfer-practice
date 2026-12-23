@@ -22,8 +22,8 @@ class ExchangeRateJobSpec extends Specification {
     def cache = Mock(ExchangeRateCache)
     def job = new ExchangeRateJob(provider, rates, cache, metrics)
 
-    def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now())
-    def toYen = new ExchangeRate(USD, JPY, 150, Instant.now())
+    def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now(), Instant.now())
+    def toYen = new ExchangeRate(USD, JPY, 150, Instant.now(), Instant.now())
 
     def "all rates are deleted from the cache in one go, after the save"() {
         when:
@@ -83,7 +83,7 @@ class ExchangeRateJobSpec extends Specification {
 
     def "the age of the rates grows while #problem, and starts again after a save"() {
         given:
-        metrics.saved(Instant.now().minusSeconds(600))
+        metrics.saved([publishedAgo(600)])
 
         when:
         job.fetch()
@@ -104,6 +104,22 @@ class ExchangeRateJobSpec extends Specification {
         problem                    | answer
         'the provider fails'       | { throw new IllegalStateException('down') }
         'the provider has nothing' | { [] }
+    }
+
+    def "the age is that of the oldest rate, also when it was fetched just now"() {
+        given:
+        provider.fetchAll(_) >> [toEuro, publishedAgo(300)]
+
+        when:
+        job.fetch()
+
+        then:
+        age() >= 300
+        age() < 310
+    }
+
+    private static ExchangeRate publishedAgo(int seconds) {
+        new ExchangeRate(USD, CAD, 1.36, Instant.now().minusSeconds(seconds), Instant.now())
     }
 
     private double failures() {

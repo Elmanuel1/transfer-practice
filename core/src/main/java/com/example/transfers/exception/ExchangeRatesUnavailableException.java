@@ -14,7 +14,11 @@ public class ExchangeRatesUnavailableException extends RuntimeException {
         super("%s cannot be used as an exchange rate".formatted(rate));
     }
 
-    public ExchangeRatesUnavailableException(String from, String to, Instant fetchedAt) {
-        super("The exchange rate from %s to %s is too old, it is from %s".formatted(from, to, fetchedAt));
+    public ExchangeRatesUnavailableException(Instant publishedAt) {
+        super("An exchange rate from %s is from the future".formatted(publishedAt));
+    }
+
+    public ExchangeRatesUnavailableException(String from, String to, Instant publishedAt) {
+        super("The exchange rate from %s to %s is too old, it is from %s".formatted(from, to, publishedAt));
     }
 }

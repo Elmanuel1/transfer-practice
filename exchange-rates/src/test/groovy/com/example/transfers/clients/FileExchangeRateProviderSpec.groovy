@@ -21,7 +21,7 @@ class FileExchangeRateProviderSpec extends Specification {
 
     def "a line of '#line' is left out, and the others count"() {
         expect:
-        fetch("USD.EUR=0.92\n$line") == [new ExchangeRate(USD, EUR, 0.92, now)]
+        fetch("USD.EUR=0.92\n$line") == [new ExchangeRate(USD, EUR, 0.92, now, now)]
 
         where:
         line << ['EUR.USD=', 'EUR.USD=abc', 'EUR.USD=0', 'EUR.USD=-1', 'EUR.USD=1000000', 'EUR.XXX=1', 'EURUSD=1']

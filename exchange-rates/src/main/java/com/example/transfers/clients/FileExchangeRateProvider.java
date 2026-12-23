@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-/** Stands in for a real provider. Each line is a pair and its rate, such as USD.EUR=0.92. */
+/** Stands in for a real provider. Each line is a pair and its rate, such as USD.EUR=0.92, published at this moment. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -39,6 +39,7 @@ class FileExchangeRateProvider implements ExchangeRateProvider {
                         Currency.valueOf(pair.substring(0, pair.indexOf('.'))),
                         Currency.valueOf(pair.substring(pair.indexOf('.') + 1)),
                         new BigDecimal(lines.getProperty(pair).trim()),
+                        now,
                         now));
             } catch (IllegalArgumentException | IndexOutOfBoundsException | ExchangeRatesUnavailableException exception) {
                 log.error("The provider sent a rate for {} that cannot be used: {}", pair, lines.getProperty(pair), exception);

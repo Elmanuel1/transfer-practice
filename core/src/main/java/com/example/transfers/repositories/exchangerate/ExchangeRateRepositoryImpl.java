@@ -22,10 +22,10 @@ class ExchangeRateRepositoryImpl implements ExchangeRateRepository {
     public Optional<ExchangeRate> findNewest(Currency from, Currency to) {
         return jdbc.sql(
                         """
-                        SELECT rate, fetched_at
+                        SELECT rate, published_at, fetched_at
                         FROM exchange_rates
                         WHERE from_currency = :from AND to_currency = :to
-                        ORDER BY fetched_at DESC, id DESC
+                        ORDER BY published_at DESC, id DESC
                         LIMIT 1
                         """)
                 .param("from", from.name())
@@ -34,6 +34,7 @@ class ExchangeRateRepositoryImpl implements ExchangeRateRepository {
                         from,
                         to,
                         row.getBigDecimal("rate"),
+                        row.getObject("published_at", OffsetDateTime.class).toInstant(),
                         row.getObject("fetched_at", OffsetDateTime.class).toInstant()))
                 .optional();
     }
@@ -41,12 +42,14 @@ class ExchangeRateRepositoryImpl implements ExchangeRateRepository {
     @Override
     public void insertAll(List<ExchangeRate> rates) {
         batch.batchUpdate(
-                "INSERT INTO exchange_rates (from_currency, to_currency, rate, fetched_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO exchange_rates (from_currency, to_currency, rate, published_at, fetched_at)"
+                        + " VALUES (?, ?, ?, ?, ?)",
                 rates.stream()
                         .map(rate -> new Object[] {
                             rate.from().name(),
                             rate.to().name(),
                             rate.rate(),
+                            rate.publishedAt().atOffset(ZoneOffset.UTC),
                             rate.fetchedAt().atOffset(ZoneOffset.UTC)
                         })
                         .toList());

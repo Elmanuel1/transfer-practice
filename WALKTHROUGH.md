@@ -287,7 +287,7 @@ From there they go to the receiver's account, or to the bank that pays them out.
 went in and out, and the balances of the exchange accounts show how much of each currency we must buy.
 
 **Where does the exchange rate come from?**
-The `exchange-rates` app fetches them every minute and saves them. `ExchangeRateService` finds one: first in Redis, then
+The `exchange-rates` app fetches them every 20 minutes and saves them. `ExchangeRateService` finds one: first in Redis, then
 in the database. No quote ever waits for the provider. `FileExchangeRateProvider` stands in for a real one, which
 replaces that one class.
 
@@ -301,7 +301,7 @@ Two writers could end in the wrong order and leave the old rate in Redis. After 
 newest row.
 
 **What if the provider stops answering?**
-The last rates count for 10 minutes, and then quotes between two currencies get `503`. The metric
+The last rates count until 60 minutes after the provider published them, and then quotes between two currencies get `503`. The metric
 `exchange.rates.age` grows all that time, so the alarm comes before the customers notice.
 
 **Where is the 1% fee set?**

@@ -1,10 +1,13 @@
 package com.example.transfers.apis.exchangerate;
 
+import com.example.transfers.models.exchangerate.ExchangeRate;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.TimeGauge;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
@@ -14,8 +17,8 @@ class ExchangeRateMetrics {
 
     private final Counter failedInvalidations;
 
-    // Until the first save, the time since the start: an app that never gets a rate must show too.
-    private final AtomicReference<Instant> lastSaved = new AtomicReference<>(Instant.now());
+    // The oldest one, so one pair that the provider stopped updating shows too. Until the first save, the start: an app that never gets a rate must show too.
+    private final AtomicReference<Instant> oldestPublished = new AtomicReference<>(Instant.now());
 
     ExchangeRateMetrics(MeterRegistry registry) {
         failedInvalidations = Counter.builder("exchange.rates.invalidation.failures")
@@ -23,10 +26,10 @@ class ExchangeRateMetrics {
                 .register(registry);
         TimeGauge.builder(
                         "exchange.rates.age",
-                        lastSaved,
+                        oldestPublished,
                         TimeUnit.MILLISECONDS,
-                        saved -> Duration.between(saved.get(), Instant.now()).toMillis())
-                .description("Time since rates were last fetched and saved")
+                        published -> Duration.between(published.get(), Instant.now()).toMillis())
+                .description("Time since the provider published the oldest of the rates in use")
                 .register(registry);
     }
 
@@ -34,7 +37,7 @@ class ExchangeRateMetrics {
         failedInvalidations.increment();
     }
 
-    void saved(Instant at) {
-        lastSaved.set(at);
+    void saved(List<ExchangeRate> rates) {
+        rates.stream().map(ExchangeRate::publishedAt).min(Comparator.naturalOrder()).ifPresent(oldestPublished::set);
     }
 }

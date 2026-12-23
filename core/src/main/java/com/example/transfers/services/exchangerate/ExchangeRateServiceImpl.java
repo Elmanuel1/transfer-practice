@@ -33,7 +33,7 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
         ExchangeRate newest = rates.findNewest(from, to)
                 .orElseThrow(() -> new MissingExchangeRateException(from.name(), to.name()));
         if (newest.isTooOldAt(now, properties.maxAge())) {
-            throw new ExchangeRatesUnavailableException(from.name(), to.name(), newest.fetchedAt());
+            throw new ExchangeRatesUnavailableException(from.name(), to.name(), newest.publishedAt());
         }
         cache.save(newest);
         return newest.rate();

@@ -78,12 +78,12 @@ abstract class ApiSpecification extends Specification {
     }
 
     // In place of the exchange-rates app. There is no Redis in these tests, so a new rate counts at once.
-    void setRates(Map<String, BigDecimal> rates, Instant fetchedAt = Instant.now()) {
+    void setRates(Map<String, BigDecimal> rates, Instant publishedAt = Instant.now()) {
         jdbc.sql('DELETE FROM exchange_rates').update()
         rates.each { pair, rate ->
             def (from, to) = pair.tokenize('.')
-            jdbc.sql('INSERT INTO exchange_rates (from_currency, to_currency, rate, fetched_at) VALUES (?, ?, ?, ?)')
-                    .params(from, to, rate, fetchedAt.atOffset(ZoneOffset.UTC)).update()
+            jdbc.sql('INSERT INTO exchange_rates (from_currency, to_currency, rate, published_at, fetched_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)')
+                    .params(from, to, rate, publishedAt.atOffset(ZoneOffset.UTC)).update()
         }
     }
 
