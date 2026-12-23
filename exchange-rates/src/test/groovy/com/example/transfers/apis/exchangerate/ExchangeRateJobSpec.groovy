@@ -3,6 +3,7 @@ package com.example.transfers.apis.exchangerate
 import com.example.transfers.clients.CacheResult
 import com.example.transfers.clients.ExchangeRateCache
 import com.example.transfers.clients.ExchangeRateProvider
+import com.example.transfers.clients.FetchLease
 import com.example.transfers.config.Metrics
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
@@ -17,10 +18,13 @@ import static com.example.transfers.models.currency.Currency.*
 class ExchangeRateJobSpec extends Specification {
 
     def registry = new SimpleMeterRegistry()
+    def lease = Mock(FetchLease) {
+        take() >> new FetchLease.Result.Taken()
+    }
     def provider = Mock(ExchangeRateProvider)
     def rates = Mock(ExchangeRateService)
     def cache = Mock(ExchangeRateCache)
-    def job = new ExchangeRateJob(provider, rates, cache, new Metrics(registry))
+    def job = new ExchangeRateJob(lease, provider, rates, cache, new Metrics(registry))
 
     def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now(), Instant.now())
     def toYen = new ExchangeRate(USD, JPY, 150, Instant.now(), Instant.now())
@@ -38,6 +42,27 @@ class ExchangeRateJobSpec extends Specification {
         then:
         1 * cache.deleteAll([toEuro, toYen]) >> new CacheResult.Done()
         failures() == 0
+    }
+
+    def "a copy that does not get the lease fetches nothing"() {
+        when:
+        job.fetch()
+
+        then:
+        1 * lease.take() >> new FetchLease.Result.HeldByAnotherCopy()
+        0 * provider._
+        0 * rates._
+        0 * cache._
+    }
+
+    def "without Redis it fetches anyway"() {
+        when:
+        job.fetch()
+
+        then:
+        1 * lease.take() >> new FetchLease.Result.Unavailable(new IllegalStateException('down'))
+        1 * provider.fetchAll(_) >> [toEuro]
+        1 * rates.save([toEuro])
     }
 
     def "a failed delete is counted, and the next run tries again"() {

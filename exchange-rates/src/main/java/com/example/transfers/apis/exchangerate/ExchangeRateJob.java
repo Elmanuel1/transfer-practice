@@ -3,6 +3,8 @@ package com.example.transfers.apis.exchangerate;
 import com.example.transfers.clients.CacheResult.Unavailable;
 import com.example.transfers.clients.ExchangeRateCache;
 import com.example.transfers.clients.ExchangeRateProvider;
+import com.example.transfers.clients.FetchLease;
+import com.example.transfers.clients.FetchLease.Result.HeldByAnotherCopy;
 import com.example.transfers.config.Metrics;
 import com.example.transfers.models.exchangerate.ExchangeRate;
 import com.example.transfers.services.exchangerate.ExchangeRateService;
@@ -15,11 +17,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Two copies of this app save each rate twice, which does no harm. */
+/** Of several copies of this app, the one that takes the lease fetches. */
 @Slf4j
 @Component
 class ExchangeRateJob {
 
+    private final FetchLease lease;
     private final ExchangeRateProvider provider;
     private final ExchangeRateService rates;
     private final ExchangeRateCache cache;
@@ -29,7 +32,8 @@ class ExchangeRateJob {
     // that never gets a rate must show too.
     private final AtomicReference<Instant> oldestPublished = new AtomicReference<>(Instant.now());
 
-    ExchangeRateJob(ExchangeRateProvider provider, ExchangeRateService rates, ExchangeRateCache cache, Metrics metrics) {
+    ExchangeRateJob(FetchLease lease, ExchangeRateProvider provider, ExchangeRateService rates, ExchangeRateCache cache, Metrics metrics) {
+        this.lease = lease;
         this.provider = provider;
         this.rates = rates;
         this.cache = cache;
@@ -45,6 +49,15 @@ class ExchangeRateJob {
     @Scheduled(fixedDelayString = "${exchange-rates.fetch-every}")
     void fetch() {
         try {
+            FetchLease.Result turn = lease.take();
+            if (turn instanceof HeldByAnotherCopy) {
+                log.debug("Another copy fetches the exchange rates this time");
+                return;
+            }
+            if (turn instanceof FetchLease.Result.Unavailable(RuntimeException cause)) {
+                // Fetching twice does no harm. Not fetching would stop the quotes.
+                log.warn("Redis is down, so every copy of this app fetches the exchange rates", cause);
+            }
             Instant now = Instant.now();
             List<ExchangeRate> fetched = provider.fetchAll(now);
             if (fetched.isEmpty()) {

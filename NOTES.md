@@ -198,6 +198,11 @@ error in the log. A lookup reads Redis, then the newest row, and keeps that in R
 which one is the newest and how old it is. One from the future is left out. A rate that was published more than 10 minutes ago is refused (`exchange-rates.max-age`), also when it was fetched just now: a quote then gets `503`,
 and a scheduled transfer that needs a rate waits.
 
+Of several copies of the app, one fetches: before each fetch a copy takes a lease in Redis, for 90% of
+`exchange-rates.fetch-every`. It does not give it back, so another copy whose timer runs a few seconds later skips its
+turn too. When the copy that has it stops, another one fetches once the lease ends. Without Redis every copy fetches, because two
+fetches do no harm and none would stop the quotes.
+
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
 between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged
 one costs a single read of the database every minute. A delete is tried 4 times. When all fail, the old
@@ -221,7 +226,7 @@ lambda, so no metric needs a class of its own.
 | Metric | What it is | Alarm when |
 |---|---|---|
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds | it is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds | the lowest value of all copies is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.

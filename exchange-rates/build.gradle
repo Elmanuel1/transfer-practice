@@ -8,12 +8,12 @@ dependencies {
     implementation project(':core')
     implementation project(':metrics')
     implementation libs.spring.boot.starter
+    implementation libs.spring.boot.starter.data.redis
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.tx
 
     testImplementation testFixtures(project(':core'))
     testImplementation libs.spock.spring
-    testImplementation libs.spring.boot.starter.data.redis
     testImplementation libs.spring.boot.starter.flyway
     testImplementation libs.spring.boot.starter.jdbc.test
     testRuntimeOnly libs.flyway.database.postgresql

@@ -8,6 +8,7 @@ import spock.lang.TempDir
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 
 import static com.example.transfers.models.currency.Currency.*
@@ -35,7 +36,7 @@ class FileExchangeRateProviderSpec extends Specification {
         thrown(ExchangeRatesUnavailableException)
 
         when:
-        new FileExchangeRateProvider(new RateSourceProperties(folder.resolve('none'))).fetchAll(now)
+        new FileExchangeRateProvider(new RateSourceProperties(folder.resolve('none'), Duration.ofMinutes(1))).fetchAll(now)
 
         then:
         thrown(ExchangeRatesUnavailableException)
@@ -43,6 +44,6 @@ class FileExchangeRateProviderSpec extends Specification {
 
     private List<ExchangeRate> fetch(String content) {
         def file = Files.writeString(folder.resolve('rates'), content)
-        new FileExchangeRateProvider(new RateSourceProperties(file)).fetchAll(now)
+        new FileExchangeRateProvider(new RateSourceProperties(file, Duration.ofMinutes(1))).fetchAll(now)
     }
 }

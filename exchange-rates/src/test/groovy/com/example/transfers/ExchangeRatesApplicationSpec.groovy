@@ -20,6 +20,8 @@ import static com.example.transfers.models.currency.Currency.*
 @DirtiesContext
 @SpringBootTest(properties = [
         'exchange-rates.fetch-every=100ms',
+        // Nothing listens there: it has to work without Redis.
+        'spring.data.redis.url=redis://localhost:1',
         'management.otlp.metrics.export.enabled=true',
         'management.otlp.metrics.export.step=1s'])
 class ExchangeRatesApplicationSpec extends Specification {
