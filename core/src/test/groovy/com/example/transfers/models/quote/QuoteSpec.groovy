@@ -48,16 +48,23 @@ class QuoteSpec extends Specification {
     }
 
     def "a repeat that names what we filled in is another body: #received, #date, #limit"() {
+        given:
+        def quote = quote(order(askedCurrency, askedDate, null))
+
+        expect:
+        quote.order().with { [it.receivedCurrency(), it.paymentDate().toString(), it.maxRateChangePercent()] } == filledIn
+
         when:
-        quote(order(null, '2026-01-04', null)).replayFor(order(received, date, limit))
+        quote.replayFor(order(received, date, limit))
 
         then:
         thrown(IdempotencyKeyReusedException)
 
         where:
-        received | date         | limit
-        USD      | '2026-01-04' | null
-        null     | '2026-01-04' | 5.0
+        askedCurrency | askedDate    | received | date         | limit | filledIn
+        null          | '2026-01-04' | USD      | '2026-01-04' | null  | [USD, '2026-01-04', null]
+        EUR           | null         | EUR      | '2026-01-01' | null  | [EUR, '2026-01-01', null]
+        EUR           | '2026-01-04' | EUR      | '2026-01-04' | 5.0   | [EUR, '2026-01-04', 5.0]
     }
 
     def "a quote restored from its row knows what was left out: #received, #date, #limit"() {
