@@ -161,7 +161,7 @@ part of it, a retry with a changed amount would give a second quote instead of `
 
 **The repeat leaves out the payment date. Is it the same request?**
 Only when the first one left it out too. No date means today, so after a first request for next week it asks for something
-else, and gets `422`. The quote stores the date we filled in, and `left_out` says that the customer did not send it. So a
+else, and gets `422`. The quote stores the date we filled in, and `omitted_fields` says that the customer did not send it. So a
 repeat without a date still matches after midnight. The received currency and the limit on the rate work the same way.
 
 **Two services send for the same account with the same reference. What happens?**

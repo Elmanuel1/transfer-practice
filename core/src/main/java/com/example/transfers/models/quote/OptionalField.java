@@ -1,18 +1,8 @@
 package com.example.transfers.models.quote;
 
-import java.util.function.Predicate;
-import lombok.RequiredArgsConstructor;
-
-/** What a customer can leave out of an order, and we then fill in. The names are stored. */
-@RequiredArgsConstructor
+/** What we may fill in when the customer does not send it. The names are stored. */
 public enum OptionalField {
-    RECEIVED_CURRENCY(order -> order.receivedCurrency() == null),
-    PAYMENT_DATE(order -> order.paymentDate() == null),
-    MAX_RATE_CHANGE_PERCENT(order -> order.maxRateChangePercent() == null);
-
-    private final Predicate<TransferOrder> leftOut;
-
-    boolean isLeftOutOf(TransferOrder order) {
-        return leftOut.test(order);
-    }
+    RECEIVED_CURRENCY,
+    PAYMENT_DATE,
+    MAX_RATE_CHANGE_PERCENT
 }

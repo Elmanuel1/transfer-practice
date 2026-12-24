@@ -67,7 +67,7 @@ class QuoteSpec extends Specification {
         EUR           | '2026-01-04' | EUR      | '2026-01-04' | 5.0   | [EUR, '2026-01-04', 5.0]
     }
 
-    def "a quote restored from its row knows what was left out: #received, #date, #limit"() {
+    def "a quote restored from its row knows what was omitted: #received, #date, #limit"() {
         given:
         def quote = quote(order(received, date, limit))
 
@@ -81,9 +81,24 @@ class QuoteSpec extends Specification {
         EUR      | '2026-01-04' | 5.0
     }
 
+    def "an older quote does not know that we filled in the date, so a repeat without one is refused"() {
+        given:
+        def complete = order(EUR, null, 5.0).completed(RULES, NOW)
+        def older = Samples.quote(complete, Price.of(complete, 1.0, RULES.feeRate()))
+
+        expect:
+        older.replayFor(complete).is(older)
+
+        when:
+        older.replayFor(order(EUR, null, 5.0))
+
+        then:
+        thrown(IdempotencyKeyReusedException)
+    }
+
     private static Quote quote(TransferOrder asked) {
         def complete = asked.completed(RULES, NOW)
-        new Quote('qt', 'key', Bank.PARTNER, complete, asked.leftOut(), Price.of(complete, 1.0, RULES.feeRate()), NOW)
+        new Quote('qt', 'key', Bank.PARTNER, complete, asked.omittedFields(), Price.of(complete, 1.0, RULES.feeRate()), NOW)
     }
 
     private static TransferOrder order(received, String date, BigDecimal limit) {

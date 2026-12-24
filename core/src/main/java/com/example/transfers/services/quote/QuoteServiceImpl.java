@@ -51,7 +51,7 @@ class QuoteServiceImpl implements QuoteService {
                 idempotencyKey,
                 bank,
                 complete,
-                order.leftOut(),
+                order.omittedFields(),
                 Price.of(complete, findExchangeRate(complete, now), rules.feeRate()),
                 rules.quoteExpiry(now));
         quotes.insert(quote);

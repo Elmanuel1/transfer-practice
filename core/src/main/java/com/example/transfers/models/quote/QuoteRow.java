@@ -27,7 +27,7 @@ public record QuoteRow(
         @Nullable LocalDate paymentDate,
         @Nullable BigDecimal maxRateChangePercent,
         @Nullable String message,
-        String leftOut,
+        String omittedFields,
         @Nullable String bank,
         BigDecimal fee,
         BigDecimal exchangeRate,
@@ -52,7 +52,7 @@ public record QuoteRow(
                 order.paymentDate(),
                 order.maxRateChangePercent(),
                 order.message(),
-                quote.leftOut().stream().sorted().map(Enum::name).collect(Collectors.joining(",")),
+                quote.omittedFields().stream().sorted().map(Enum::name).collect(Collectors.joining(",")),
                 quote.bank() == null ? null : quote.bank().name(),
                 price.fee(),
                 price.exchangeRate(),
@@ -75,15 +75,15 @@ public record QuoteRow(
                 paymentDate,
                 maxRateChangePercent,
                 message);
-        Set<OptionalField> fieldsLeftOut = leftOut.isEmpty()
+        Set<OptionalField> omitted = omittedFields.isEmpty()
                 ? Set.of()
-                : Arrays.stream(leftOut.split(",")).map(OptionalField::valueOf).collect(Collectors.toUnmodifiableSet());
+                : Arrays.stream(omittedFields.split(",")).map(OptionalField::valueOf).collect(Collectors.toUnmodifiableSet());
         return new Quote(
                 id,
                 idempotencyKey,
                 bank == null ? null : Bank.valueOf(bank),
                 order,
-                fieldsLeftOut,
+                omitted,
                 new Price(sent.exact(fee), exchangeRate, receivedAmount, received),
                 expiresAt.toInstant());
     }

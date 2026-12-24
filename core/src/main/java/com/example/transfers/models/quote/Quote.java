@@ -10,14 +10,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the customer asked for and what it costs. It never changes and moves no money. A transfer is created from it, once.
  * The bank is the one that would send the money. Without a bank, the receiver is one of our accounts.
- * The order is complete. What the customer left out of it is only kept to recognize a repeat.
+ * The order is complete: it has what we filled in for the omitted fields, which the customer did not send.
  */
 public record Quote(
         String id,
         String idempotencyKey,
         @Nullable Bank bank,
         TransferOrder order,
-        Set<OptionalField> leftOut,
+        Set<OptionalField> omittedFields,
         Price price,
         Instant expiresAt) {
 
@@ -28,7 +28,8 @@ public record Quote(
     }
 
     public Quote replayFor(TransferOrder repeat) {
-        if (!leftOut.equals(repeat.leftOut()) || !order.isRepeatedBy(repeat)) {
+        TransferOrder asSent = order.without(omittedFields);
+        if (!asSent.equals(repeat)) {
             throw new IdempotencyKeyReusedException(idempotencyKey);
         }
         return this;
