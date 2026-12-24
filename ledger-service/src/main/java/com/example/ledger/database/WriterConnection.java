@@ -32,12 +32,14 @@ public class WriterConnection extends AbstractDataSource {
 
     // A commit waits for the copy of the database, whatever its default is.
     // A row that someone else has locked fails the group after 2 seconds, and the connection stays.
+    // A shorter limit for a statement would let no save end, while this copy keeps the lock.
     // PostgreSQL says when a wait for the copy was cancelled, also where warnings are switched off.
     // It ends the connection of a dead machine after about 6 seconds, and of a frozen app after 10, and so frees the lock.
     private static final String SETTINGS =
             """
             SET synchronous_commit = on;
             SET lock_timeout = '2s';
+            SET statement_timeout = '10s';
             SET client_min_messages = warning;
             SET idle_session_timeout = '10s';
             SET idle_in_transaction_session_timeout = '10s';
@@ -63,6 +65,9 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
         properties.setProperty("socketTimeout", "5");
+        // In milliseconds. The driver uses these in place of the one above while it asks for encryption. Zero has no limit.
+        properties.setProperty("sslResponseTimeout", "5000");
+        properties.setProperty("gssResponseTimeout", "5000");
         properties.setProperty("socketFactory", CutSocketFactory.class.getName());
         // A copy of the database gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
@@ -70,9 +75,10 @@ public class WriterConnection extends AbstractDataSource {
         // Each connection gets its own later. An empty one would not show that the URL has an empty one.
         properties.setProperty("socketFactoryArg", UUID.randomUUID().toString());
         String url = settings.determineUrl();
-        // The driver prefers what the URL says.
+        // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server, and
+        // that name is in its errors.
         Properties used = Driver.parseURL(url, properties);
-        if (used == null) {
+        if (used == null || url.matches("jdbc:postgresql://[^/?]*@.*")) {
             throw new DatabaseUrlException();
         }
         List<String> changed = properties.stringPropertyNames().stream()

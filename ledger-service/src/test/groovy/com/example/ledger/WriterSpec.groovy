@@ -7,6 +7,7 @@ import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.ledger.LedgerService
+import com.google.common.base.Throwables
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
@@ -363,13 +364,28 @@ class WriterSpec extends LedgerSpecification {
         throw new IllegalStateException('closed')
     }
 
-    def "a URL that the driver cannot read is refused, without the URL in the message"() {
+    def "the app does not start with the URL #address, and its password is not in the log"() {
         when:
-        new WriterConnection(new DataSourceProperties(url: 'jdbc:postgresql://localhost:wrong/ledger?password=not-in-the-log'))
+        def (failed, log) = started("jdbc:postgresql://$address")
 
         then:
-        def refused = thrown(DatabaseUrlException)
-        !refused.message.contains('not-in-the-log')
+        Throwables.getRootCause(failed) instanceof DatabaseUrlException
+        !Throwables.getStackTraceAsString(failed).contains('S3cret')
+        !log.contains('S3cret')
+
+        where:
+        address << ['localhost:wrong/ledger?password=S3cret', 'localhost:5432?password=S3cret', 'ledger:S3cret@localhost:1/ledger',
+                    'ledger:S3cret@localhost/ledger', 'ledger:S3/S3cret@localhost:1/ledger']
+    }
+
+    def "the password of a URL that works is not in the log"() {
+        when:
+        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret')
+
+        then:
+        failed == null
+        log.contains('Started')
+        !log.contains('S3cret')
     }
 
     def "a URL that changes #setting is refused at the start"() {
@@ -381,13 +397,28 @@ class WriterSpec extends LedgerSpecification {
         refused.message.contains(setting)
 
         where:
-        setting            | value
-        'socketFactory'    | 'javax.net.DefaultSocketFactory'
-        'socketFactoryArg' | 'another'
-        'socketFactoryArg' | ''
-        'readOnly'         | 'true'
-        'socketTimeout'    | '0'
-        'targetServerType' | 'any'
+        setting              | value
+        'socketFactory'      | 'javax.net.DefaultSocketFactory'
+        'socketFactoryArg'   | 'another'
+        'socketFactoryArg'   | ''
+        'readOnly'           | 'true'
+        'socketTimeout'      | '0'
+        'connectTimeout'     | '0'
+        'sslResponseTimeout' | '0'
+        'gssResponseTimeout' | '0'
+        'ApplicationName'    | 'other'
+        'targetServerType'   | 'any'
+    }
+
+    def "a short limit for a statement in the URL does not stop the saves"() {
+        when:
+        def writer = new TestWriter(1, url(POSTGRES.port) + '&options=-c%20statement_timeout=1')
+
+        then:
+        JdbcClient.create(writer.connection).sql('SHOW statement_timeout').query(String).single() == '10s'
+
+        cleanup:
+        writer?.close()
     }
 
     def "a database that cannot save gets no writer"() {
@@ -471,6 +502,24 @@ class WriterSpec extends LedgerSpecification {
         connection.close()
         new PollingConditions(timeout: 5, delay: 0.01).eventually {
             assert JDBC.sql('SHOW synchronous_standby_names').query(String).single() == (wait ? 'copy' : '')
+        }
+    }
+
+    /** What stopped the app from starting, if anything, and all that it wrote. */
+    private static List started(String url) {
+        def (out, err) = [System.out, System.err]
+        def written = new ByteArrayOutputStream()
+        def both = new PrintStream(written, true)
+        System.out = both
+        System.err = both
+        try {
+            new TestApp(url).close()
+            return [null, written.toString()]
+        } catch (Exception failed) {
+            return [failed, written.toString()]
+        } finally {
+            System.out = out
+            System.err = err
         }
     }
 }
