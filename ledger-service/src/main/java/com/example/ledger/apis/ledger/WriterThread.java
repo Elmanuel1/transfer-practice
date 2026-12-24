@@ -16,6 +16,9 @@ class WriterThread implements SmartLifecycle {
 
     private static final Duration CONNECT_AGAIN = Duration.ofSeconds(1);
 
+    // More than the watchdog of the connection needs.
+    private static final Duration LAST_SAVE = Duration.ofSeconds(15);
+
     private final LedgerWriter writer;
     private final AppStop app;
 
@@ -24,6 +27,7 @@ class WriterThread implements SmartLifecycle {
 
     @Override
     public void start() {
+        stopping = false;
         thread = Thread.ofPlatform().name("ledger-writer").start(() -> {
             try {
                 while (true) {
@@ -36,8 +40,12 @@ class WriterThread implements SmartLifecycle {
                     return;
                 }
                 // With the lock and no thread, this copy would save nothing, and the spare could not either.
-                log.error("The thread that saves has ended, so the app stops", ended);
-                app.stop();
+                try {
+                    log.error("The thread that saves has ended, so the app stops", ended);
+                } finally {
+                    // Also when there is no memory left to write the log.
+                    app.stop();
+                }
             }
         });
     }
@@ -51,7 +59,9 @@ class WriterThread implements SmartLifecycle {
         }
         running.interrupt();
         try {
-            running.join();
+            if (!running.join(LAST_SAVE)) {
+                log.error("The last save did not end in {}, so the app stops without it", LAST_SAVE);
+            }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }

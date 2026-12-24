@@ -170,6 +170,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `LedgerWriter` | `apis.ledger` | get the lock, take a group, save, answer, repeat |
 | `WaitingGroup` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
 | `WriterThread` | `apis.ledger` | the one thread that runs the writer |
+| `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `AppStop` | `config` | ends the app when the thread is broken. A test counts instead |
 
@@ -180,10 +181,11 @@ Points are an estimate, with 4 as the most for one pull request.
   the lock as a spare. A call that joined the queue looks once more whether this copy is the writer, so none is left behind. An idle
   writer checks its connection every second. A group that was being saved is not tried one by one, because its result is not known
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
-  gets no answer for 5 seconds: the connection is closed. A row that someone else locks fails the group after 2 seconds, as today
+  gets no answer for 5 seconds: the connection is closed. That limit is for answers only, so the watchdog covers a send that hangs. An app that is
+  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds, as today
 - **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **When the thread ends** for any reason that is not a shutdown, the app stops, and the spare takes over. Otherwise it would keep
-  the lock and save nothing
+  the lock and save nothing. It stops also when the log cannot be written. A shutdown waits 15 seconds for the last save
 - **Health:** the app says that it runs, and separately for `ledger.v1.Ledger` whether it is the writer. A spare is healthy, so
   a rollout does not wait for it
 - **Shutdown:** the server takes no more calls and waits for the answers to those that it has. Then the thread ends and frees the lock
@@ -200,10 +202,11 @@ Points are an estimate, with 4 as the most for one pull request.
   and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the copy, and PostgreSQL gives no warning
 - **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait. Older
-  warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count
+  warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
+  of `error` would hide it
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send; an app that is frozen; a database that takes no writes
 
 ### 20. Remember the balances
 

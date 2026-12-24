@@ -2,6 +2,7 @@ package com.example.ledger
 
 import com.example.ledger.config.AppStop
 import com.example.ledger.generated.*
+import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.ledger.LedgerService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
@@ -11,15 +12,20 @@ import io.grpc.health.v1.HealthGrpc
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.CannotGetJdbcConnectionException
 import org.springframework.jdbc.core.simple.JdbcClient
+import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
 
 import java.sql.Connection
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Whole copies of the app, which start, lose their connection and stop, each test in a database of its own. */
+@Timeout(60)
 class WriterSpec extends LedgerSpecification {
 
     static final AtomicInteger STOPS = new AtomicInteger()
@@ -96,7 +102,7 @@ class WriterSpec extends LedgerSpecification {
         writerProcess() != before
     }
 
-    def "a connection that is cut during a save: no answer, nothing saved, and the repeat is recorded"() {
+    def "a connection that is cut during a save: no answer for all that wait, nothing saved, and the repeat is recorded"() {
         given:
         def app = writer()
         def alice = newAccount(USD: 100)
@@ -106,12 +112,16 @@ class WriterSpec extends LedgerSpecification {
         when:
         def call = CompletableFuture.supplyAsync { failure { app.record(request) } }
         waitingForARow(jdbc)
+        def waiting = (1..600).collect { app.later(named("waiting_$it", alice)) }
+        soon.eventually { assert app.waiting() == 600 }
         jdbc.sql("SELECT pg_terminate_backend(${writerProcess()})").query(Boolean).single()
         row.close()
 
         then:
         call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
+        waiting.every { one -> failureOf(one) == Status.Code.UNAVAILABLE }
         recorded() == []
+        jdbc.sql('SELECT count(*) FROM ledger_transactions').query(Integer).single() == 0
 
         when:
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -123,6 +133,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "a commit whose wait for the copy ends early by #how: saved, but no answer until the copy has it"() {
         given:
+        jdbc.sql("ALTER DATABASE $name SET client_min_messages = error").update()
         def app = writer()
         def alice = newAccount(USD: 100)
         def request = request(hold: payment(alice, BANK, 40))
@@ -256,16 +267,102 @@ class WriterSpec extends LedgerSpecification {
         spare.record(request).outcome == Outcome.OUTCOME_RECORDED
     }
 
-    private TestApp start(Class<?>... extra) {
-        def app = new TestApp(POSTGRES.getJdbcUrl('postgres', name), CountStops, *extra)
+    def "when the network goes silent, the call fails, and the other copy takes over"() {
+        given:
+        def network = new SilentNetwork(POSTGRES.port)
+        def app = start(url(network.server.localPort))
+        soon.eventually { assert app.status() == ServingStatus.SERVING }
+        def spare = start()
+        def alice = newAccount(USD: 100)
+        def request = request(hold: payment(alice, BANK, 40))
+
+        when: 'PostgreSQL keeps the connection, because the network still answers for the app'
+        network.silent = true
+        def call = app.later(request)
+
+        then:
+        new PollingConditions(timeout: 20, delay: 0.05).eventually { assert spare.status() == ServingStatus.SERVING }
+        failureOf(call) == Status.Code.UNAVAILABLE
+        app.status() == ServingStatus.NOT_SERVING
+        spare.record(request).outcome == Outcome.OUTCOME_RECORDED
+        balance(alice) == [100, 40]
+
+        cleanup:
+        network?.close()
+    }
+
+    def "a send that never ends is cut, and a writer that is frozen loses the lock"() {
+        given: 'a group so large that it does not fit into the buffers of the network'
+        def network = new SilentNetwork(POSTGRES.port)
+        def blocked = new TestWriter(1, url(network.server.localPort) + '&sendBufferSize=4096')
+        def frozen = new TestWriter(2, url(POSTGRES.port))
+        def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
+
+        when: 'the machine is gone in the middle of a statement'
+        network.silentAfter = 100_000
+        def began = System.nanoTime()
+        CompletableFuture.supplyAsync { blocked.save(group) }.get(20, TimeUnit.SECONDS)
+
+        then: 'it ends by itself'
+        thrown(ExecutionException)
+        def seconds = (System.nanoTime() - began) / 1e9
+        seconds > 9 && seconds < 14
+
+        when:
+        blocked.lock.requireHeld()
+
+        then:
+        thrown(CannotGetJdbcConnectionException)
+
+        and: 'nobody has used the other one for as long'
+        new PollingConditions(timeout: 5, delay: 0.05).eventually {
+            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(2)').query(Boolean).single()
+        }
+
+        cleanup:
+        network?.close()
+        blocked?.close()
+        frozen?.close()
+    }
+
+    def "a database that cannot save gets no writer"() {
+        given:
+        jdbc.sql("ALTER DATABASE $name SET default_transaction_read_only = on").update()
+
+        when:
+        new TestWriter(1, url(POSTGRES.port))
+
+        then:
+        thrown(CannotGetJdbcConnectionException)
+    }
+
+    private String url(int port) {
+        POSTGRES.getJdbcUrl('postgres', name).replace(":$POSTGRES.port/", ":$port/")
+    }
+
+    private TestApp start(String url, Class<?>... extra) {
+        def app = new TestApp(url, CountStops, *extra)
         copies << app
         app
+    }
+
+    private TestApp start(Class<?>... extra) {
+        start(url(POSTGRES.port), extra)
     }
 
     private TestApp writer(Class<?>... extra) {
         def app = start(extra)
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         app
+    }
+
+    private static Status.Code failureOf(Future<?> call) {
+        try {
+            call.get(5, TimeUnit.SECONDS)
+            return null
+        } catch (ExecutionException failed) {
+            return (failed.cause as StatusRuntimeException).status.code
+        }
     }
 
     private static Status.Code failure(Closure<?> call) {

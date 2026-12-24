@@ -3,6 +3,7 @@ package com.example.ledger.apis.ledger;
 import com.example.ledger.exception.WrongRequestException;
 import com.example.ledger.generated.RecordResponse;
 import com.example.ledger.models.ledger.LedgerAnswer;
+import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.util.function.BiConsumer;
@@ -18,24 +19,32 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor
 final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwable> {
 
+    private static final Status NOT_SENT = Status.UNAVAILABLE.withDescription("No answer. Send the same request again");
+
     private final StreamObserver<RecordResponse> response;
 
     @Override
     public void accept(@Nullable LedgerAnswer answer, @Nullable Throwable failure) {
-        if (answer != null) {
-            send(answer);
-            return;
+        try {
+            if (answer != null) {
+                send(answer);
+                return;
+            }
+            // The future wraps what a step of it threw.
+            Throwable cause = failure == null ? null : failure.getCause();
+            if (cause instanceof WrongRequestException wrong) {
+                send(new LedgerAnswer.Wrong(wrong));
+                return;
+            }
+            if (!(cause instanceof StatusRuntimeException)) {
+                log.error("A call failed", failure);
+            }
+            response.onError(cause);
+        } catch (RuntimeException | Error broken) {
+            // The future of the call would keep this to itself, and the caller would wait until its deadline.
+            log.error("An answer was not sent", broken);
+            response.onError(NOT_SENT.asRuntimeException());
         }
-        // The future wraps what a step of it threw.
-        Throwable cause = failure == null ? null : failure.getCause();
-        if (cause instanceof WrongRequestException wrong) {
-            send(new LedgerAnswer.Wrong(wrong));
-            return;
-        }
-        if (!(cause instanceof StatusRuntimeException)) {
-            log.error("A call failed", failure);
-        }
-        response.onError(cause);
     }
 
     private void send(LedgerAnswer answer) {

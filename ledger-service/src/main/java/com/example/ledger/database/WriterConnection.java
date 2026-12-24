@@ -27,11 +27,15 @@ public class WriterConnection extends AbstractDataSource {
 
     // A commit waits for the copy of the database, whatever its default is.
     // A row that someone else has locked fails the group after 2 seconds, and the connection stays.
-    // PostgreSQL ends the connection of a dead machine after about 6 seconds, and so frees the lock.
+    // PostgreSQL says when a wait for the copy was cancelled, also where warnings are switched off.
+    // It ends the connection of a dead machine after about 6 seconds, and of a frozen app after 10, and so frees the lock.
     private static final String SETTINGS =
             """
             SET synchronous_commit = on;
             SET lock_timeout = '2s';
+            SET client_min_messages = warning;
+            SET idle_session_timeout = '10s';
+            SET idle_in_transaction_session_timeout = '10s';
             SET tcp_keepalives_idle = 3;
             SET tcp_keepalives_interval = 1;
             SET tcp_keepalives_count = 3;
@@ -54,6 +58,8 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
         properties.setProperty("socketTimeout", "5");
+        // A copy of the database gives out locks too, but cannot save.
+        properties.setProperty("targetServerType", "primary");
         server = new DriverManagerDataSource(settings.determineUrl(), properties);
         server.setUsername(settings.determineUsername());
         server.setPassword(settings.determinePassword());

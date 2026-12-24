@@ -1,5 +1,6 @@
 package com.example.ledger.database;
 
+import com.example.ledger.database.Watchdog.Watch;
 import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.exception.WriterLockLostException.Reason;
 import com.example.transfers.database.Committed;
@@ -21,31 +22,34 @@ public final class WriterLock implements AutoCloseable {
     private final JdbcTemplate jdbc;
     private final Database database;
     private final long lock;
+    private final Watchdog watchdog = new Watchdog();
     private @Nullable Reason lost;
 
     /** When it throws, {@link #requireHeld} says whether this copy is still the writer. */
     public <T> Committed<T> commit(Function<DbTransaction, T> work) {
-        Committed<T> committed = database.commit(tx -> {
-            // In a statement of its own, so that what the work reads is from after it. Another connection is refused, also
-            // when a pooler has given two copies the lock through one shared connection.
-            if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, lock))) {
-                lost = Reason.ANOTHER_CONNECTION_HAS_THE_LOCK;
+        try (Watch _ = jdbc.execute((ConnectionCallback<Watch>) watchdog::watch)) {
+            Committed<T> committed = database.commit(tx -> {
+                // In a statement of its own, so that what the work reads is from after it. Another connection is refused, also
+                // when a pooler has given two copies the lock through one shared connection.
+                if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, lock))) {
+                    lost = Reason.ANOTHER_CONNECTION_HAS_THE_LOCK;
+                    requireHeld();
+                }
+                T result = work.apply(tx);
+                // An older warning, such as one from connecting, says nothing about the commit.
+                jdbc.execute((ConnectionCallback<@Nullable Void>) open -> {
+                    open.clearWarnings();
+                    return null;
+                });
+                return result;
+            });
+            SQLWarning warning = jdbc.execute((ConnectionCallback<@Nullable SQLWarning>) open -> open.getWarnings());
+            if (warning != null) {
+                lost = Reason.COMMIT_WITH_A_WARNING;
                 requireHeld();
             }
-            T result = work.apply(tx);
-            // An older warning, such as one from connecting, says nothing about the commit.
-            jdbc.execute((ConnectionCallback<@Nullable Void>) open -> {
-                open.clearWarnings();
-                return null;
-            });
-            return result;
-        });
-        SQLWarning warning = jdbc.execute((ConnectionCallback<@Nullable SQLWarning>) open -> open.getWarnings());
-        if (warning != null) {
-            lost = Reason.COMMIT_WITH_A_WARNING;
-            requireHeld();
+            return committed;
         }
-        return committed;
     }
 
     /** Asks the database, unless the lock is known to be lost. */
@@ -61,6 +65,7 @@ public final class WriterLock implements AutoCloseable {
 
     @Override
     public void close() {
+        watchdog.close();
         connection.close();
     }
 }
