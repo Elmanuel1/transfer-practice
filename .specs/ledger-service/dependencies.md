@@ -45,12 +45,14 @@ signal that reopens it. *Probe* is the test described at the end.
 | 3g | Fields can be added later | [Protobuf](https://protobuf.dev/best-practices/dos-donts/): never reuse a field number, and start each enum with an unspecified value | VERIFIED |
 | 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. Nothing is measured yet. At an estimated 5 ms per step, 200 ms leaves room for about 40 steps in a row on one balance. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
 
-## Bank cutoff
+## Instant payments
 
 | # | The design relies on | Evidence | Status |
 |---|---|---|---|
-| 6a | A payment after the last cutoff of a day counts for the next bank day | [UCC 4A-106](https://www.law.cornell.edu/ucc/4A/4A-106): the bank "may treat the payment order" as received on the next funds-transfer business day. Each bank sets its own times, so they are settings | VERIFIED |
-| 6b | Batched and instant systems differ | Canada: [Rule F1](https://www.payments.ca/sites/default/files/f1eng.pdf) has three exchange deadlines on business days, 09:30, 16:30 and 21:00 ET. The [Real-Time Rail](https://www.payments.ca/canada-launches-real-time-rail-bringing-247-payment-infrastructure-national-economy) runs all day, every day | VERIFIED |
+| 6a | Instant payments have no cutoff | Canada: the [Real-Time Rail](https://www.payments.ca/canada-launches-real-time-rail-bringing-247-payment-infrastructure-national-economy) runs all day, every day. For Nigeria, the hours of the provider are to be checked with it | ACCEPTED RISK. Signal: refusals at certain hours |
+| 6b | An answer normally comes within a minute | Canada: [10 seconds](https://www.payments.ca/sites/default/files/RTR_ParticipationGuide_PaymentServiceProviders.pdf) from end to end. Nigeria: the receiver is credited [within 60 seconds](https://www.cbn.gov.ng/out/2018/bpsd/regulation%20on%20instant%20payment.pdf), section 5.3 | VERIFIED |
+| 6c | Asking for the status is normal | Canada: a receiver without an outcome "must send a Payment Status Request Message", [Rule 6](https://www.payments.ca/sites/default/files/rtr_rule6.pdf), section 17 | VERIFIED |
+| 6d | 24 hours is the limit for a refund in Nigeria | The same regulation, section 11: a fine for each failed transfer not reversed in 24 hours, based on complaints. The text is of 2018. Summaries of the update of March 2026 name no new time | ACCEPTED RISK. Signal: a check with a licensed partner before launch |
 
 ## PostgreSQL 17
 

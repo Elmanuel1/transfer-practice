@@ -136,16 +136,25 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 
 No bank is called yet. These rules are for the bank connection, and no pull request of this plan builds them.
 
-1. A payment is sent only when its hold is recorded. One in manual confirm is not sent.
-2. An instant payment is sent at once, at any time. A batched one goes with the next batch of the bank. Its cutoff is
-   checked at the moment of sending, with the clock and the holidays of the bank, and a safety margin. Example: with a
-   cutoff at 16:30 and a margin of 5 minutes, the last one leaves before 16:25.
+1. Payments go by an instant system, one at a time and at any time. Batched transfers are out of scope, so there is no
+   cutoff.
+2. A payment is sent only when its hold is recorded. One in manual confirm is not sent.
 3. "Sending" and its time are saved before the bank is called, while the transfer is locked. So "held, not sent" is
    certain, and two servers cannot send the same payment.
-4. A batched payment that misses the cutoff goes with the next batch, at the price it already has. That can be the same day
-   or the next bank day. The customer sees the date.
-5. A payment that was being sent and has no answer is not simply sent again. The bank is asked for its status, with a limit
-   on the number and the time. It is sent again, with the same id, only when the bank says that it does not have it.
+4. A payment without an answer is not simply sent again, because the bank may have paid it. The bank is asked for the
+   status after 1, 5, 15, 30 and 60 minutes.
+5. After the last question a person takes over. The customer still sees `PENDING`, the money stays held, and a late answer
+   of the bank is still accepted. A second alert comes 12 hours after sending.
+6. The person settles it by what the bank says. When the bank says nothing, its settlement report shows what was paid.
+
+| The bank says | The transfer |
+|---|---|
+| paid | `SETTLED` |
+| refused or failed | `REJECTED`, and the hold is released |
+| it does not have the payment | sent again with the same id, or cancelled and the hold released |
+
+The times are settings, and starting values. Nigeria fines a failed transfer that is not refunded within 24 hours, when
+someone complains. So both alerts come well before that. See [dependencies.md](dependencies.md#instant-payments).
 
 ## Data
 
@@ -185,8 +194,7 @@ No bank is called yet. These rules are for the bank connection, and no pull requ
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
-| P7 | A held payment that misses the cutoff goes with the next batch at its price | The customer does nothing, and the delay was ours. We carry the change of the rate until then |
-| P8 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
+| P7 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
 
 ## Smaller design that was considered
 
@@ -198,6 +206,7 @@ again. It gives up quick repeats and quick bank events, because each waits for t
 ## Out of scope
 
 - Calling a real bank. Its rules are in [Sending to a bank](#sending-to-a-bank)
+- Batched bank transfers, and with them cutoffs and bank holidays
 - The gateway, logins, internal tokens, and the check that a caller owns the account. Until they exist,
   `transfer-service` must not be reachable from the internet
 - Encryption and access rules between our apps

@@ -48,11 +48,12 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | Id | Requirement |
 |---|---|
 | B1 | While the hold of a transfer is not recorded, the sender shall not send it to a bank. |
-| B2 | If the cutoff of a batch, less the safety margin, has passed at the moment of sending, then the sender shall move the payment to the next batch. |
-| B6 | When a payment goes by an instant system, the sender shall send it without waiting for a cutoff. |
-| B3 | When the sender sends a payment, it shall save "sending" and the time before it calls the bank. |
-| B4 | If the bank does not answer, then the sender shall ask it for the status, up to a set number of times within a set period. |
-| B5 | The sender shall send a payment again only when the bank says that it does not have it. |
+| B2 | When the sender sends a payment, it shall save "sending" and the time before it calls the bank. |
+| B3 | If the bank does not answer, then the sender shall ask it for the status 1, 5, 15, 30 and 60 minutes after sending. |
+| B4 | If the bank has not answered the last question, then the sender shall call a person, and shall keep the money held and the transfer `PENDING`. |
+| B5 | If a payment has no result 12 hours after sending, then the sender shall call a person again. |
+| B6 | The sender shall send a payment again only when the bank says that it does not have it, and with the same id. |
+| B7 | When the bank answers after a person was called, the transfer service shall accept the answer. |
 
 ## Service levels
 
