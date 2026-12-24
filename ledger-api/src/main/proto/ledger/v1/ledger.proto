@@ -1,0 +1,145 @@
+// What other apps can ask the ledger service. Clients and the server are never updated at the same moment, so a field
+// number is never used again, and a field is never removed or changed.
+
+syntax = "proto3";
+
+package ledger.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "LedgerProto";
+option java_package = "com.example.ledger.generated";
+
+service Ledger {
+  // Records a step, all of its transactions or none. The same step again gets the first answer again.
+  rpc Record(RecordRequest) returns (RecordResponse);
+
+  // Says what the ledger has for each step. It moves no money, and only saves a refusal for a step that it closes.
+  rpc Confirm(ConfirmRequest) returns (ConfirmResponse);
+
+  rpc FindBalances(FindBalancesRequest) returns (FindBalancesResponse);
+
+  // The changes of the posted balances of an account, newest first. Streamed, because the list has no limit.
+  rpc FindPosted(FindPostedRequest) returns (stream FindPostedResponse);
+}
+
+message RecordRequest {
+  Step step = 1;
+}
+
+message RecordResponse {
+  Answer answer = 1;
+}
+
+message ConfirmRequest {
+  // At most 100. With more, every answer is ERROR with INVALID_REQUEST.
+  repeated StepToConfirm steps = 1;
+}
+
+message ConfirmResponse {
+  // One for each step of the request.
+  repeated ConfirmedStep steps = 1;
+}
+
+message FindBalancesRequest {
+  string account_id = 1;
+}
+
+message FindBalancesResponse {
+  // One for each currency of the account. Empty when there is no such account.
+  repeated Balance balances = 1;
+}
+
+message FindPostedRequest {
+  string account_id = 1;
+}
+
+message FindPostedResponse {
+  string transfer_id = 1;
+  string amount = 2;
+  string currency = 3;
+}
+
+message StepToConfirm {
+  Step step = 1;
+  // Refuses the step for good when the ledger does not have it. Only for the first step of a transfer.
+  bool close_if_missing = 2;
+}
+
+message ConfirmedStep {
+  // The transfer of the step. A transfer waits for one step at a time.
+  string transfer_id = 1;
+  Answer answer = 2;
+}
+
+// What one transfer asks the ledger to do at one moment.
+message Step {
+  string transfer_id = 1;
+  // In the order in which they apply. There can be several in one currency: 7:CANCEL frees the money that 7:MOVE sends.
+  repeated Transaction transactions = 2;
+}
+
+message Transaction {
+  // Unique for each movement of a transfer, such as 7:HOLD.
+  string id = 1;
+  Kind kind = 2;
+  // The transaction that this one finishes or takes back, such as the HOLD of a POST.
+  optional string resolves_id = 3;
+  // An ISO 4217 code, such as USD. It is the currency of every entry.
+  string currency = 4;
+  // They add up to zero.
+  repeated Entry entries = 5;
+}
+
+message Entry {
+  string account_id = 1;
+  // A decimal number as text, such as -10.50, because a floating point number cannot hold every amount.
+  // Money out of the account is negative.
+  string amount = 2;
+}
+
+message Balance {
+  string currency = 1;
+  string posted = 2;
+  // Money that is still posted, but cannot be spent.
+  string held = 3;
+}
+
+message Answer {
+  Outcome outcome = 1;
+  // Set when the outcome is REFUSED or ERROR.
+  Reason reason = 2;
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_HOLD = 1;
+  KIND_POST = 2;
+  KIND_CANCEL = 3;
+  KIND_REVERSE = 4;
+  KIND_MOVE = 5;
+}
+
+enum Outcome {
+  // Never a final answer. A client also treats an outcome that it does not know this way.
+  OUTCOME_UNSPECIFIED = 0;
+  // The money moved, now or before.
+  OUTCOME_RECORDED = 1;
+  // The money will never move for this step.
+  OUTCOME_REFUSED = 2;
+  // Only for Confirm: the ledger does not have the step, and did not close it.
+  OUTCOME_MISSING = 3;
+  // The request is wrong. Nothing changed, and the same request gets the same answer.
+  OUTCOME_ERROR = 4;
+}
+
+enum Reason {
+  // A client treats a missing or unknown reason of a refusal as an error, so the transfer keeps waiting.
+  REASON_UNSPECIFIED = 0;
+  REASON_INSUFFICIENT_FUNDS = 1;
+  REASON_CLOSED = 2;
+  // The ledger has this step with other amounts.
+  REASON_DIFFERENT_AMOUNTS = 3;
+  REASON_UNKNOWN_ACCOUNT = 4;
+  // A field is missing, or has a value that the ledger does not accept, such as half a yen.
+  REASON_INVALID_REQUEST = 5;
+}

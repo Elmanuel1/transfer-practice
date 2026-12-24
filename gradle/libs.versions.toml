@@ -9,6 +9,11 @@ errorprone-core = "2.54.0"
 nullaway = "0.14.4"
 spotless = "8.12.0"
 errorprone-plugin = "5.2.0"
+protobuf-plugin = "0.10.1"
+# These two generate code. They must not be newer than the libraries that Spring Boot manages.
+protoc = "4.36.2"
+grpc = "1.84.1"
+guava = "33.7.2-android"
 
 # A library without a version takes the one its BOM manages.
 [libraries]
@@ -38,8 +43,14 @@ spock-spring = { module = "org.spockframework:spock-spring", version.ref = "spoc
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone-core" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
+grpc-stub = { module = "io.grpc:grpc-stub" }
+protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
+grpc-generator = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorprone-plugin" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }

@@ -26,6 +26,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 |---|---|
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
+| `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto`. No app uses it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call. Only this one changes the database tables |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
@@ -60,3 +61,7 @@ GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --no-daemon resolveAndLockAll testClas
 ```
 
 The empty Gradle home matters: Gradle leaves artifacts that are already cached out of the checksums, and CI then fails.
+
+`protoc` and `protoc-gen-grpc-java` are programs, with one file for each platform, and Gradle records only the file of your own.
+After a change of their versions, add the checksums of the Linux and macOS files too. Neither may be newer than the library
+that Spring Boot manages.

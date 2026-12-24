@@ -54,7 +54,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Confirm`, `FindBalances`, `FindPosted` (streamed)
 - **Rules:** an amount is a string with its currency, never a floating point number. Each enum starts with an unspecified
-  value. The generated package ends in `.generated`, which the build rules already leave out
+  value. A request that the ledger cannot read is an answer too, so the client does not take it for a missing one. The generated package ends in `.generated`, which the build rules already leave out
 - **Dependencies:** gRPC, Protobuf, and the Protobuf Gradle plugin, in the version catalog, lock files and checksums
 - **Tests:** amounts of each currency keep their value and decimals through the contract
 
