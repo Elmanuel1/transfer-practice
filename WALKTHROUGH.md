@@ -6,8 +6,8 @@ A guide to the code: what to read first, then questions about the design with th
 
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
 `exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`,
-and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `LedgerTransaction`, `LedgerEntry`, `Database`
-and `DbTransaction` are in `money`.
+and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `LedgerTransaction` and `LedgerEntry` are in
+`ledger-model`. `Database` and `DbTransaction` are in `database`.
 
 1. `core/src/main/resources/db/migration/V1` to `V19`: the nine tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.

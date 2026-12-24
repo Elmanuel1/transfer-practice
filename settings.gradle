@@ -4,5 +4,5 @@ plugins {
 }
 
 rootProject.name = 'transfer-practice'
-include 'money', 'core', 'transfer-service', 'scheduler', 'exchange-rates', 'metrics', 'jobs', 'cache', 'architecture'
+include 'ledger-model', 'database', 'core', 'transfer-service', 'scheduler', 'exchange-rates', 'metrics', 'jobs', 'cache', 'architecture'
 apply from: 'gradle/removal-warnings.gradle'

@@ -1,6 +1,0 @@
-// What an amount, a balance and a ledger transaction are, and the block that opens a database transaction. It has no tables.
-
-dependencies {
-    implementation libs.spring.boot.starter
-    implementation libs.spring.tx
-}

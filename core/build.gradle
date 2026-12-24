@@ -6,7 +6,8 @@ plugins {
 
 dependencies {
     api project(':cache')
-    api project(':money')
+    api project(':ledger-model')
+    api project(':database')
     implementation libs.spring.boot.starter.jdbc
     implementation libs.spring.boot.starter.validation
     runtimeOnly libs.postgresql

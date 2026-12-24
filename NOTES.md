@@ -76,8 +76,8 @@ outside, which decides the route, and the quote keeps the bank, or none. `Transf
 moves at once; outside, it is held until the bank reports. A later payment date holds it first on both routes. The
 caller sends the same two requests for both.
 
-**Modules**: `money` has what an amount, a balance and a ledger transaction are. `core` uses it, and has the rules and the
-database code. Three apps are built from `core`. `transfer-service` answers
+**Modules**: `ledger-model` has what an amount, a balance and a ledger transaction are, and `database` opens a transaction.
+`core` uses both, and has the rules, the services and the repositories. Three apps are built from `core`. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
 number of copies. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
 together. Only `transfer-service` has Flyway, so two apps never change the tables at the same moment. Another app that

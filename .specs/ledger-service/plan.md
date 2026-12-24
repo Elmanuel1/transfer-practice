@@ -23,7 +23,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 | # | What it does | Points | Requirements |
 |---|---|---|---|
-| 1 | Move the shared money types to a `money` module | 2 | none, no behaviour change |
+| 1 | Move the shared types to the modules `ledger-model` and `database` | 2 | none, no behaviour change |
 | 2 | Add the contract of the ledger service | 2 | none, not used yet |
 | 3 | Add the ledger service, which records a step | 4 | L12, L13, L14 |
 | 4 | Let the ledger service say what it has for a step, and read balances and entries | 3 | L15, L16, L26 |
@@ -40,11 +40,13 @@ Points are an estimate, with 4 as the most for one pull request.
 | 15 | Drop the old ledger tables | 1 | none |
 | 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
 
-### 1. Shared money types
+### 1. Shared types
 
-- **Moves** from `core` to `money`: `Currency`, `LedgerTransaction`, `LedgerEntry`, `LedgerTransactionKind`,
-  `AccountBalance`, `AccountBalanceId`, `Database`, `DbTransaction`, and the exceptions `TooManyDecimalsException`,
-  `InsufficientFundsException` and `UnbalancedLedgerException`. Package names stay.
+- **Moves** from `core` to `ledger-model`: `Currency`, `LedgerTransaction`, `LedgerEntry`, `LedgerTransactionKind`,
+  `AccountBalance`, `AccountBalanceId`, and their exceptions `TooManyDecimalsException`, `InsufficientFundsException` and
+  `UnbalancedLedgerException`
+- **Moves** from `core` to `database`: `Database` and `DbTransaction`
+- **Package names** stay
 - **Changes:** `settings.gradle`, `architecture/build.gradle`, `gradle/coverage.gradle`
 - **Tests:** the existing ones
 

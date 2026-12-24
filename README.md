@@ -24,7 +24,8 @@ Run `git config core.hooksPath .githooks` once after cloning.
 
 | Module | What it is |
 |---|---|
-| `money` | What an amount, a balance and a ledger transaction are, and the block that opens a database transaction |
+| `ledger-model` | What an amount, an account balance and a ledger transaction are |
+| `database` | The block that opens a database transaction, and the proof that one is open |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call. Only this one changes the database tables |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
