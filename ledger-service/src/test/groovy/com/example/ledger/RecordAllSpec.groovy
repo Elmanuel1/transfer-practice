@@ -10,19 +10,14 @@ import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Payment
 import com.example.ledger.models.ledger.Receiver
 import com.example.ledger.services.ledger.LedgerService
-import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.database.Database
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.ConcurrencyFailureException
 import org.springframework.dao.DuplicateKeyException
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.jdbc.datasource.SingleConnectionDataSource
 
 import java.util.concurrent.CompletableFuture
-import java.util.function.Consumer
 
 /** Groups of more than one, which no caller can send yet. */
 class RecordAllSpec extends LedgerSpecification {
@@ -188,35 +183,6 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice) == [100, 40]
     }
 
-    def "a group cannot be saved inside a transaction that could still be undone"() {
-        given:
-        def alice = newAccount(USD: 100)
-
-        when:
-        database.inTransaction({ tx ->
-            saved(hold('inside', alice, 40))
-        } as Consumer)
-
-        then:
-        thrown(OpenTransactionException)
-        idsOf('inside') == []
-    }
-
-    def "a group sees what others commit, whatever the default of the database"() {
-        given:
-        def one = new SingleConnectionDataSource(POSTGRES.getJdbcUrl('postgres', 'postgres'), true)
-        def client = JdbcClient.create(one)
-        client.sql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ").update()
-        def isolation = { client.sql('SHOW transaction_isolation').query(String).single() }
-
-        expect:
-        isolation() == 'repeatable read'
-        new Database(new DataSourceTransactionManager(one)).commit { isolation() }.value() == 'read committed'
-
-        cleanup:
-        one.destroy()
-    }
-
     def "two groups at once for the same transfers save each of them once: #first.simpleName and #second.simpleName"() {
         given:
         def alice = newAccount(USD: 1000)
@@ -278,7 +244,7 @@ class RecordAllSpec extends LedgerSpecification {
     }
 
     private List<LedgerAnswer> saved(LedgerRequest... requests) {
-        service.recordAll(requests.toList()).value().answers()
+        service.recordAll(requests.toList())
     }
 
     private List<LedgerAnswer> again(List<LedgerRequest> requests) {

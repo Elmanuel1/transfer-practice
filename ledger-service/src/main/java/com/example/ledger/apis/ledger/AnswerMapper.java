@@ -9,8 +9,7 @@ import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
 import com.example.ledger.generated.Reason;
 import com.example.ledger.models.ledger.LedgerAnswer;
-import com.example.ledger.models.ledger.Prepared;
-import com.example.transfers.database.Committed;
+import java.util.List;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 
@@ -23,10 +22,10 @@ final class AnswerMapper {
 
     private AnswerMapper() {}
 
-    /** The answer to a group of one. */
-    static Answer answerOf(Supplier<Committed<Prepared>> work) {
+    /** The answer to a batch of one. */
+    static Answer answerOf(Supplier<List<LedgerAnswer>> work) {
         try {
-            return switch (work.get().value().answers().getFirst()) {
+            return switch (work.get().getFirst()) {
                 case LedgerAnswer.Recorded _ -> answer(Outcome.OUTCOME_RECORDED, Reason.REASON_UNSPECIFIED);
                 case LedgerAnswer.Refused refused ->
                     answer(Outcome.OUTCOME_REFUSED, switch (refused.reason()) {

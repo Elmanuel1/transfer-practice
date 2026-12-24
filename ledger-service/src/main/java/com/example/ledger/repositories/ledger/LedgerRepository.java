@@ -9,12 +9,12 @@ import java.util.Set;
 
 public interface LedgerRepository {
 
-    LedgerRecords findRecords(Set<String> transferIds);
+    LedgerRecords findByTransferIds(Set<String> transferIds);
 
     /** Also locks a transfer that has nothing yet, so the requests of one transfer take turns until each commits. */
-    LedgerRecords findRecordsForUpdate(DbTransaction tx, Set<String> transferIds);
+    LedgerRecords findByTransferIdsForUpdate(DbTransaction tx, Set<String> transferIds);
 
-    void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
+    void insertTransactions(DbTransaction tx, List<LedgerTransaction> transactions);
 
     void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals);
 }

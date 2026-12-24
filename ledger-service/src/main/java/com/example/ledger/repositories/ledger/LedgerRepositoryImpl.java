@@ -6,7 +6,6 @@ import com.example.ledger.models.ledger.LedgerTransaction;
 import com.example.ledger.models.ledger.Movement;
 import com.example.ledger.models.ledger.RefusalReason;
 import com.example.ledger.models.ledger.RefusedTransaction;
-import com.example.transfers.database.Columns;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.ledger.LedgerEntry;
@@ -17,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -27,10 +27,11 @@ class LedgerRepositoryImpl implements LedgerRepository {
     private record Entry(String transactionId, LedgerEntry entry) {}
 
     private final JdbcClient jdbc;
+    private final JdbcTemplate batches;
 
     // The entries of a parent have the money as it was first moved or held, so they are read for every kind.
     @Override
-    public LedgerRecords findRecords(Set<String> transferIds) {
+    public LedgerRecords findByTransferIds(Set<String> transferIds) {
         Set<LedgerTransaction> transactions = jdbc.sql(
                         """
                         SELECT t.transfer_id, t.kind, source.account_id AS from_account, target.account_id AS to_account,
@@ -75,9 +76,9 @@ class LedgerRepositoryImpl implements LedgerRepository {
     }
 
     @Override
-    public LedgerRecords findRecordsForUpdate(DbTransaction tx, Set<String> transferIds) {
+    public LedgerRecords findByTransferIdsForUpdate(DbTransaction tx, Set<String> transferIds) {
         // A statement of its own: a statement does not see what was committed while it waited. PostgreSQL sorts before it
-        // calls a volatile function, so two groups lock in the same order.
+        // calls a volatile function, so two batches lock in the same order.
         jdbc.sql(
                         """
                         SELECT pg_advisory_xact_lock(hashtextextended(id, 0))
@@ -86,55 +87,46 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         """)
                 .param("transferIds", transferIds.toArray(String[]::new))
                 .query(row -> {});
-        return findRecords(transferIds);
+        return findByTransferIds(transferIds);
     }
 
     @Override
-    public void insertAll(DbTransaction tx, List<LedgerTransaction> transactions) {
-        if (transactions.isEmpty()) {
-            return;
-        }
-        jdbc.sql(
-                        """
-                        INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id)
-                        SELECT * FROM unnest(:ids, :transferIds, :kinds, :parents)
-                        """)
-                .param("ids", Columns.of(transactions, LedgerTransaction::id))
-                .param("transferIds", Columns.of(transactions, LedgerTransaction::transferId))
-                .param("kinds", Columns.of(transactions, LedgerTransaction::kind))
-                .param("parents", Columns.of(transactions, transaction ->
-                        transaction.parent().map(LedgerTransaction::id).orElse(null)))
-                .update();
+    public void insertTransactions(DbTransaction tx, List<LedgerTransaction> transactions) {
+        batches.batchUpdate(
+                "INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)",
+                transactions,
+                transactions.size(),
+                (row, transaction) -> {
+                    row.setString(1, transaction.id());
+                    row.setString(2, transaction.transferId());
+                    row.setString(3, transaction.kind().name());
+                    row.setString(4, transaction.parent().map(LedgerTransaction::id).orElse(null));
+                });
         List<Entry> entries = transactions.stream()
                 .flatMap(transaction -> transaction.entries().stream().map(entry -> new Entry(transaction.id(), entry)))
                 .toList();
-        jdbc.sql(
-                        """
-                        INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
-                        SELECT entry.transaction_id, entry.account_id, entry.amount::numeric, entry.currency
-                        FROM unnest(:transactionIds, :accountIds, :amounts, :currencies)
-                          AS entry (transaction_id, account_id, amount, currency)
-                        """)
-                .param("transactionIds", Columns.of(entries, Entry::transactionId))
-                .param("accountIds", Columns.of(entries, row -> row.entry().accountId()))
-                .param("amounts", Columns.of(entries, row -> row.entry().amount()))
-                .param("currencies", Columns.of(entries, row -> row.entry().currency()))
-                .update();
+        batches.batchUpdate(
+                "INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency) VALUES (?, ?, ?, ?)",
+                entries,
+                entries.size(),
+                (row, entry) -> {
+                    row.setString(1, entry.transactionId());
+                    row.setString(2, entry.entry().accountId());
+                    row.setBigDecimal(3, entry.entry().amount());
+                    row.setString(4, entry.entry().currency().name());
+                });
     }
 
     @Override
     public void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals) {
-        if (refusals.isEmpty()) {
-            return;
-        }
-        jdbc.sql(
-                        """
-                        INSERT INTO refused_transactions (id, transfer_id, reason)
-                        SELECT * FROM unnest(:ids, :transferIds, :reasons)
-                        """)
-                .param("ids", Columns.of(refusals, refusal -> refusal.transaction().id()))
-                .param("transferIds", Columns.of(refusals, refusal -> refusal.transaction().transferId()))
-                .param("reasons", Columns.of(refusals, RefusedTransaction::reason))
-                .update();
+        batches.batchUpdate(
+                "INSERT INTO refused_transactions (id, transfer_id, reason) VALUES (?, ?, ?)",
+                refusals,
+                refusals.size(),
+                (row, refusal) -> {
+                    row.setString(1, refusal.transaction().id());
+                    row.setString(2, refusal.transaction().transferId());
+                    row.setString(3, refusal.reason().name());
+                });
     }
 }

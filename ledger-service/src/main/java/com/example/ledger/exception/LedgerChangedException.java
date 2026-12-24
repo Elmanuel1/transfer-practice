@@ -1,6 +1,6 @@
 package com.example.ledger.exception;
 
-/** Something else changed the ledger while a group was worked out. Nothing of the group is saved, and a repeat can help. */
+/** Something else changed the ledger before a batch was saved. Nothing of the batch is saved, and a repeat can help. */
 public final class LedgerChangedException extends RuntimeException {
 
     public enum Changed {
@@ -9,6 +9,6 @@ public final class LedgerChangedException extends RuntimeException {
     }
 
     public LedgerChangedException(Changed changed, int size) {
-        super("The %s changed while a group with %d of them was worked out".formatted(changed, size));
+        super("The %s changed before a batch with %d of them was saved".formatted(changed, size));
     }
 }
