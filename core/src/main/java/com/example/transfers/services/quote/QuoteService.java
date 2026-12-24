@@ -20,5 +20,5 @@ public interface QuoteService {
     Quote findForUpdate(DbTransaction tx, String id);
 
     /** The rate of this moment, from what is sent to what is received. */
-    BigDecimal findExchangeRate(TransferOrder order);
+    BigDecimal findExchangeRate(TransferOrder order, Instant now);
 }

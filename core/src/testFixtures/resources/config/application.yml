@@ -1,7 +1,10 @@
 spring:
   datasource:
     url: jdbc:h2:mem:transfers;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+  # Nothing listens there: without Redis, everything must still work.
+  data.redis.url: redis://localhost:1
   flyway:
     locations: classpath:db/migration,classpath:db/testdata
     placeholders:
       stored: ""
+management.otlp.metrics.export.enabled: false

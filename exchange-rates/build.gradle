@@ -1,0 +1,25 @@
+// The app that fetches exchange rates and saves them. It has no web server. The other apps only look rates up.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':core')
+    implementation project(':metrics')
+    implementation project(':jobs')
+    implementation libs.spring.boot.starter
+    implementation libs.spring.boot.starter.validation
+    implementation libs.spring.tx
+
+    testImplementation testFixtures(project(':core'))
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.flyway
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testRuntimeOnly libs.flyway.database.postgresql
+    testRuntimeOnly libs.h2
+}
+
+bootRun {
+    workingDir = rootDir
+}

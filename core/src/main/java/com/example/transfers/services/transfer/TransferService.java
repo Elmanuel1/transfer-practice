@@ -22,7 +22,7 @@ public interface TransferService {
      * Sends a scheduled transfer, once: a second call changes nothing. It is cancelled when the exchange rate fell by more
      * than its limit.
      */
-    void sendScheduled(String id);
+    void sendScheduled(String id, Instant now);
 
     Transfer find(String id);
 

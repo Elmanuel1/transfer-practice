@@ -5,15 +5,16 @@ A guide to the code: what to read first, then questions about the design with th
 ## Reading order
 
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
-`exception/ApiExceptionHandler.java` are in `transfer-service`, and `DueTransferJob` is in `scheduler`.
+`exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`,
+and `ExchangeRateJob` is in `exchange-rates`.
 
-1. `core/src/main/resources/db/migration/V1` to `V17`: the eight tables, and the constraints that hold when code is wrong.
+1. `core/src/main/resources/db/migration/V1` to `V18`: the nine tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.
 3. `models/ledger/LedgerTransaction.java`, `LedgerEntry.java`: one movement of money, which must add up to zero. The
    kinds are `HOLD`, `POST`, `CANCEL` and `REVERSE` through a bank, `MOVE` inside.
-4. `models/account/Account.java`, `Balance.java`: an account has one balance per currency. `after` has the rules: it
+4. `models/account/Account.java`, `Balance.java`: an account has one balance per currency. `afterAll` has the rules: it
    says what each kind does to posted and held.
 5. `models/transfer/Transfer.java`: what all transfers share. `start` turns a quote into one, and picks the route.
    `CompletedTransfer.java` and `BankTransfer.java`: where it leads. One record per state, with only its legal moves.
@@ -23,7 +24,8 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 8. `services/ledger/LedgerServiceImpl.java`: record: save each locked balance, insert the
    transactions and their entries in one batch per table.
 9. `services/quote/QuoteServiceImpl.java`: check the key, price the order, insert the quote. The settings are in
-   `models/quote/TransferRules.java`, and the rate comes from `clients/`.
+   `models/quote/TransferRules.java`, and the rate comes from
+   `services/exchangerate/`.
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, and send a scheduled one.
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, applied to its transfer once.
 11. `models/ledger/TransferMovement.java`: the ledger entries of every step.
@@ -290,9 +292,24 @@ From there they go to the receiver's account, or to the bank that pays them out.
 went in and out, and the balances of the exchange accounts show how much of each currency we must buy.
 
 **Where does the exchange rate come from?**
-Only `QuoteService` asks for one, through `ExchangeRateClient`. `FileExchangeRateClient` reads
-`exchange-rates.properties` again for each quote. A real provider replaces that one class. The rate is read before the
-database transaction opens, so a slow provider does not keep a connection waiting.
+The `exchange-rates` app fetches them every minute and saves them. `ExchangeRateService` finds one: first in Redis, then
+in the database. No quote ever waits for the provider. `FileExchangeRateProvider` stands in for a real one, which
+replaces that one class.
+
+**What if Redis is down, or has an old or unreadable rate?**
+Down: the rate comes from the database, and the log says so. Old: after each save, all copies in Redis are
+deleted. When that fails 4 times, a metric counts it, and the old rate is used for at most 60 more seconds. The copy then
+expires. Unreadable: the rate comes from the database and replaces the copy, with a warning in the log.
+
+**Why delete the copy, and not write the new rate over it?**
+Two writers could end in the wrong order and leave the old rate in Redis. After a delete, the next lookup reads the
+newest row. One case is left: a lookup that read the old row before the save can write it to Redis after the delete. That
+copy is used for at most 60 seconds from then.
+
+**What if the provider stops answering?**
+The last rates count until 10 minutes after the provider published them, and then quotes between two currencies get `503`. The metric
+`exchange.rates.age` grows all that time. The app only sends it: the monitoring needs an alarm on it, at 5 minutes, to warn
+before quotes stop. `NOTES.md` lists the alarms to set.
 
 **Where is the 1% fee set?**
 `transfers.fee-rate` in `core.properties`. An app does not start when it is missing, below 0, or 1

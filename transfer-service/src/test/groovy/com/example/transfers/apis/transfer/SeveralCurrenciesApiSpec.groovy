@@ -1,25 +1,8 @@
 package com.example.transfers.apis.transfer
 
 import com.example.transfers.ApiSpecification
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 
 class SeveralCurrenciesApiSpec extends ApiSpecification {
-
-    static final File RATES = File.createTempFile('rates', '.properties')
-
-    @DynamicPropertySource
-    static void rates(DynamicPropertyRegistry registry) {
-        registry.add('exchange-rates.file') { RATES.toString() }
-    }
-
-    def setupSpec() {
-        RATES.text = 'USD.EUR=0.92\nEUR.USD=1.05'
-    }
-
-    def cleanupSpec() {
-        RATES.delete()
-    }
 
     def "each currency has its own money: spending one leaves the other as it is"() {
         given:

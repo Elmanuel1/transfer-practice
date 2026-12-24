@@ -26,8 +26,8 @@ class ArchitectureRulesSpec extends Specification {
 
     static final String CRUD_VERBS = '(find|insert|update|upsert|save|delete|count)([A-Z0-9].*)?'
 
-    // A quote moves no money: one insert, and nothing else to save together with it.
-    static final String WRITES_ALONE = /.*\.QuoteRepository(Impl)?\.insert\(.*/
+    // Quotes and exchange rates move no money: one insert, and nothing else to save together with it.
+    static final String WRITES_ALONE = /.*\.(QuoteRepository(Impl)?\.insert|ExchangeRateRepository(Impl)?\.insertAll)\(.*/
 
     @Shared
     JavaClasses production = new ClassFileImporter()
@@ -40,7 +40,7 @@ class ArchitectureRulesSpec extends Specification {
         production.contain("${BASE_PACKAGE}.$name")
 
         where:
-        name << ['models.transfer.Transfer', 'TransferServiceApplication', 'SchedulerApplication']
+        name << ['models.transfer.Transfer', 'TransferServiceApplication', 'SchedulerApplication', 'ExchangeRatesApplication', 'config.Metrics']
     }
 
     def "#rule.description"() {
@@ -123,10 +123,9 @@ class ArchitectureRulesSpec extends Specification {
             classes().that(REPOSITORY).should(haveOneVersionOfEachMethod())
                     .as('Repositories declare each method once, not with and without a DSLContext'),
 
-            methods().that().arePrivate()
-                    .and().doNotHaveModifier(JavaModifier.SYNTHETIC).and().doNotHaveModifier(JavaModifier.BRIDGE)
-                    .should(haveMoreThanOneCaller())
-                    .as('A private method called from one place is inlined into its caller'),
+            methods().that().doNotHaveModifier(JavaModifier.SYNTHETIC).and().doNotHaveModifier(JavaModifier.BRIDGE)
+                    .should(notServeOneCallerInTheirOwnClass())
+                    .as('A method used just once, by its own class, is inlined into its caller, whatever its visibility'),
 
             slices().matching("${BASE_PACKAGE}.(*)..").should().beFreeOfCycles()
                     .as('Layers have no dependency cycles'),
@@ -146,7 +145,7 @@ class ArchitectureRulesSpec extends Specification {
                     .and().haveNameMatching('(insert|update|upsert|save|delete).*|.*ForUpdate')
                     .and().haveFullNameNotMatching(WRITES_ALONE)
                     .should(takeAnOpenTransaction())
-                    .as('A repository method that locks or writes takes the open DbTransaction, except the insert of a quote'),
+                    .as('A repository method that locks or writes takes the open DbTransaction, except the inserts of a quote and of exchange rates'),
 
             noClasses().that().resideOutsideOfPackage("${BASE_PACKAGE}.database")
                     .should().dependOnClassesThat().resideInAPackage('org.springframework.transaction..')

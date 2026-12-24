@@ -46,24 +46,22 @@ public record TransferOrder(
         return Objects.requireNonNull(receivedCurrency, "The receiving account has not set the currency yet");
     }
 
-    /** Fills in what the customer left open. The default limit counts only when the rate can still move. */
+    /**
+     * Fills in what the customer left open. Without a payment date, it is today. The default limit on the rate counts
+     * only when the rate can still move.
+     */
     public TransferOrder completed(TransferRules rules, Instant now) {
-        TransferOrder dated = dated(now, rules.maxDaysAhead());
+        LocalDate today = dayOf(now);
+        LocalDate date = Objects.requireNonNullElse(paymentDate, today);
+        LocalDate latestAllowed = today.plusDays(rules.maxDaysAhead());
+        if (date.isBefore(today) || date.isAfter(latestAllowed)) {
+            throw new PaymentDateNotAllowedException(date, today, latestAllowed);
+        }
+        TransferOrder dated = withPaymentDate(date);
         boolean rateCanMove = dated.isForLater(now) && currency != payoutCurrency();
         return rateCanMove && maxRateChangePercent == null
                 ? dated.withMaxRateChangePercent(rules.defaultMaxRateChangePercent())
                 : dated;
-    }
-
-    /** Without a payment date, it is today. The limit only decides if the date is allowed. */
-    TransferOrder dated(Instant now, int maxDaysAhead) {
-        LocalDate today = dayOf(now);
-        LocalDate date = Objects.requireNonNullElse(paymentDate, today);
-        LocalDate latestAllowed = today.plusDays(maxDaysAhead);
-        if (date.isBefore(today) || date.isAfter(latestAllowed)) {
-            throw new PaymentDateNotAllowedException(date, today, latestAllowed);
-        }
-        return withPaymentDate(date);
     }
 
     /** A date that came while the quote waited to be used is not later: the quote is still valid, so its price counts. */

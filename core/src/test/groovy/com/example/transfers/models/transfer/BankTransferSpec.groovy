@@ -32,7 +32,7 @@ class BankTransferSpec extends Specification {
             transfer = outcome.transfer()
             ledger += outcome.ledgerTransactions()
         }
-        def balance = ledger.inject(Samples.balance(1000, 0)) { state, transaction -> state.after(transaction) }
+        def balance = ledger.inject(Samples.balance(1000, 0)) { state, transaction -> state.afterAll([transaction]) }
 
         then:
         transfer.status() == status
