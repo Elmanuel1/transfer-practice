@@ -53,11 +53,12 @@ class LedgerContractSpec extends Specification {
         Transaction.newBuilder().setId('7:POST').setResolvesId('7:HOLD').build().hasResolvesId()
     }
 
-    def "an outcome that this version does not know is not a final answer"() {
+    def "an outcome that this version does not know, or that is missing, can be told from every real one"() {
         when:
         def received = Answer.parseFrom(Answer.newBuilder().setOutcomeValue(99).build().toByteArray())
 
         then:
         received.outcome == Outcome.UNRECOGNIZED
+        RecordResponse.getDefaultInstance().answer.outcome == Outcome.OUTCOME_UNSPECIFIED
     }
 }

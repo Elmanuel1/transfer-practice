@@ -13,7 +13,7 @@ service Ledger {
   // Records a step, all of its transactions or none. The same step again gets the first answer again.
   rpc Record(RecordRequest) returns (RecordResponse);
 
-  // Says what the ledger has for each step, and records nothing.
+  // Says what the ledger has for each step. It moves no money, and only saves a refusal for a step that it closes.
   rpc Confirm(ConfirmRequest) returns (ConfirmResponse);
 
   rpc FindBalances(FindBalancesRequest) returns (FindBalancesResponse);
@@ -31,13 +31,13 @@ message RecordResponse {
 }
 
 message ConfirmRequest {
-  // At most 100.
+  // At most 100. With more, every answer is ERROR with INVALID_REQUEST.
   repeated StepToConfirm steps = 1;
 }
 
 message ConfirmResponse {
-  // One for each step of the request, in the same order.
-  repeated Answer answers = 1;
+  // One for each step of the request.
+  repeated ConfirmedStep steps = 1;
 }
 
 message FindBalancesRequest {
@@ -65,10 +65,16 @@ message StepToConfirm {
   bool close_if_missing = 2;
 }
 
+message ConfirmedStep {
+  // The transfer of the step. A transfer waits for one step at a time.
+  string transfer_id = 1;
+  Answer answer = 2;
+}
+
 // What one transfer asks the ledger to do at one moment.
 message Step {
   string transfer_id = 1;
-  // One for each currency.
+  // In the order in which they apply. There can be several in one currency: 7:CANCEL frees the money that 7:MOVE sends.
   repeated Transaction transactions = 2;
 }
 
@@ -127,10 +133,13 @@ enum Outcome {
 }
 
 enum Reason {
+  // A client treats a missing or unknown reason of a refusal as an error, so the transfer keeps waiting.
   REASON_UNSPECIFIED = 0;
   REASON_INSUFFICIENT_FUNDS = 1;
   REASON_CLOSED = 2;
   // The ledger has this step with other amounts.
   REASON_DIFFERENT_AMOUNTS = 3;
   REASON_UNKNOWN_ACCOUNT = 4;
+  // A field is missing, or has a value that the ledger does not accept, such as half a yen.
+  REASON_INVALID_REQUEST = 5;
 }
