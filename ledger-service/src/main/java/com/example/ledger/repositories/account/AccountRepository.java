@@ -10,6 +10,6 @@ public interface AccountRepository {
     /** The ids of those that have an account. */
     Map<OutsideAccount, String> findIds(Set<OutsideAccount> accounts);
 
-    /** Leaves out one that another copy has inserted since. */
+    /** Leaves out one that another instance has inserted since. */
     void insertAll(DbTransaction tx, Set<OutsideAccount> accounts);
 }

@@ -31,7 +31,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-/** Whole copies of the app, which start, lose their connection and stop, each test in a database of its own. */
+/** Whole instances of the app, which start, lose their connection and stop, each test in a database of its own. */
 @Timeout(60)
 class WriterSpec extends LedgerSpecification {
 
@@ -46,7 +46,7 @@ class WriterSpec extends LedgerSpecification {
 
     def soon = new PollingConditions(timeout: 10, delay: 0.02)
     String name = "writer_${NEXT.incrementAndGet()}"
-    List<TestApp> copies = []
+    List<TestApp> instances = []
 
     def setup() {
         JDBC.sql("CREATE DATABASE $name").update()
@@ -55,11 +55,11 @@ class WriterSpec extends LedgerSpecification {
     }
 
     def cleanup() {
-        waitForTheCopy(false)
-        copies*.close()
+        waitForTheStandby(false)
+        instances*.close()
     }
 
-    def "of two copies one writes, and the other takes over when it stops"() {
+    def "of two instances one writes, and the other takes over when it stops"() {
         given:
         def (first, second) = [writer(), start()]
         def alice = newAccount(USD: 100)
@@ -126,33 +126,33 @@ class WriterSpec extends LedgerSpecification {
         balance(alice) == 60
     }
 
-    def "a commit whose wait for the copy ends early by #how: saved, but no answer until the copy has it"() {
+    def "a commit whose wait for the standby ends early by #how: saved, but no answer until the standby has it"() {
         given:
         jdbc.sql("ALTER DATABASE $name SET client_min_messages = error").update()
         def app = writer()
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
-        waitForTheCopy(true)
+        waitForTheStandby(true)
 
         when:
         def call = CompletableFuture.supplyAsync { failure { app.record(request) } }
-        soon.eventually { assert waitsForTheCopy() }
+        soon.eventually { assert waitsForTheStandby() }
         jdbc.sql("SELECT $how(${writerProcess()})").query(Boolean).single()
 
         then:
         call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
         soon.eventually { assert recorded().size() == 1 }
 
-        when: 'it is sent again, and the copy is still away'
+        when: 'it is sent again, and the standby is still away'
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         def repeat = CompletableFuture.supplyAsync { app.record(request) }
 
         then:
-        soon.eventually { assert waitsForTheCopy() }
+        soon.eventually { assert waitsForTheStandby() }
         !repeat.done
 
-        when: 'the copy is back'
-        waitForTheCopy(false)
+        when: 'the standby is back'
+        waitForTheStandby(false)
 
         then:
         repeat.get(5, TimeUnit.SECONDS).outcome == Outcome.OUTCOME_RECORDED
@@ -162,12 +162,12 @@ class WriterSpec extends LedgerSpecification {
         how << ['pg_cancel_backend', 'pg_terminate_backend']
     }
 
-    def "a commit waits for the copy, whatever the default of the database, and an error does not"() {
+    def "a commit waits for the standby, whatever the default of the database, and an error does not"() {
         given:
         jdbc.sql("ALTER DATABASE $name SET synchronous_commit = off").update()
         def app = writer()
         def alice = newAccount(USD: 100)
-        waitForTheCopy(true)
+        waitForTheStandby(true)
 
         expect:
         app.record(request(deliver: delivery(40))).outcome == Outcome.OUTCOME_ERROR
@@ -176,11 +176,11 @@ class WriterSpec extends LedgerSpecification {
         def call = CompletableFuture.supplyAsync { app.record(request(send: money(alice, BOB_OUTSIDE, 40))) }
 
         then:
-        soon.eventually { assert waitsForTheCopy() }
+        soon.eventually { assert waitsForTheStandby() }
         !call.done
 
         cleanup:
-        waitForTheCopy(false)
+        waitForTheStandby(false)
         call?.get(5, TimeUnit.SECONDS)
     }
 
@@ -221,7 +221,7 @@ class WriterSpec extends LedgerSpecification {
         booksAreRight()
     }
 
-    def "a copy that stops answers all that wait first"() {
+    def "an instance that stops answers all that wait first"() {
         given:
         def app = writer()
         def alice = newAccount(USD: 1000)
@@ -261,7 +261,7 @@ class WriterSpec extends LedgerSpecification {
         spare.record(request).outcome == Outcome.OUTCOME_RECORDED
     }
 
-    def "when the network goes silent, the call fails, and the other copy takes over"() {
+    def "when the network goes silent, the call fails, and the other instance takes over"() {
         given:
         def network = new SilentNetwork(POSTGRES.port)
         def app = start(url(network.server.localPort))
@@ -319,7 +319,7 @@ class WriterSpec extends LedgerSpecification {
         seconds.every { it > 9 && it < 14 }
 
         when:
-        blocked[1].lock.requireHeld()
+        blocked[1].lock.isHeld()
 
         then:
         thrown(CannotGetJdbcConnectionException)
@@ -461,7 +461,7 @@ class WriterSpec extends LedgerSpecification {
 
     private TestApp start(String url, Class<?>... extra) {
         def app = new TestApp(url, [], *extra)
-        copies << app
+        instances << app
         app
     }
 
@@ -509,18 +509,18 @@ class WriterSpec extends LedgerSpecification {
                 WHERE a.datname = current_database() AND a.application_name = 'ledger-writer' GROUP BY a.pid""").query(Integer).single()
     }
 
-    private boolean waitsForTheCopy() {
+    private boolean waitsForTheStandby() {
         jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'SyncRep'").query(Integer).single() == 1
     }
 
-    /** With a copy that nobody has started, each commit that writes waits. The tests only read while it is so. */
-    private static void waitForTheCopy(boolean wait) {
+    /** With a standby that nobody has started, each commit that writes waits. The tests only read while it is so. */
+    private static void waitForTheStandby(boolean wait) {
         def connection = DATABASE.connection
-        connection.createStatement().execute("ALTER SYSTEM SET synchronous_standby_names = '${wait ? 'copy' : ''}'")
+        connection.createStatement().execute("ALTER SYSTEM SET synchronous_standby_names = '${wait ? 'standby' : ''}'")
         connection.createStatement().execute('SELECT pg_reload_conf()')
         connection.close()
         new PollingConditions(timeout: 5, delay: 0.01).eventually {
-            assert JDBC.sql('SHOW synchronous_standby_names').query(String).single() == (wait ? 'copy' : '')
+            assert JDBC.sql('SHOW synchronous_standby_names').query(String).single() == (wait ? 'standby' : '')
         }
     }
 

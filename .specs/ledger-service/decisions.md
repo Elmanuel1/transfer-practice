@@ -9,7 +9,7 @@ request, and no crash or lost reply loses money or moves it twice.
 - [dependencies.md](dependencies.md): the facts the design relies on, with their sources
 - [plan.md](plan.md): the pull requests, the code they touch, and the audit
 - [adr/0001-split-the-ledger.md](adr/0001-split-the-ledger.md): why, and what else was considered
-- [adr/0002-one-writer.md](adr/0002-one-writer.md): why one copy writes
+- [adr/0002-one-writer.md](adr/0002-one-writer.md): why one instance writes
 
 ## Flow
 
@@ -43,7 +43,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
-| D12 | How the ledger saves | One copy writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of copies. See [ADR 0002](adr/0002-one-writer.md) |
+| D12 | How the ledger saves | One instance writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
 
 ## Steps
 
@@ -191,7 +191,7 @@ has a circuit breaker, also between our own apps: before the writer and the read
   job go on as in [retries](#retries).
 - **Reads of accounts and quotes** go through it too. When it is open, they answer `503` at once.
 - **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
-- **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
+- **Each instance of an app has its own,** in memory. After a restart a few calls are enough to open it again.
 - **Why 1 second for the writer:** its spare takes over in about 0.3 seconds. A wait of 10 seconds would hold back payments long after that.
 - **Settings:** the 20 calls, the half, the two waits and the 3 calls. A metric shows the state.
 
@@ -231,7 +231,7 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
   [estimate](dependencies.md). A first step can then be closed later than after 15 minutes, which is safe. The age of the
   oldest step is a metric of its own, and does not wait for the run.
 - **No end:** the job polls until there is a final answer. A step that waits long costs one more entry in a call of 100.
-- **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
+- **Without Redis** the job still runs, maybe in two instances at once. That is safe, because the ledger gives the same answer
   again, and an answer is saved only if the transfer still waits for that step.
 - **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, and the
   time between runs.
@@ -296,7 +296,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 4. A try at the bank first saves "sending". It does that under the lock of the row, and only while the payment has no final
    result and nobody asked to cancel it. A result and a cancellation take the same lock, so no send leaves after them. When the payment was sent before, the try asks for the status first, and sends
    again only when the bank says that it does not have it.
-5. While a copy of the proxy works on a payment, it holds a claim on the row that runs out. Two copies do not send the same
+5. While an instance of the proxy works on a payment, it holds a claim on the row that runs out. Two instances do not send the same
    payment, and after a crash the next one sees "sending" and asks first.
 6. The answer of the bank can come in three ways: at once in the reply to the call, later through its webhook, or in the
    reply to a poll. The webhook of each bank is on the proxy, which checks its signature. All three go through the same rules.
@@ -384,7 +384,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 |---|---|---|
 | `ERROR` | a person must act | a balance changed by hand; a save that ended with an error of Java; an error of the ledger for a step; steps that only a person can settle |
 | `WARN` | handled, but worse than normal | the lock or the connection is lost; a group is saved one request at a time; the queue becomes full; a circuit breaker opens; a request that is wrong, or that breaks the writer |
-| `INFO` | one line for each event of the business or change of state | recorded; refused; this copy is the writer, or the spare; shutdown; a circuit breaker closes |
+| `INFO` | one line for each event of the business or change of state | recorded; refused; this instance is the writer, or the spare; shutdown; a circuit breaker closes |
 | `DEBUG` | the inside | size and time of a group, a try that got no answer, a caller that stopped waiting |
 
 - **A change is logged once, and not each request that it hits.** While the ledger is down, there is one `WARN` when the breaker opens. The
@@ -415,7 +415,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 | `ledger.queue.duration` | time | how long a request waited before its group |
 | `ledger.group.size` | distribution | how many are saved together |
 | `ledger.save.duration` | time, by result: saved, refused by a check, failed | how fast the database saves. A result refused by a check means a second writer, or a change by hand |
-| `ledger.writer.active` | 1 or 0, for each copy | the sum over all copies must be 1 |
+| `ledger.writer.active` | 1 or 0, for each instance | the sum over all instances must be 1 |
 | `ledger.calls` | count, by call and result: recorded, refused, missing, error, no answer, breaker open | what each app got from the ledger |
 | `ledger.breaker.open` | 1 or 0, by target | a breaker is open |
 | `steps.duration` | time, by step, and whether it is the first of its transfer | from the moment a step began to wait to its final answer. The consumer and the job report it |
@@ -428,15 +428,15 @@ sends `job.turns` and `job.failures`.
 
 - **Names and units** follow OpenTelemetry: lower case with dots, no unit in the name, times in seconds. The metrics that Spring sends keep its names.
 - **Times are sent as a histogram** with limits at 5, 10, 25, 50, 100, 200 and 500 milliseconds and 1, 2, 5, 10, 60 and 300 seconds. So the slowest 1% can be shown over
-  all copies, and the share of answers within 200 ms is exact. An average would hide the slow ones.
+  all instances, and the share of answers within 200 ms is exact. An average would hide the slow ones.
 - **Failed calls have a time of their own,** because a fast failure would make the ledger look fast.
 - **Tags have few values,** which are known in advance. An id of a transfer or an account is never one: each new value is a new series to store. Ids
   are in the logs.
-- **Both `steps` values are read from the database at each export,** by every copy of the scheduler. So a copy that no longer runs the job does not keep
+- **Both `steps` values are read from the database at each export,** by every instance of the scheduler. So an instance that no longer runs the job does not keep
   an old number. The dashboard takes the highest.
-- **Sent every 10 seconds** by the ledger apps, because the other copy takes over within seconds. The other apps send once a minute.
+- **Sent every 10 seconds** by the ledger apps, because the other instance takes over within seconds. The other apps send once a minute.
 - **Counters start at zero** when the app starts, so "none" and "not sent" differ.
-- **Each copy says who it is,** with the name of the app and an id of the copy.
+- **Each instance says who it is,** with the name of the app and an id of the instance.
 
 ### The dashboard
 
@@ -454,14 +454,14 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | | `ledger.requests.unanswered`, by reason | goes on for more than 1 minute |
 | Ledger, time | `grpc.server` of the methods of the ledger, the middle and the slowest 1%. The health watch stays open for hours, so it is left out | the slowest 1% is over 200 ms |
 | Ledger, how full | `ledger.queue.size` and `ledger.queue.duration` | the wait is over 100 ms, half of the deadline |
-| The writer | sum of `ledger.writer.active` over the copies that still report | 0 for more than 1 minute, or no data. Over 1 for more than 5 minutes: a killed copy can still show its last value before that |
-| | restarts of containers, from Kubernetes, both copies together. A rollout makes new containers, so it does not count | 2 in 10 minutes: a request may break it |
+| The writer | sum of `ledger.writer.active` over the instances that still report | 0 for more than 1 minute, or no data. Over 1 for more than 5 minutes: a killed instance can still show its last value before that |
+| | restarts of containers, from Kubernetes, both instances together. A rollout makes new containers, so it does not count | 2 in 10 minutes: a request may break it |
 | | `ledger.save.duration`, refused by a check | above 0 |
 | Reader | `grpc.server` of the reader, and connections in use | the slowest 1% is over 200 ms, or all 5 are in use |
-| Around it | the copy of the database, when there is one: connected, and how far behind | not connected: payments wait |
+| Around it | the standby, when there is one: connected, and how far behind | not connected: payments wait |
 | | lag of Debezium and of the consumer, size of the kept log, free disk of the database | the lag grows for 5 minutes, or the disk is 80% full |
 
-- **What should wake a person** is the part "Customers", a writer that is missing, and a copy of the database that payments wait for. The rest explains why.
+- **What should wake a person** is the part "Customers", a writer that is missing, and a standby that payments wait for. The rest explains why.
 - **The numbers are first guesses.** They are set again after the first weeks of real traffic.
 - **The database, Kafka and Debezium** are not our apps. Whoever runs them sends their metrics.
 
@@ -486,20 +486,20 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 
 | Servers | Rule |
 |---|---|
-| One, as now | A backup of the whole server every day, kept away from it. When its disk is lost, so are the payments since the last backup. `synchronous_standby_names` stays empty, because with no copy to wait for every payment would hang |
-| Two or more | A commit waits for a copy, with `synchronous_standby_names`. Without it, at least 5,600 payments that callers were told are recorded were gone in a test, when a copy that was behind took over. With it, and one copy, none were |
+| One, as now | A backup of the whole server every day, kept away from it. When its disk is lost, so are the payments since the last backup. `synchronous_standby_names` stays empty, because with no standby to wait for every payment would hang |
+| Two or more | A commit waits for a standby, with `synchronous_standby_names`. Without it, at least 5,600 payments that callers were told are recorded were gone in a test, when a standby that was behind took over. With it, and one standby, none were |
 
-- **With only one copy,** payments stop while that copy is down. With two, `ANY 1` waits for whichever answers first.
-- **Which copy takes over:** the one that is furthest ahead. With `ANY 1` the other may miss a confirmed payment. When one of the two copies cannot be
+- **With only one standby,** payments stop while that standby is down. With two, `ANY 1` waits for whichever answers first.
+- **Which standby takes over:** the one that is furthest ahead. With `ANY 1` the other may miss a confirmed payment. When one of the two standbys cannot be
   reached, nobody knows which is ahead, so a person decides.
 - **The old server is stopped first.** The lock and the checks work inside one server. Two servers that both save are two ledgers, and the same money
   could be spent in each.
-- **When no copy is left after that,** `synchronous_standby_names` is emptied on the new server, or every payment hangs. Until there is a new copy, the
+- **When no standby is left after that,** `synchronous_standby_names` is emptied on the new server, or every payment hangs. Until there is a new standby, the
   payments are on one disk only.
-- **A repeat waits too.** When the server restarts, a commit that was still waiting for the copy counts as saved. Reading it does not wait. So a group that only
-  answers what was saved before writes a small mark to the log of the database, and its commit waits for the copy. `Record` and `Confirm` never tell a caller of a
+- **A repeat waits too.** When the server restarts, a commit that was still waiting for the standby counts as saved. Reading it does not wait. So a group that only
+  answers what was saved before writes a small mark to the log of the database, and its commit waits for the standby. `Record` and `Confirm` never tell a caller of a
   payment that only one server has.
-- **A writer that is cut off while it waits** keeps its lock until the copy answers, because PostgreSQL does not look for its client in that time. So no other copy can write
+- **A writer that is cut off while it waits** keeps its lock until the standby answers, because PostgreSQL does not look for its client in that time. So no other instance can write
   until then. No payment could be saved anyway.
 - **Accepted risk:** the reader shows a payment that only one server has, after such a restart. No step of a transfer uses what the reader shows.
 - **The wait does not depend on a default.** The writer sets `synchronous_commit` to `on` for its own connection.
@@ -510,8 +510,8 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 - **Switching to or from a version of the ledger without the writer lock:** the two versions never run at the same time, because the older one does not
   ask for the lock, and both could save a first payment of one transfer. All instances of the old version are stopped first, and the new one starts when
   `pg_stat_activity` shows no connection of theirs. So this deployment is a stop and a start, and not a rolling update.
-- **Going back to such a version, with two or more servers:** it answers a repeat without waiting for the copy. So it starts only after the copy has
-  everything: with all instances stopped, `flush_lsn` of the copy in `pg_stat_replication` has reached `pg_current_wal_lsn()`.
+- **Going back to such a version, with two or more servers:** it answers a repeat without waiting for the standby. So it starts only after the standby has
+  everything: with all instances stopped, `flush_lsn` of the standby in `pg_stat_replication` has reached `pg_current_wal_lsn()`.
 - **Restoring a backup:** the ledger and the transfers go back to the same moment, so both databases are in one backup. With only the ledger back, a
   completed transfer would have no entries, and its money could be spent again. What banks paid since then is compared by hand.
 - **Who does it:** whoever deploys the database, before real customers. No pull request here covers it, and the code is the same.

@@ -16,20 +16,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
-/** The requests that wait to be saved. It is open only while this copy is the writer, and the health check says so. */
+/** The requests that wait to be saved. It is open only while this instance is the writer, and the health check says so. */
 @Component
 class LedgerQueue implements AutoCloseable {
 
-    private static final Status NOT_THE_WRITER = Status.UNAVAILABLE.withDescription("This copy is not the writer");
+    private static final Status NOT_THE_WRITER = Status.UNAVAILABLE.withDescription("This instance is not the writer");
     private static final Status FULL = Status.UNAVAILABLE.withDescription("Too many requests wait");
 
-    private final BlockingQueue<WaitingRequest> waiting;
+    private final BlockingQueue<PendingRequest> pending;
     private final int batchSize;
     private final HealthStatusManager health;
     private boolean isOpen;
 
     LedgerQueue(WriterSizes sizes, HealthStatusManager health) {
-        waiting = new ArrayBlockingQueue<>(sizes.queueSize());
+        pending = new ArrayBlockingQueue<>(sizes.queueSize());
         batchSize = sizes.batchSize();
         this.health = health;
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
@@ -45,30 +45,30 @@ class LedgerQueue implements AutoCloseable {
         if (!isOpen) {
             return CompletableFuture.failedFuture(NOT_THE_WRITER.asRuntimeException());
         }
-        WaitingRequest added = new WaitingRequest(request, new CompletableFuture<>());
-        if (!waiting.offer(added)) {
+        PendingRequest added = new PendingRequest(request, new CompletableFuture<>());
+        if (!pending.offer(added)) {
             return CompletableFuture.failedFuture(FULL.asRuntimeException());
         }
         return added.answer();
     }
 
-    /** Waits this long for the first one, and is empty when none came. */
-    WaitingBatch takeBatch(Duration patience) throws InterruptedException {
-        List<WaitingRequest> batch = new ArrayList<>();
-        WaitingRequest first = waiting.poll(patience.toNanos(), TimeUnit.NANOSECONDS);
+    /** Takes the requests that wait, up to the size of a batch. Empty when none came before the timeout. */
+    RequestBatch poll(Duration timeout) throws InterruptedException {
+        List<PendingRequest> batch = new ArrayList<>();
+        PendingRequest first = pending.poll(timeout.toNanos(), TimeUnit.NANOSECONDS);
         if (first != null) {
             batch.add(first);
-            waiting.drainTo(batch, batchSize - 1);
+            pending.drainTo(batch, batchSize - 1);
         }
-        return new WaitingBatch(batch);
+        return new RequestBatch(batch);
     }
 
     @Override
     public synchronized void close() {
         isOpen = false;
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
-        List<WaitingRequest> left = new ArrayList<>();
-        waiting.drainTo(left);
-        new WaitingBatch(left).fail(NOT_THE_WRITER);
+        List<PendingRequest> left = new ArrayList<>();
+        pending.drainTo(left);
+        new RequestBatch(left).fail(NOT_THE_WRITER);
     }
 }

@@ -12,7 +12,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
 
-/** One copy of the app, and a client that calls it. */
+/** One instance of the app, and a client that calls it. */
 class TestApp implements AutoCloseable {
 
     final ConfigurableApplicationContext context

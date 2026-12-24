@@ -80,7 +80,7 @@ abstract class LedgerSpecification extends Specification {
         ledger.record(request).answer
     }
 
-    /** As a client does: it calls a copy only while that one says that it is the writer. */
+    /** As a client does: it calls an instance only while that one says that it is the writer. */
     static void waitForTheWriter(ManagedChannel channel) {
         def health = HealthGrpc.newBlockingStub(channel)
         def service = HealthCheckRequest.newBuilder().setService(LedgerGrpc.SERVICE_NAME).build()
@@ -179,11 +179,11 @@ abstract class LedgerSpecification extends Specification {
         }
     }
 
-    static <T> List<T> atOnce(int copies, Closure<T> call) {
-        def ready = new CountDownLatch(copies)
-        def pool = Executors.newFixedThreadPool(copies)
+    static <T> List<T> atOnce(int calls, Closure<T> call) {
+        def ready = new CountDownLatch(calls)
+        def pool = Executors.newFixedThreadPool(calls)
         try {
-            def work = (0..<copies).collect { index ->
+            def work = (0..<calls).collect { index ->
                 { ->
                     ready.countDown()
                     ready.await()
