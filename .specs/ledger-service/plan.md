@@ -105,7 +105,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
-- **Statements for a request, in its own transaction:** lock the balances; find the transactions and refusals. To close a
+- **Statements for a request, in its own transaction:** lock the transfer, as `Record` does; find its transactions and refusal. To close a
   missing one: insert the refusal. Anything else changes nothing
 - **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
   the same moment; a late hold; other amounts; 101 requests
