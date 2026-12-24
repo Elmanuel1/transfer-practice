@@ -21,7 +21,7 @@
   copy that loses the connection loses both. The other copy is a spare, and refuses payments.
 - **The writer remembers balances.** They change after a commit only. They are thrown away when a save fails and when the
   lock is lost. A size limit drops the ones that were used longest ago.
-- **Each save checks what it relied on**, so two writers by mistake are slow and not wrong. See
+- **Each save checks what it relied on**, so two writers by mistake are slow and not wrong, with one exception in [19](../plan.md#19-one-writer). See
   [the checks](../plan.md#18-save-a-group-of-requests-at-once).
 - **The compiler enforces the order.** Only a commit creates a `Committed`. Remembering a balance and answering a caller
   both need one. Saving needs the `WriterLock`.

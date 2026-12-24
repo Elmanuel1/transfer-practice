@@ -45,7 +45,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
 | L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
-| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18 |
+| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. The one exception, from 19 on, is two first requests that name other senders or currencies, see the accepted risk in [19](plan.md#19-one-writer). | 18 |
 | L36 | While a copy of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
 | L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
 | L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |
@@ -61,6 +61,8 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4 |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12 |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22 |
+| L51 | When the ledger answers with something that was saved before, and the database has a copy that commits wait for, the ledger shall answer only after that copy has it. | 19 |
+| L52 | If the reader has used all its connections, then the writer shall still be able to connect. | 16 |
 
 ## For the bank connection
 
