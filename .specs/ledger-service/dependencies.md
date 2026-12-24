@@ -84,6 +84,18 @@ signal that reopens it. *Probe* is the test described at the end.
 
 H2, the database of most tests, has no logical log. Debezium is therefore tested on PostgreSQL only.
 
+## Logs and metrics
+
+| # | The design relies on | Evidence | Status |
+|---|---|---|---|
+| 7a | Four signals show the health of a service: time, traffic, errors and how full it is | [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/). It also keeps the time of failed calls apart, uses histograms and not averages, and wakes a person only for something to act on | VERIFIED |
+| 7b | Names and units | [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/general/naming/): lower case with dots, plural for counters, `.duration` for times, no unit in the name | VERIFIED |
+| 7c | Spring times each gRPC call | [Spring Boot](https://docs.spring.io/spring-boot/reference/io/grpc.html): on by default when Micrometer is there. The names `grpc.server` and `grpc.client` are in Micrometer 1.18.1. OpenTelemetry calls them `rpc.server.call.duration` and `rpc.client.call.duration` | VERIFIED in the docs and the library, to be tested in 24 |
+| 7d | Times can be sent in seconds, with chosen limits | [Spring Boot](https://docs.spring.io/spring-boot/reference/actuator/metrics.html) has `management.metrics.distribution.slo`. Its settings also have `management.otlp.metrics.export.base-time-unit`, with milliseconds as the default | VERIFIED, to be tested in 24 |
+| 7e | Logs can be JSON without a library | [Spring Boot](https://docs.spring.io/spring-boot/reference/features/logging.html): `logging.structured.format.console` with `ecs`, `gelf` or `logstash` | VERIFIED |
+| 7f | What must stay out of logs | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html): personal data, bank account data, passwords and tokens. It prefers formats such as JSON, against forged lines | VERIFIED |
+| 7g | The error of a failed check holds the whole row | The [driver](https://jdbc.postgresql.org/documentation/use/) adds the detail of the server by default. `logServerErrorDetail` is in 42.7.14, which the build uses | VERIFIED, to be tested in 24 |
+
 ## Flyway 12.11.0
 
 | # | The design relies on | Evidence | Status |

@@ -22,7 +22,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
 | L10 | When a message arrives for a first step that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
 | L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
-| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, then the scheduler shall report the number of such steps in an `ERROR` log and a metric at the start of each run. A step to record a result counts from 10 minutes on, after the job has asked for it once. | 14 |
+| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, and the job had 6 more minutes to settle it, then the scheduler shall report the number of such steps in an `ERROR` log at the start of each run, and in a metric. | 14 |
 | L31 | While a step has no final answer, the scheduler shall go on asking, also after its limit. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12, 14 |
@@ -53,7 +53,10 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L40 | If a group cannot be saved after 3 tries, then the ledger shall save its requests one at a time. | 21 |
 | L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
-| L43 | The ledger shall report the length of the queue, the size of a group, the time of a save, the groups that a check refused, and whether it is the writer, as metrics. | 21 |
+| L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
+| L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. No log line, also not one for an error, shall have a name, an account number at a bank, an amount or a balance. | 24 |
+| L49 | No metric shall have a tag with an id of a transfer, an account or a customer. | 24 |
+| L50 | When a waiting step gets its final answer from the consumer or the job, that app shall report how long the step waited, as a metric. | 7 |
 | L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. | 21 |
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4 |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12 |
@@ -105,7 +108,7 @@ Targets to confirm with the first measurements. The project has no traffic yet.
 | New transfers without an answer in the request carried out within 1 minute, while the ledger is up | 99.9% |
 | Oldest waiting step | under 10 minutes after an outage of up to 5 minutes ends. A longer outage takes about as long again to settle at 100 transfers a second. Past the limit of its step, a person looks |
 
-The apps only report the metrics. Alarms belong to the deployment.
+The apps only report the metrics. Alarms belong to the deployment. [The dashboard](decisions.md#the-dashboard) says which metric shows each target.
 
 ## Out of scope
 

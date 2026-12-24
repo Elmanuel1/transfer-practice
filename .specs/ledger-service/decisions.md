@@ -222,9 +222,9 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
   transfers whose hold never arrived are `REJECTED`, and their customers can send again. No money was held.
-- **The person:** each run starts with counting the steps that are past their limit, and reports the number in one `ERROR` log
-  and a metric. So the report does not wait for the calls. A step with a limit of 5 minutes counts from 10 minutes on, because
-  the job asks for it at 5 minutes for the first time.
+- **The person:** each run starts with counting the steps that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
+  does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a step at 5 minutes for the first time, and closes a first step in
+  the first run after 15. So a step that records a result counts from 11 minutes on, and one that holds money from 21. `steps.overdue` has the same count.
 - **A long run:** the next run starts when this one ends. After an outage of an hour a run can take about an hour, see the
   [estimate](dependencies.md). A first step can then be closed later than after 15 minutes, which is safe. The age of the
   oldest step is a metric of its own, and does not wait for the run.
@@ -371,6 +371,95 @@ same answers in both places:
 - **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. So both alerts come well
   before that. See [dependencies.md](dependencies.md#instant-payments).
 
+## Logs and metrics
+
+Metrics say that something is wrong and how much. Logs say which payment, and why. The apps send metrics over OTLP, and write logs to the
+console. Which tool shows them, and when it wakes someone, belongs to the deployment.
+
+### Logs
+
+| Level | Means | Used for |
+|---|---|---|
+| `ERROR` | a person must act | a balance changed by hand; the thread that saves has ended; the ledger stops itself after an `Error`; an error of the ledger for a step; steps that only a person can settle |
+| `WARN` | handled, but worse than normal | the lock or the connection is lost; a group is saved one request at a time; the queue becomes full; a circuit breaker opens; a request that is wrong, or that breaks the writer |
+| `INFO` | one line for each event of the business or change of state | recorded; refused; this copy is the writer, or the spare; shutdown; a circuit breaker closes |
+| `DEBUG` | the inside | size and time of a group, a try that got no answer, a caller that stopped waiting |
+
+- **A change is logged once, and not each request that it hits.** While the ledger is down, there is one `WARN` when the breaker opens. The
+  metrics count the calls.
+- **One problem, one `ERROR`.** The app that knows what to do writes it. For a request that is wrong or breaks the writer that is the caller, so the
+  ledger writes `WARN`, with the stack trace when it breaks.
+- **The thread that saves writes no line for a payment.** The thread of the call does, after the answer. So a slow console does not slow the saving.
+  It also waits for the answer and writes the line when the caller has gone. A repeat writes the line again.
+- **The same id everywhere:** each line about a payment has the field `transfer_id`, in every app. One search shows its whole way.
+- **Never in a log:** names, addresses, account numbers at a bank, amounts, balances, passwords, and the text of a request. The text of
+  an exception can hold them, so the line for a wrong request has the reason and the name of the field, not the message. PostgreSQL adds the whole row
+  to the error of a failed check. The driver leaves that out with `logServerErrorDetail=false`, which every app sets.
+- **Format:** JSON in a deployment, from the setting `logging.structured.format.console=ecs` of Spring Boot, and plain text on a developer's machine. JSON
+  also keeps a line break in a value from looking like a new line of the log.
+
+### Metrics
+
+| Metric | Kind and tags | Says |
+|---|---|---|
+| `grpc.server` | time, by method and status. From Spring | how many calls the writer and the reader get, how long they take, and how many fail |
+| `grpc.client` | the same, from the side that calls. From Spring | what the apps see, with the network |
+| `ledger.requests` | count, by call (`Record` or `Confirm`), request, outcome and reason | recorded, refused, missing, or an error, and why |
+| `ledger.requests.unanswered` | count, by reason: not the writer, queue full, connection lost, caller gone | requests that were not worked out |
+| `ledger.queue.size` | value now | how many wait |
+| `ledger.queue.duration` | time | how long a request waited before its group |
+| `ledger.group.size` | distribution | how many are saved together |
+| `ledger.save.duration` | time, by result: saved, refused by a check, failed | how fast the database saves. A result refused by a check means a second writer, or a change by hand |
+| `ledger.writer.active` | 1 or 0, for each copy | the sum over all copies must be 1 |
+| `ledger.calls` | count, by call and result: recorded, refused, missing, error, no answer, breaker open | what each app got from the ledger |
+| `ledger.breaker.open` | 1 or 0, by target | a breaker is open |
+| `steps.duration` | time, by step, and whether it is the first of its transfer | from the moment a step began to wait to its final answer. The consumer and the job report it |
+| `steps.oldest.age` | time, by step | the oldest step that waits, or 0 |
+| `steps.overdue` | value now, by step | steps that only a person can settle, see [manual confirm](#manual-confirm) |
+| `steps.exhausted` | count, by step | messages whose last try got no answer |
+
+Spring also sends the metrics of the JVM, of the connection pool of each app that has one, of Kafka consumers, and how long the app has run. `jobs` already
+sends `job.turns` and `job.failures`.
+
+- **Names and units** follow OpenTelemetry: lower case with dots, no unit in the name, times in seconds. The metrics that Spring sends keep its names.
+- **Times are sent as a histogram** with limits at 5, 10, 25, 50, 100, 200 and 500 milliseconds and 1, 2, 5, 10, 60 and 300 seconds. So the slowest 1% can be shown over
+  all copies, and the share of answers within 200 ms is exact. An average would hide the slow ones.
+- **Failed calls have a time of their own,** because a fast failure would make the ledger look fast.
+- **Tags have few values,** which are known in advance. An id of a transfer or an account is never one: each new value is a new series to store. Ids
+  are in the logs.
+- **Both `steps` values are read from the database at each export,** by every copy of the scheduler. So a copy that no longer runs the job does not keep
+  an old number. The dashboard takes the highest.
+- **Sent every 10 seconds** by the ledger apps, because the other copy takes over within seconds. The other apps send once a minute.
+- **Counters start at zero** when the app starts, so "none" and "not sent" differ.
+- **Each copy says who it is,** with the name of the app and an id of the copy.
+
+### The dashboard
+
+One page, from what a customer sees down to the cause. Each row shows a signal, and when to look.
+
+| Row | Shows | Look when |
+|---|---|---|
+| Customers | share of `ledger.calls` that got an answer, from `transfer-service` and for the call `Record` | under 99.9% over an hour |
+| | share of `steps.duration` within 1 minute for first steps, and within 10 seconds for the others | under 99.9% over an hour |
+| | `steps.overdue` | above 0: a person must act |
+| | `steps.oldest.age` | over 5 minutes |
+| | `job.turns` of manual confirm that ran, its calls, and `job.failures` | no turn and no `Confirm` call in 15 minutes, any failure, or no data. A turn without Redis counts too, and a long run has no new turn but makes calls. Without the scheduler, the two rows above are empty |
+| Ledger, traffic | `ledger.requests` a second, by outcome | the share of refusals or errors jumps |
+| Ledger, errors | outcome "error" of `ledger.requests` | above 0: the app that calls is wrong |
+| | `ledger.requests.unanswered`, by reason | goes on for more than 1 minute |
+| Ledger, time | `grpc.server` of the methods of the ledger, the middle and the slowest 1%. The health watch stays open for hours, so it is left out | the slowest 1% is over 200 ms |
+| Ledger, how full | `ledger.queue.size` and `ledger.queue.duration` | the wait is over 100 ms, half of the deadline |
+| The writer | sum of `ledger.writer.active` over the copies that still report | 0 for more than 1 minute, or no data. Over 1 for more than 5 minutes: a killed copy can still show its last value before that |
+| | restarts of containers, from Kubernetes, both copies together. A rollout makes new containers, so it does not count | 2 in 10 minutes: a request may break it |
+| | `ledger.save.duration`, refused by a check | above 0 |
+| Reader | `grpc.server` of the reader, and connections in use | the slowest 1% is over 200 ms, or all 5 are in use |
+| Around it | the copy of the database, when there is one: connected, and how far behind | not connected: payments wait |
+| | lag of Debezium and of the consumer, size of the kept log, free disk of the database | the lag grows for 5 minutes, or the disk is 80% full |
+
+- **What should wake a person** is the part "Customers", a writer that is missing, and a copy of the database that payments wait for. The rest explains why.
+- **The numbers are first guesses.** They are set again after the first weeks of real traffic.
+- **The database, Kafka and Debezium** are not our apps. Whoever runs them sends their metrics.
+
 ## Data
 
 - **Ledger database:** `accounts(id, kind, currency)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
@@ -435,6 +524,7 @@ same answers in both places:
 | P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
 | P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 remembered balances, and 5 connections for each reader | The first is the tested value. All are settings |
+| P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |
 
 ## Smaller design that was considered
 

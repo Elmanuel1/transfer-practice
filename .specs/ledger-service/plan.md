@@ -1,11 +1,11 @@
 # Plan: the ledger as its own service
 
-Twenty-three pull requests, each stacked on the one before. 17 to 23 come between 3 and 4, and the others keep their numbers. Each keeps the build green and can be deployed on its own, except 13, see below. The
+Twenty-four pull requests, each stacked on the one before. 17 to 24 come between 3 and 4, and the others keep their numbers. Each keeps the build green and can be deployed on its own, except 13, see below. The
 code they start from is `main` at `07601b4`.
 
 ## Order
 
-1. **1 to 3, 17 to 23, then 4** build the ledger: one app that writes and one that reads. Nothing calls them.
+1. **1 to 3, 17 to 21, 24, 22, 23, then 4** build the ledger: one app that writes and one that reads. Nothing calls them.
 2. **5 to 8** build the waiting step, the consumer and Debezium. No row waits yet.
 3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
    database. Here the behaviour changes.
@@ -30,13 +30,14 @@ Points are an estimate, with 4 as the most for one pull request.
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
 | 19 | Let one copy write, with a lock and a queue | 4 | L36, L37, L38, L41 |
 | 20 | Remember the balances in the writer | 2 | L39 |
-| 21 | Handle a bad request and a slow caller, and send metrics | 3 | L40, L42, L43, L45 |
+| 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
+| 24 | Add the logs and metrics of the ledger | 3 | L43, L48, L49 |
 | 22 | Add the app that reads balances and entries | 3 | L44 |
 | 23 | Test load and failures with one command | 3 | none, only tests |
 | 4 | Let the ledger service say what it has for a request | 2 | L15, L16, L26, L46 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
-| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L18 |
+| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L18, L50 |
 | 8 | Send waiting steps to Kafka with Debezium | 4 | L19, L20 |
 | 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
 | 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
@@ -200,15 +201,32 @@ Points are an estimate, with 4 as the most for one pull request.
   hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
   the request comes again. The signal for both is the number of restarts
 - **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
-- **Metrics:** length of the queue, size of a group, time of a save, groups that a check refused, and whether this copy is the writer. `Metrics` gets a
-  timer and a value that is read. No alarm is defined here
-- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue; each metric
+- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue
+
+### 24. Logs and metrics of the ledger
+
+- **What:** the rows of [logs and metrics](decisions.md#logs-and-metrics) that start with `ledger.`, except the two of the client, which come in 12. The
+  rows with `steps.` come in 7 and 14
+- **`Metrics`** gets a timer, a distribution and a value that is read. A timer has the limits of the histogram. The distribution has its own,
+  1, 5, 20, 100, 200 and 500, for the size of a group
+- **Settings**, in one file of the `metrics` module that each app imports: the histogram for `grpc.server` and `grpc.client`, seconds as the unit, and the id
+  of the copy. How often they are sent is a setting of each app. The metrics of today, such as `exchange.rates.age`, change to seconds too. Nothing reads them yet
+- **`ledger-service`** depends on `metrics`, and imports `Metrics` by name, as it does `Database`. Spring then times each gRPC call by itself
+- **No amounts:** every app with a database sets `logServerErrorDetail=false` for the driver
+- **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` writes the reason of a wrong request and the name of
+  the field, without the message of the exception or the stack trace.
+  The lines of `LedgerServiceImpl` for recorded and refused move to the thread of the call. The existing lines of the other apps get the field too
+- **Documents:** `README.md` says how to turn on JSON, and links to the dashboard table
+- **Tests:** each metric after the event that it counts, with its tags; every counter is there at zero after the start; no tag has an id; two copies, of which
+  the sum of `ledger.writer.active` is 1; a line is valid JSON with `transfer_id`; a payment, a request with a wrong amount, and a save that a check
+  refuses, each with known amounts, leave none of them in the log; a lost connection with 100 callers writes one `WARN`; the histogram has the limit of 200 ms
 
 ### 22. The app that reads
 
 - **Adds:** app `ledger-reader`, with a pool of at most 5 read-only connections for each copy, a setting, so that many reads cannot take the database from
   the writer. It listens on port 9091. Its own database user comes in 16. It has `LedgerController`, and a service and a
-  repository each for `Ledger` and `AccountBalance`. It has no migrations
+  repository each for `Ledger` and `AccountBalance`. It has no migrations. It depends on
+  `metrics`, with the settings of 24
 - **Contract:** `FindBalances` and `FindPosted` move from the service `Ledger` to a new one, `LedgerReader`. No app calls them yet
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder
   between. It gets its own run of the architecture rules, and the null checks cover it
@@ -284,8 +302,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `transfer-consumer`, whose only handler calls `TransferService.carryOut(id)`
 - **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
   entries, update the transfer
-- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the messages whose last try got no
-  answer. Both use the existing `metrics` module
+- **Metrics:** the scheduler reports `steps.oldest.age`, and the consumer `steps.exhausted` and `steps.duration`. For the last, `TransferService.carryOut` returns the
+  step that got its final answer, and since when it waited. So `TransferServiceImpl` needs no sixth dependency. All use the existing `metrics` module
 - **Build rules:** `@KafkaListener` counts as an event consumer, as `@EventListener` does today
 - **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, no fourth try, a
   failure after the last try, and the start of an app with and without a handler
@@ -324,8 +342,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** `LedgerClient` in `clients`: one channel to the writer and one to the reader. The first knows all copies of `ledger-service`, uses `round_robin`, and asks each for the health of `ledger.v1.Ledger`,
   so calls go only to the writer. It has a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
   refused, error, or no answer. It turns a transfer and its step into one of the eight requests. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
-  without its Spring starter, stands before each call, with one for the writer and one for the reader. It counts all calls, errors and missing answers through the `metrics` module.
-  The ledger service reports how long each call took there, because the client stops looking after 200 ms
+  without its Spring starter, stands before each call, with one for the writer and one for the reader. It sends `ledger.calls` and
+  `ledger.breaker.open`, and writes one line when a breaker opens or closes. `grpc.server` says how long each call took in the ledger, because the client stops looking
+  after 200 ms
 - **A writer whose machine is gone:** the connection stays open, and calls to it get no answer. So the client sends a keepalive ping after 10 seconds
   without data, and gives the connection up after 2 more. gRPC has this off by default. The server allows a ping every 5 seconds, because
   its default of 5 minutes would make it close the connection. This changes the settings of `ledger-service` and `ledger-reader` too
@@ -354,6 +373,7 @@ Points are an estimate, with 4 as the most for one pull request.
   gives it a handler that calls `TransferService.confirmWaiting`. Without one, there is no job. So `scheduler` does not
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds and no circuit breaker. `withoutRedis` is `RUN`
+- **Metrics:** `steps.overdue`, read from the database at each export, and `steps.duration` for the steps that the job settles
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first step older than 15 minutes
 - **Statements:** read the steps that have waited for more than 5 minutes, 100 at a time by id; call; for each answer
@@ -361,7 +381,8 @@ Points are an estimate, with 4 as the most for one pull request.
   their limit comes first
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
   just over 15 minutes; the limit of each step; a late hold after the close; the job and the consumer
-  at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step long past its limit is still asked for; a lost message
+  at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step long past its limit is still asked for; a lost message; a first step
+  that the job closes in time is never reported to a person; a second copy that does not run the job reports the same number
 
 ### 15. Old tables
 
@@ -411,7 +432,7 @@ Found on `main` with two independent searches.
 
 The first finds three files that the second misses, because their names join the words. That makes 28 files to change.
 
-For 17 to 23, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change, 1 to remove,
+For 17 to 24, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change, 1 to remove,
 and 3 places in the build that list the apps. `core` has classes of the same names. They stay as they are until 13.
 
 | What | Where | What happens to it |
@@ -452,4 +473,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
 | 17 to 22 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23](#23-test-load-and-failures) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
-| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text. For 17 to 23: four rounds, 34 findings, all fixed |
+| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text. For 17 to 23: six rounds, 53 findings, all fixed |
