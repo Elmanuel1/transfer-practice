@@ -1,0 +1,220 @@
+# Plan: the ledger as its own service
+
+Fifteen pull requests, each stacked on the one before. Each keeps the build green and can be deployed on its own. The
+code they start from is `main` at `07601b4`.
+
+## Order
+
+1. **1 to 4** build the ledger service. Nothing calls it.
+2. **5 to 8** build the waiting step, the consumer and Debezium. No row waits yet.
+3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
+   database. Here the behaviour changes.
+4. **12 and 13** switch to the ledger service.
+5. **14 and 15** remove the old tables, and take the migrations out of the apps.
+
+In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and `WITHDRAW`
+is not needed before 13. Each pull request that changes the API also changes `TASK.md` and the other documents.
+
+## Pull requests
+
+Points are an estimate, with 4 as the most for one pull request.
+
+| # | What it does | Points | Requirements |
+|---|---|---|---|
+| 1 | Move the shared money types to a `money` module | 2 | none, no behaviour change |
+| 2 | Add the contract of the ledger service | 2 | none, not used yet |
+| 3 | Add the ledger service, which records a step | 4 | L12, L13, L14 |
+| 4 | Let the ledger service withdraw a step, and read balances and entries | 3 | L15, L16, L26 |
+| 5 | Add the columns for a waiting step | 2 | none, not used yet |
+| 6 | Add the waiting transfer to the model | 3 | none, not used yet |
+| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L10, L18 |
+| 8 | Send waiting steps to Kafka with Debezium | 4 | L19, L20 |
+| 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
+| 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
+| 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
+| 12 | Add the client of the ledger service | 3 | none, not used yet |
+| 13 | Use the ledger service for all money | 4 | L2, L3, L10, L11, L17, L23 |
+| 14 | Drop the old ledger tables | 1 | none |
+| 15 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
+
+### 1. Shared money types
+
+- **Moves** from `core` to `money`: `Currency`, `LedgerTransaction`, `LedgerEntry`, `LedgerTransactionKind`,
+  `AccountBalance`, `AccountBalanceId`, `Database`, `DbTransaction`, and the exceptions `TooManyDecimalsException`,
+  `InsufficientFundsException` and `UnbalancedLedgerException`. Package names stay.
+- **Changes:** `settings.gradle`, `architecture/build.gradle`, `gradle/coverage.gradle`
+- **Tests:** the existing ones
+
+### 2. Contract
+
+- **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Withdraw`, `FindBalances`, `FindPosted` (streamed)
+- **Rules:** an amount is a string with its currency, never a floating point number. Each enum starts with an unspecified
+  value. The generated package ends in `.generated`, which the build rules already leave out
+- **Dependencies:** gRPC, Protobuf, and the Protobuf Gradle plugin, in the version catalog, lock files and checksums
+- **Tests:** amounts of each currency keep their value and decimals through the contract
+
+### 3. Ledger service: record
+
+- **Adds:** app `ledger-service` with its own database. `V1` creates `accounts`, `balances`, `ledger_transactions`,
+  `ledger_entries`, `refused_transactions`, and our own accounts
+- **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
+  names until 13 and 14. The architecture rules run once for each base package
+- **Classes:** `LedgerGrpcController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
+  `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
+- **Statements:** lock the balances in order; find the transactions and refusals of these ids; then either update the
+  balances and insert the transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when
+  the insert finds the same id, the first answer is read
+- **Build rules:** gRPC joins the list of libraries that services must not use
+- **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then repeated; other amounts;
+  unknown account; a failure between two statements leaves nothing behind
+
+### 4. Ledger service: withdraw and read
+
+- **Statements, withdraw:** lock the balances; find the transactions and refusals. Held: insert the cancel of
+  each currency and update the balance. Neither held nor refused: insert the refusal. Moved, cancelled or refused before:
+  no change, and the first answer again
+- **Tests:** withdraw before and after the hold; the same withdrawal twice; after a refusal; two currencies; both at the same moment; a late hold; a hold with a fee; a list larger
+  than 4 MiB
+
+### 5. Columns for a waiting step
+
+- **Migration `V20`:** add `ledger_step` and `ledger_step_since`, both empty or both set. Replace the route and reason
+  constraints as [decisions.md](decisions.md#data) says: a reason is allowed with `CANCEL` too. Add an index on the waiting
+  rows
+- **Tests:** `UpgradeSpec` on existing rows; `DatabaseRulesSpec` for each combination that is not allowed
+
+### 6. Waiting transfer in the model
+
+- **Adds:** the sealed state `WaitingTransfer`. It has its step and the state it becomes, and gives that state to
+  `TransferMovement` and `customerBalances`. So a waiting `MOVE` pays the receiver, not our account for money in transit
+- **Changes:** `TransferRow.from` and `ReasonCodes.failureOf` lose their `default`, so a state that they do not handle does
+  not compile. A waiting scheduled transfer uses the rate in its row, not the one of the quote
+- **Tests:** each row of the [steps](decisions.md#steps) with each answer; a row restored in each state gives the same ledger
+  transactions; a waiting `MOVE` credits the receiver
+
+### 7. Consumer
+
+- **Adds:** app `transfer-consumer` with `TransferStepListener`, its retry topics and end of round, and
+  `TransferService.carryOut(id)`
+- **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
+  entries, update the transfer
+- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the rounds without an answer. Both
+  use the existing `metrics` module
+- **Build rules:** `@KafkaListener` counts as an event consumer, as `@EventListener` does today
+- **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, end of a round, a
+  failing end of a round
+
+### 8. Debezium
+
+- **Migration `V21`:** a publication with only `id` and `ledger_step`. PostgreSQL only, so H2 skips it
+- **Adds:** the settings of Debezium Server: `column.include.list`, `snapshot.mode=no_data`, no automatic publication, a
+  heartbeat. Rows without a step are sent too, and the consumer skips them
+- **CI:** a job with PostgreSQL, Kafka and Debezium that repeats the four cases of the
+  [probe](dependencies.md#probe), and carries one waiting step from the row to the ledger
+- **To run it:** Debezium's user needs `REPLICATION` and may read the two columns. The process is restarted when it exits
+
+### 9. New transfers
+
+- **Changes:** `TransferServiceImpl.create`. First transaction: lock the quote, find its transfer, insert it as waiting.
+  Second: `carryOut`
+- **Tests:** a crash between the two transactions, refused with `AM04`, the same quote after a refusal, 20 at once. The
+  tests of `TASK.md` line 61 change to the new rule
+- **Removed:** sending a quote again after `422`, see [decisions.md](decisions.md#what-changes-for-the-api)
+
+### 10. Bank events
+
+- **Changes:** `BankEventServiceImpl.receive` saves the event and the step. What happens
+  while a step waits is in [decisions.md](decisions.md#a-bank-event-while-a-step-waits)
+- **Tests:** each order of events, each event with each waiting step, a repeat of an event, the reason while `CANCEL` waits
+
+### 11. Scheduled transfers
+
+- **Changes:** `TransferServiceImpl.sendScheduled` saves the rate and the step. `findDueIds` skips waiting rows
+- **Tests:** a rate that changes between two tries, two copies of the scheduler, a rate below the limit
+
+### 12. Client of the ledger service
+
+- **Adds:** `LedgerClient` in `clients`: one channel, a deadline of 500 ms per call, retries off. Its answers are recorded,
+  refused, error, or no answer
+- **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error
+
+### 13. Switch
+
+- **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
+  from 5 to 4 dependencies. Accounts and the currencies of a quote are read from the ledger. The end of
+  a round changes a first step to `WITHDRAW`
+- **Statements of a step:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
+  step. No transaction is open during a call
+- **Removed** from `core`: the services and repositories of the ledger and the account balances
+- **Tests:** all API tests with a ledger that has its own database. After each one, both sides must agree. Also no answer,
+  a late answer, an error, and a withdrawal for each first step
+
+### 14. Old tables
+
+- **Migration:** drop `ledger_entries`, `ledger_transactions`, `balances`
+- **Tests:** `UpgradeSpec`
+
+### 15. Migrations
+
+- **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
+- **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail
+
+| User | Read | Write |
+|---|---|---|
+| `transfer-service` | users, accounts, quotes, transfers, bank events, exchange rates | insert quotes, transfers, bank events; update the state of transfers; update one column of quotes, only because the lock needs it |
+| `scheduler` | quotes, transfers, exchange rates | update the state of transfers, and the same column of quotes |
+| `transfer-consumer` | quotes, transfers | update the state of transfers, and the same column of quotes |
+| `exchange-rates` | exchange rates | insert exchange rates |
+| `ledger-service` | all tables of its database | insert transactions, entries, refusals; update the two amounts of a balance |
+| Debezium | two columns of transfers | none |
+| `migrations` | all | owns the tables |
+
+## Existing code
+
+Found on `main` with two independent searches.
+
+| Search | Files in production code |
+|---|---|
+| First: uses of the ledger and balance types and their exceptions | 27 |
+| Second: the words ledger and balance | 26 |
+| Only in the second | 2: `AccountRepositoryImpl` reads the currencies from `balances`. `Account` only names them in a comment |
+
+The first finds three files that the second misses, because their names join the words. That makes 28 files to change.
+
+| What | Where | What happens to it |
+|---|---|---|
+| Ledger and balance services and repositories | 8 files in `core` | removed in 13 |
+| Ledger and balance types | 7 files in `core` | shared ones move in 1, `TransferMovement` and `PostedEntry` stay |
+| Transfer states and service | 6 files in `core` | changed in 6, 9, 11 and 13 |
+| Account API | 3 files in `transfer-service` | changed in 13 |
+| One transaction for transfer and money | create, scheduled send, bank event | split in 9, 10 and 11 |
+| Foreign keys from the ledger to `transfers` and `accounts` | `V3` lines 11 and 21, `V11` line 7, `V16` line 26 | gone in 14. The ledger has its own to its accounts |
+| Tests that need the ledger | 16 classes: the 14 that extend `ApiSpecification`, `RestartSpec`, `SchedulerApplicationSpec` | changed in 13 |
+
+**Reused:** `TransferMovement`, `Database`, `metrics`, the ISO reason codes, the test fixtures. `jobs` runs work on a
+timer, so it does not fit a consumer.
+
+## Security check
+
+| Connection or data | Now | Before a deployment |
+|---|---|---|
+| Apps to the ledger | plain gRPC on a private port | mutual TLS, and only our apps may call |
+| Apps and Debezium to PostgreSQL | as today | TLS with a checked certificate. Debezium's default, `prefer`, falls back to plain text |
+| Apps and Debezium to Kafka | plain, for tests only | TLS and a user per app |
+| Passwords | environment variables, none in the repository | the same |
+| Message to Kafka | only an id and a step | the same |
+| Call to the ledger | account ids and amounts, no names or addresses | the same |
+| Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
+| New libraries | fixed versions, checksums, and the existing scan in CI | the same |
+
+## Audit of this plan
+
+| Checked against | Result |
+|---|---|
+| Two searches of the code | PASS, see above |
+| Rules of the build: layers, 5 dependencies, 200 lines, one repository per service, no unused methods | PASS. Two lists get stricter, in 3 and 7. None is loosened |
+| Published docs of each dependency | PASS. What the docs do not say was tested |
+| Industry practice | PASS. One departure, with its reason, in the [ADR](adr/0001-split-the-ledger.md) |
+| Security | PASS for local use. The gaps before a deployment are listed above |
+| Each requirement has a pull request | PASS |
+| A separate reviewer, against the code | 20 findings, 4 of them serious. All are fixed in this text |
