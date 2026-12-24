@@ -19,7 +19,10 @@ money: `HOLD`, or `MOVE` for a transfer that was not scheduled. A *round* is one
 | L7 | While a transfer waits for a step, the scheduler shall skip it. | 11 |
 | L8 | When a message arrives for a waiting transfer, the consumer shall carry out the step that the row has at that moment. | 7 |
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 10 seconds, 30 seconds and 5 minutes. | 7 |
-| L10 | If a round ends without an answer, then the consumer shall start another one, and shall change a first step to `WITHDRAW`. | 7, 13 |
+| L10 | If the ledger answers no try of a round, and the step has waited for less than 1 hour, then the consumer shall start a new round for it. | 7 |
+| L27 | When the consumer starts a new round for a first step, it shall ask the ledger to withdraw that step. | 13 |
+| L28 | If the ledger answers no try of a round, and the step has waited for 1 hour or more, then the consumer shall stop, keep the transfer waiting, write an `ERROR` log and count it in a metric. | 7 |
+| L29 | When a person sends a stopped step again, the consumer shall carry it out in a new round. | 7 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
 | L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
 | L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
@@ -46,7 +49,7 @@ Targets to confirm with the first measurements. The project has no traffic yet.
 | New transfers that get the ledger's answer in the request | 99.9% |
 | Bank events and payment dates carried out within 10 seconds, while the ledger is up | 99.9% |
 | New transfers without an answer in the request carried out within 30 seconds, while the ledger is up | 99.9% |
-| Oldest waiting step | under 6 minutes after an outage ends. Over 15 minutes, a person looks |
+| Oldest waiting step | under 6 minutes after an outage of less than 1 hour ends. Over 15 minutes, a person looks |
 
 The apps only report the metrics. Alarms belong to the deployment.
 

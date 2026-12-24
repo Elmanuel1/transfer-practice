@@ -27,13 +27,13 @@ Points are an estimate, with 4 as the most for one pull request.
 | 4 | Let the ledger service withdraw a step, and read balances and entries | 3 | L15, L16, L26 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
-| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L10, L18 |
+| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L10, L18, L28, L29 |
 | 8 | Send waiting steps to Kafka with Debezium | 4 | L19, L20 |
 | 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
 | 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
 | 12 | Add the client of the ledger service | 3 | none, not used yet |
-| 13 | Use the ledger service for all money | 4 | L2, L3, L10, L11, L17, L23 |
+| 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23, L27 |
 | 14 | Drop the old ledger tables | 1 | none |
 | 15 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
 
@@ -101,11 +101,12 @@ Points are an estimate, with 4 as the most for one pull request.
   `TransferService.carryOut(id)`
 - **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
   entries, update the transfer
-- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the rounds without an answer. Both
+- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the rounds without an answer
+  and the steps it stopped. Both
   use the existing `metrics` module
 - **Build rules:** `@KafkaListener` counts as an event consumer, as `@EventListener` does today
 - **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, end of a round, a
-  failing end of a round
+  failing end of a round, a step that stops after 1 hour, and the same step sent again
 
 ### 8. Debezium
 

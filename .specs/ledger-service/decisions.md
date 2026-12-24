@@ -34,7 +34,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
 | D4 | Retries | Debezium on the `transfers` table is the only path. No outbox table, no retry in the request or the scheduler, and gRPC retries are off |
 | D5 | Repeats | A step has one answer, forever, also a refusal. The same step with other amounts is an error |
-| D6 | Giving up | The transfer asks the ledger to withdraw the first step. Without an answer it keeps waiting |
+| D6 | Giving up | The transfer asks the ledger to withdraw the first step. The tries stop after 1 hour, and then a person decides |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
 | D8 | Names of steps | The ledger movement. The status says whether the transfer is scheduled |
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
@@ -84,7 +84,7 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 | recorded | done now or before | moves on |
 | refused | too little money, or withdrawn before | `REJECTED` |
 | error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric. A person must act |
-| none | too late, or not reachable | keeps waiting, and is tried again |
+| none | too late, or not reachable | keeps waiting, and is tried again for up to 1 hour |
 
 When a step is withdrawn that was refused before, the first reason stays.
 
@@ -100,6 +100,10 @@ A round is one message and its repeats.
    row, and skips it when the step is done.
 3. After the last try, a first step changes to `WITHDRAW`. Any other step is saved again as it is. Both are row changes,
    so Debezium sends a new message, and the next round starts.
+4. When the step has waited for 1 hour, a setting, no new round starts. The transfer keeps its status and its step, because
+   without an answer nobody knows where the money is. An `ERROR` log and a metric call a person.
+5. Once the ledger works again, the person saves the waiting rows again with the command in row 1k of
+   [dependencies.md](dependencies.md). Each gets a new round. The ids are the same, so no money moves twice.
 
 A message has only the id and the step. Order does not matter, because the row says what to do.
 
