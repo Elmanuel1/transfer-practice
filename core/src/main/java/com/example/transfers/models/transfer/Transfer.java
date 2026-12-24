@@ -1,7 +1,7 @@
 package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.TransferNotFoundException;
-import com.example.transfers.models.account.BalanceId;
+import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
@@ -45,8 +45,8 @@ public sealed interface Transfer permits ScheduledTransfer, CancelledTransfer, B
     }
 
     /** The balances that this transfer changes. A bank is on the other side, unless it says otherwise. */
-    default List<BalanceId> customerBalances() {
-        return List.of(new BalanceId(order().accountId(), order().currency()));
+    default List<AccountBalanceId> customerBalances() {
+        return List.of(new AccountBalanceId(order().accountId(), order().currency()));
     }
 
     default boolean isConverted() {

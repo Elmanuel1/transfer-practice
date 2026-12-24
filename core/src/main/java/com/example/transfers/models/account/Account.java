@@ -6,21 +6,21 @@ import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.user.User;
 import java.util.List;
 
-/** A customer's account, with one balance for each currency it holds. */
-public record Account(String id, User user, Bank bank, List<Balance> balances) {
+/** A customer's account, with the currencies it holds. It has one balance for each. */
+public record Account(String id, User user, Bank bank, List<Currency> currencies) {
 
     public Account {
-        balances = List.copyOf(balances);
+        currencies = List.copyOf(currencies);
     }
 
     public void requireCurrency(Currency expected) {
-        if (balances.stream().map(Balance::currency).noneMatch(expected::equals)) {
+        if (!currencies.contains(expected)) {
             throw new CurrencyMismatchException(id, expected.name());
         }
     }
 
     /** What it receives when nobody says: its only currency, or, when it holds several, the one that was sent. */
     public Currency receives(Currency sent) {
-        return balances.size() == 1 ? balances.getFirst().currency() : sent;
+        return currencies.size() == 1 ? currencies.getFirst() : sent;
     }
 }

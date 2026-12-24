@@ -1,7 +1,7 @@
 package com.example.transfers.models.ledger;
 
 import com.example.transfers.exception.UnbalancedLedgerException;
-import com.example.transfers.models.account.BalanceId;
+import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
 import java.util.List;
@@ -27,12 +27,12 @@ public record LedgerTransaction(
         }
     }
 
-    public boolean concerns(BalanceId balance) {
+    public boolean concerns(AccountBalanceId balance) {
         return currency == balance.currency()
                 && entries.stream().map(LedgerEntry::accountId).anyMatch(balance.accountId()::equals);
     }
 
-    public BigDecimal amountFor(BalanceId balance) {
+    public BigDecimal amountFor(AccountBalanceId balance) {
         return entries.stream()
                 .filter(entry -> entry.accountId().equals(balance.accountId()))
                 .map(LedgerEntry::amount)

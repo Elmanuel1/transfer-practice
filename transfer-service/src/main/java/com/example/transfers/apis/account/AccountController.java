@@ -1,6 +1,7 @@
 package com.example.transfers.apis.account;
 
 import com.example.transfers.services.account.AccountService;
+import com.example.transfers.services.accountbalance.AccountBalanceService;
 import com.example.transfers.services.ledger.LedgerService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -15,11 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 class AccountController {
 
     private final AccountService accounts;
+    private final AccountBalanceService balances;
     private final LedgerService ledger;
 
     @GetMapping("/{id}")
     AccountResponse find(@PathVariable String id) {
-        return AccountResponse.from(accounts.find(id));
+        return AccountResponse.from(accounts.find(id), balances.findAll(id));
     }
 
     @GetMapping("/{id}/ledger")

@@ -82,7 +82,7 @@ number of copies. `exchange-rates` fetches the rates, so a slow provider never h
 together. Only `transfer-service` has Flyway, so two apps never change the tables at the same moment. Another app that
 starts before the tables exist logs an error and tries again.
 
-**Structure**: a folder per layer, and in it a folder per entity: `account`, `ledger`, `quote`, `transfer` and
+**Structure**: a folder per layer, and in it a folder per entity: `account`, `accountbalance`, `ledger`, `quote`, `transfer` and
 `exchangerate`. `models`
 and `apis` also have `bankevent`, for the banks' formats. Architecture tests fail the build when a class is anywhere
 else, so `services.ledger` is the only place for `LedgerService`. One transaction still spans several entities (R5, R9,
@@ -91,17 +91,17 @@ R10); the services pass its `tx` along.
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
   transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer` or
   a `CompletedTransfer`, with one type per state, and each owns the moves that are legal from it. `LedgerTransaction`
-  is one balanced movement of money, and `Balance.afterAll` owns the balance rules: what each movement does to posted and
-  held. An `Account` has one `Balance` per currency. `TransferOutcome` is the result of a step: the transfer and its
+  is one balanced movement of money, and `AccountBalance.afterAll` owns the balance rules: what each movement does to posted and
+  held. An `Account` knows which currencies it holds, and has one `AccountBalance` for each. `TransferOutcome` is the result of a step: the transfer and its
   ledger transactions. `TransferMovement` has the ledger entries of every step.
   `QuoteRow` and `TransferRow` are the flat rows.
 - `services`: `QuoteService` prices an order at the rate of the moment and saves the quote. `TransferService` creates
   transfers from quotes and sends the scheduled ones, and `BankEventService` applies what a bank reports to them. `LedgerService`
-  records each movement together with the new balance, and `AccountService` reads accounts, and locks and saves their
-  balances. Each uses only its own repository, and only `LedgerService` changes a balance. Each is an interface with one hidden `Impl`. Architecture
+  records each movement together with the new balance, and `AccountService` reads accounts, and `AccountBalanceService`
+  reads, locks and saves their balances. Each uses only its own repository, and only `LedgerService` changes a balance. Each is an interface with one hidden `Impl`. Architecture
   tests require that, and exactly one repository per service.
 - `repositories`: one interface per entity, with its SQL in a hidden `Impl`. A ledger transaction and its entries are
-  one entity.
+  one entity. A balance is not part of its account: it is locked and changed on its own.
   A transfer is read together with its quote, with a join, because it means nothing without it.
 - `clients`: what we ask of others, behind an interface. `ExchangeRateCache` keeps copies of the rates in
   Redis, with the `cache` module. In `exchange-rates`, `ExchangeRateProvider` fetches them; `FileExchangeRateProvider` reads a file, and a real
@@ -114,7 +114,7 @@ R10); the services pass its `tx` along.
 - `exception`: one class per failure, and the handler that maps them to HTTP.
 - Next likely requirement, a new event type: one enum value, a `switch` case the compiler demands for each state that
   accepts events, and one method on the state it is legal from. A new kind of movement also needs a
-  `LedgerTransactionKind`, a case in `Balance.afterAll` and a migration.
+  `LedgerTransactionKind`, a case in `AccountBalance.afterAll` and a migration.
 
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `balances(account_id + currency primary key,
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,

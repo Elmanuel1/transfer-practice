@@ -1,7 +1,7 @@
 package com.example.transfers
 
-import com.example.transfers.models.account.Balance
-import com.example.transfers.models.account.BalanceId
+import com.example.transfers.models.accountbalance.AccountBalance
+import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
@@ -27,7 +27,7 @@ class Samples {
         new Quote('qt', 'key', bank, order, price, expiresAt)
     }
 
-    static Balance balance(BigDecimal posted, BigDecimal held, Currency currency = USD) {
-        new Balance(new BalanceId('acc', currency), posted, held)
+    static AccountBalance balance(BigDecimal posted, BigDecimal held, Currency currency = USD) {
+        new AccountBalance(new AccountBalanceId('acc', currency), posted, held)
     }
 }

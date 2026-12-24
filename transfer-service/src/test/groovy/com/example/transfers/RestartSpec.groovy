@@ -5,7 +5,7 @@ import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.bankevent.BankEvent
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.transfer.TransferStatus
-import com.example.transfers.services.account.AccountService
+import com.example.transfers.services.accountbalance.AccountBalanceService
 import com.example.transfers.services.ledger.LedgerService
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.bankevent.BankEventService
@@ -39,7 +39,7 @@ class RestartSpec extends Specification {
         then:
         after.getBean(QuoteService).create('key', order, Instant.now()).id() == quote.id()
         after.getBean(TransferService).create(quote.id(), Instant.now()).with { [it.status(), it.reasonCode()] } == [TransferStatus.RETURNED, 'AC04']
-        after.getBean(AccountService).find('acc_1').balances().find { it.currency() == Currency.USD }.posted() == 997
+        after.getBean(AccountBalanceService).findAll('acc_1').find { it.currency() == Currency.USD }.posted() == 997
         after.getBean(LedgerService).findPosted('acc_1')*.amount() == [300, -303]
 
         cleanup:

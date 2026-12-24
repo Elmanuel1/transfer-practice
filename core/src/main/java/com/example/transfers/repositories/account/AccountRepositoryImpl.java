@@ -1,16 +1,12 @@
 package com.example.transfers.repositories.account;
 
-import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.AccountNotFoundException;
 import com.example.transfers.models.account.Account;
-import com.example.transfers.models.account.Balance;
-import com.example.transfers.models.account.BalanceId;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.user.User;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -18,25 +14,13 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 class AccountRepositoryImpl implements AccountRepository {
 
-    private static final String SELECT_BALANCES =
-            """
-            SELECT account_id, currency, posted_balance, held_amount
-            FROM balances
-            WHERE account_id = :id
-            """;
-
-    private static final RowMapper<Balance> BALANCE = (row, rowNumber) -> new Balance(
-            new BalanceId(row.getString("account_id"), Currency.valueOf(row.getString("currency"))),
-            row.getBigDecimal("posted_balance"),
-            row.getBigDecimal("held_amount"));
-
     private final JdbcClient jdbc;
 
     @Override
     public Account findById(String id) {
-        List<Balance> balances = jdbc.sql(SELECT_BALANCES + "ORDER BY currency")
+        List<Currency> currencies = jdbc.sql("SELECT currency FROM balances WHERE account_id = :id ORDER BY currency")
                 .param("id", id)
-                .query(BALANCE)
+                .query((row, rowNumber) -> Currency.valueOf(row.getString("currency")))
                 .list();
         return jdbc.sql(
                         """
@@ -56,31 +40,8 @@ class AccountRepositoryImpl implements AccountRepository {
                                 row.getString("town"),
                                 row.getString("country")),
                         Bank.valueOf(row.getString("bank")),
-                        balances))
+                        currencies))
                 .optional()
                 .orElseThrow(() -> new AccountNotFoundException(id));
-    }
-
-    @Override
-    public Balance findBalanceForUpdate(DbTransaction tx, BalanceId id) {
-        return jdbc.sql(SELECT_BALANCES + "AND currency = :currency FOR UPDATE")
-                .param("id", id.accountId())
-                .param("currency", id.currency().name())
-                .query(BALANCE)
-                .single();
-    }
-
-    @Override
-    public void updateBalance(DbTransaction tx, Balance balance) {
-        jdbc.sql(
-                        """
-                        UPDATE balances SET posted_balance = :posted, held_amount = :held
-                        WHERE account_id = :id AND currency = :currency
-                        """)
-                .param("posted", balance.posted())
-                .param("held", balance.held())
-                .param("id", balance.id().accountId())
-                .param("currency", balance.currency().name())
-                .update();
     }
 }
