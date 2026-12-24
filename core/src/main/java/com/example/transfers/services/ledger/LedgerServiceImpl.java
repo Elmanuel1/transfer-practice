@@ -1,6 +1,7 @@
 package com.example.transfers.services.ledger;
 
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.exception.InsufficientFundsException;
 import com.example.transfers.models.account.Account;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.ledger.LedgerTransaction;
@@ -26,7 +27,11 @@ class LedgerServiceImpl implements LedgerService {
             return;
         }
         for (AccountBalance balance : locked) {
-            balances.save(tx, balance.afterAll(transactions));
+            AccountBalance after = balance.afterAll(transactions);
+            if (after.isOverdrawn()) {
+                throw new InsufficientFundsException(after.id().accountId(), after.currency().name());
+            }
+            balances.save(tx, after);
         }
         ledger.insertAll(tx, transactions);
     }

@@ -44,12 +44,14 @@ class LedgerServiceImpl implements LedgerService {
                 }
                 LedgerRules.requireKnownAccounts(request, customers, ourOwn);
                 LedgerRules.requireOnlyItsOwnHolds(request, customers, ledger.findAllByIds(request.parentIds()));
-                if (!request.senderHasEnough(customers)) {
+                List<AccountBalance> newBalances = request.newBalances(customers);
+                LedgerRules.requireHoldCanEnd(request, newBalances);
+                if (newBalances.stream().anyMatch(AccountBalance::isOverdrawn)) {
                     ledger.insertRefusal(tx, request, RefusalReason.INSUFFICIENT_FUNDS);
                     log.info("Refused {}, there is too little money", request.transactionIds());
                     return new LedgerAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS);
                 }
-                balances.saveAll(tx, request.newBalances(customers));
+                balances.saveAll(tx, newBalances);
                 ledger.insertAll(tx, request.transactions());
                 log.info("Recorded {}", request.transactionIds());
                 return new LedgerAnswer.Recorded();

@@ -44,4 +44,11 @@ public final class LedgerRules {
             }
         }
     }
+
+    /** A refusal is for good, so a wrong amount next to the end of a hold must not refuse both. */
+    public static void requireHoldCanEnd(LedgerRequest request, List<AccountBalance> newBalances) {
+        if (!request.parentIds().isEmpty() && newBalances.stream().anyMatch(AccountBalance::isOverdrawn)) {
+            throw new InvalidLedgerRequestException(Field.AMOUNT, request.transferId());
+        }
+    }
 }

@@ -1,7 +1,5 @@
 package com.example.ledger.models.ledger;
 
-import com.example.ledger.exception.InvalidLedgerRequestException;
-import com.example.transfers.exception.InsufficientFundsException;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.ledger.LedgerTransaction;
@@ -37,19 +35,6 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
 
     public boolean isSameAs(List<LedgerTransaction> recorded) {
         return Set.copyOf(transactions).equals(Set.copyOf(recorded));
-    }
-
-    /** Throws for a request that finishes a hold: a refusal is for good, and would block that hold. */
-    public boolean senderHasEnough(List<AccountBalance> customers) {
-        try {
-            newBalances(customers);
-            return true;
-        } catch (InsufficientFundsException tooLittle) {
-            if (!parentIds().isEmpty()) {
-                throw new InvalidLedgerRequestException(transferId, tooLittle);
-            }
-            return false;
-        }
     }
 
     /** What the sender has after this request, and the receiver when that is a customer too. */
