@@ -47,9 +47,10 @@ class ExchangeRateServiceSpec extends Specification {
         1 * cache.save(newest) >> new CacheResult.Done()
 
         where:
-        inCache   | cached
-        'not'     | new CacheResult.Missing()
-        'too old' | new CacheResult.Found(rate(0.92, 11))
+        inCache      | cached
+        'not'        | new CacheResult.Missing()
+        'too old'    | new CacheResult.Found(rate(0.92, 11))
+        'unreadable' | new CacheResult.Unreadable(new NumberFormatException('abc'))
     }
 
     def "when the cache cannot be read, the rate comes from the database, and is not saved to the cache"() {

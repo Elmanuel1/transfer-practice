@@ -291,18 +291,20 @@ The `exchange-rates` app fetches them every minute and saves them. `ExchangeRate
 in the database. No quote ever waits for the provider. `FileExchangeRateProvider` stands in for a real one, which
 replaces that one class.
 
-**What if Redis is down, or has an old rate?**
+**What if Redis is down, or has an old or unreadable rate?**
 Down: the rate comes from the database, and the log says so. Old: after each save, all copies in Redis are
 deleted. When that fails 4 times, a metric counts it, and the old rate is used for at most 60 more seconds. The copy then
-expires.
+expires. Unreadable: the rate comes from the database and replaces the copy, with a warning in the log.
 
 **Why delete the copy, and not write the new rate over it?**
 Two writers could end in the wrong order and leave the old rate in Redis. After a delete, the next lookup reads the
-newest row.
+newest row. One case is left: a lookup that read the old row before the save can write it to Redis after the delete. That
+copy is used for at most 60 seconds from then.
 
 **What if the provider stops answering?**
 The last rates count until 10 minutes after the provider published them, and then quotes between two currencies get `503`. The metric
-`exchange.rates.age` grows all that time, so the alarm comes before the customers notice.
+`exchange.rates.age` grows all that time. The app only sends it: the monitoring needs an alarm on it, at 5 minutes, to warn
+before quotes stop. `NOTES.md` lists the alarms to set.
 
 **Where is the 1% fee set?**
 `transfers.fee-rate` in `core.properties`. An app does not start when it is missing, below 0, or 1

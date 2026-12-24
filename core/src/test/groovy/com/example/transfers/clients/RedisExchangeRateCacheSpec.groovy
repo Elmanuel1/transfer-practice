@@ -6,6 +6,7 @@ import org.springframework.dao.DataAccessException
 import org.springframework.data.redis.RedisConnectionFailureException
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 
@@ -45,6 +46,19 @@ class RedisExchangeRateCacheSpec extends Specification {
         expect:
         cache.save(rate) instanceof CacheResult.Unavailable
         cache.deleteAll([rate]) instanceof CacheResult.Unavailable
+    }
+
+    def "a copy of #value is unreadable, and Redis is not down"() {
+        given:
+        def redis = Stub(StringRedisTemplate) {
+            opsForValue() >> Stub(ValueOperations) { get('exchange-rate:USD:EUR') >> value }
+        }
+
+        expect:
+        new RedisExchangeRateCache(redis, PROPERTIES).find(USD, EUR) instanceof CacheResult.Unreadable
+
+        where:
+        value << ['', 'abc', '0.92', '0.92 today now', '0 2026-01-01T12:00:00Z 2026-01-01T12:00:00Z']
     }
 
     def "a delete that works after #failures failures is #result.simpleName"() {

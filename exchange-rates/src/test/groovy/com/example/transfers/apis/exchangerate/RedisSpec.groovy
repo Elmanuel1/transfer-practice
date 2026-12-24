@@ -7,10 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.scheduling.config.ScheduledTaskHolder
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Requires
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
 
@@ -45,6 +47,16 @@ class RedisSpec extends Specification {
 
     @Autowired
     JdbcClient jdbc
+
+    @Autowired
+    ScheduledTaskHolder timers
+
+    // The app runs the job once at its start. Until that ends, it can delete what a test has just cached.
+    def setup() {
+        new PollingConditions(timeout: 20).eventually {
+            assert timers.scheduledTasks.every { it.nextExecution() != null }
+        }
+    }
 
     def "a rate is cached for a minute, and a changed one counts at once"() {
         given:

@@ -12,10 +12,12 @@ import com.example.transfers.services.exchangerate.ExchangeRateService;
 import io.micrometer.core.instrument.Counter;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -26,24 +28,21 @@ class ExchangeRateJob implements Job {
     private final ExchangeRateProvider provider;
     private final ExchangeRateService rates;
     private final ExchangeRateCache cache;
+    private final Metrics metrics;
     private final Counter failedInvalidations;
 
-    // The oldest one, so one pair that the provider stopped updating shows too. Until the first save, the start: an app
-    // that never gets a rate must show too.
-    private final AtomicReference<Instant> oldestPublished = new AtomicReference<>(Instant.now());
+    // The oldest one, so one pair that the provider stopped updating shows too.
+    private final AtomicReference<@Nullable Instant> oldestPublished = new AtomicReference<>();
 
     ExchangeRateJob(RateSourceProperties source, ExchangeRateProvider provider, ExchangeRateService rates, ExchangeRateCache cache, Metrics metrics) {
         this.source = source;
         this.provider = provider;
         this.rates = rates;
         this.cache = cache;
+        this.metrics = metrics;
         failedInvalidations = metrics.counter(
                 "exchange.rates.invalidation.failures",
                 "Fetches after which the old rates could not be deleted from the cache");
-        metrics.age(
-                "exchange.rates.age",
-                "Time since the provider published the oldest of the rates in use",
-                oldestPublished::get);
     }
 
     @Override
@@ -70,7 +69,15 @@ class ExchangeRateJob implements Job {
         }
         // Saved first: a lookup between a delete and the save would put the old rate back in the cache.
         rates.save(fetched);
-        fetched.stream().map(ExchangeRate::publishedAt).min(Comparator.naturalOrder()).ifPresent(oldestPublished::set);
+        Instant oldest = Collections.min(fetched.stream().map(ExchangeRate::publishedAt).toList());
+        // Sent from the first save on. After a restart nothing here knows how old the rates are, and a guess could hide
+        // an outage.
+        if (oldestPublished.getAndSet(oldest) == null) {
+            metrics.age(
+                    "exchange.rates.age",
+                    "Time since the provider published the oldest of the rates in use",
+                    () -> Objects.requireNonNull(oldestPublished.get()));
+        }
         if (cache.deleteAll(fetched) instanceof Unavailable(RuntimeException cause)) {
             failedInvalidations.increment();
             log.warn("The old rates in the cache are used until they expire", cause);

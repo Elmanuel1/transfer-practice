@@ -13,6 +13,9 @@ public sealed interface CacheResult {
 
     record Missing() implements Read {}
 
+    /** Someone else wrote it, or an earlier version of the app. The cache itself works. */
+    record Unreadable(RuntimeException cause) implements Read {}
+
     record Done() implements Write {}
 
     record Unavailable(RuntimeException cause) implements Read, Write {}

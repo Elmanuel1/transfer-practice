@@ -2,7 +2,10 @@ package com.example.transfers.config;
 
 import java.time.Duration;
 
-/** Make it a bean, and it runs. Of several copies of the app, one runs it at a time. */
+/**
+ * Make it a bean, and it runs. Of several copies of the app, one runs it at a time. The exception is an outage of Redis
+ * during a run: another copy can then start before this one ends. A job that must never overlap has to check that itself.
+ */
 public interface Job {
 
     /** The same in every copy, and different from every other job that uses the same Redis. */

@@ -42,7 +42,7 @@ class JobRunnerSpec extends Specification {
         WithoutRedis.SKIP | 0
     }
 
-    // The next two run in CI, and here when TEST_REDIS_URL has the address of a Redis.
+    // The next four run in CI, and here when TEST_REDIS_URL has the address of a Redis.
     @Requires({ env.TEST_REDIS_URL })
     def "of two copies one runs the job, and the lease ends before the next run"() {
         given:
@@ -84,6 +84,54 @@ class JobRunnerSpec extends Specification {
         runs.get() == 3
     }
 
+    @Requires({ env.TEST_REDIS_URL })
+    def "a run that takes longer than the lease keeps it, and no other copy starts"() {
+        given:
+        def redis = connected(realRedis())
+        def every = Duration.ofMillis(500)
+        def slow = new JobRunner(redis, new Metrics(registry), job(name, every, WithoutRedis.SKIP) { runs.incrementAndGet(); sleep(1500) })
+        def other = copy(redis, name, every)
+
+        when:
+        def running = Thread.start { slow.run() }
+        sleep(200)
+        5.times { other.run(); sleep(200) }
+        running.join()
+
+        then:
+        runs.get() == 1
+        turns('held-by-another-copy') == 5
+        lostRenewals() == 0
+
+        when: "it is not renewed after the run"
+        sleep(500)
+        other.run()
+
+        then:
+        runs.get() == 2
+    }
+
+    @Requires({ env.TEST_REDIS_URL })
+    def "a run that lost its lease leaves that of the other copy alone, and is counted"() {
+        given:
+        def redis = connected(realRedis())
+        def key = "job-lease:$name" as String
+
+        when:
+        new JobRunner(redis, new Metrics(registry), job(name, Duration.ofMillis(500), WithoutRedis.SKIP) {
+            redis.opsForValue().set(key, 'another copy', Duration.ofHours(1))
+            sleep(400)
+        }).run()
+
+        then:
+        lostRenewals() >= 1
+        redis.opsForValue().get(key) == 'another copy'
+        redis.getExpire(key) > 3500
+
+        cleanup:
+        redis.delete(key)
+    }
+
     def "a job that fails is counted, and the next run tries again"() {
         given:
         def runner = new JobRunner(connected(connections), new Metrics(registry),
@@ -123,6 +171,10 @@ class JobRunnerSpec extends Specification {
 
     private double turns(String result) {
         registry.get('job.turns').tags('job', name, 'result', result).counter().count()
+    }
+
+    private double lostRenewals() {
+        registry.get('job.lease.renewal.failures').tag('job', name).counter().count()
     }
 
     private LettuceConnectionFactory realRedis() {

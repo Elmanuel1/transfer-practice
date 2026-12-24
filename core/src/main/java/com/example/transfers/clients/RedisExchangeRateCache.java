@@ -1,11 +1,13 @@
 package com.example.transfers.clients;
 
 import com.example.transfers.config.ExchangeRateProperties;
+import com.example.transfers.exception.ExchangeRatesUnavailableException;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.exchangerate.ExchangeRate;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.retry.RetryPolicy;
@@ -40,6 +42,11 @@ class RedisExchangeRateCache implements ExchangeRateCache {
                     new ExchangeRate(from, to, new BigDecimal(parts[0]), Instant.parse(parts[1]), Instant.parse(parts[2])));
         } catch (DataAccessException exception) {
             return new CacheResult.Unavailable(exception);
+        } catch (NumberFormatException
+                | IndexOutOfBoundsException
+                | DateTimeParseException
+                | ExchangeRatesUnavailableException exception) {
+            return new CacheResult.Unreadable(exception);
         }
     }
 

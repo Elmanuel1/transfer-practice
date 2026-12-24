@@ -30,7 +30,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
-where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` and two tests of
+where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` and four tests of
 `JobRunnerSpec` run only with the address of a Redis in `TEST_REDIS_URL`, as in CI.
 
 ## Plan
@@ -195,12 +195,14 @@ quote the price that was promised.
 the history. A rate that cannot be right (zero or less, a million or more, more than 18 decimals) is left out with an
 error in the log. A lookup reads Redis, then the newest row, and keeps that in Redis for 60 seconds
 (`exchange-rates.cache-for`). The provider's own time for a rate, `published_at`, decides
-which one is the newest and how old it is. One from the future is left out. A rate that was published more than 10 minutes ago is refused (`exchange-rates.max-age`), also when it was fetched just now: a quote then gets `503`,
+which one is the newest and how old it is. One that is more than a minute ahead of our clock at the fetch is
+left out, because clocks differ a little. A lookup checks only that a rate is not too old, not that it is ahead. A rate that was published more than 10 minutes ago is refused (`exchange-rates.max-age`), also when it was fetched just now: a quote then gets `503`,
 and a scheduled transfer that needs a rate waits.
 
 Of several copies of the app, one fetches: before each fetch a copy takes a lease in Redis, for 90% of
 `exchange-rates.fetch-every`. It does not give it back, so another copy whose timer runs a few seconds later skips its
-turn too. When the copy that has it stops, another one fetches once the lease ends. Without Redis every copy fetches, because two
+turn too. While the job runs, the copy renews its lease, so a slow run stays the only one. When the copy that has it stops, another one fetches once the lease ends. When
+Redis fails during a run, the lease can end before the run does, and another copy can start: a metric counts it. Without Redis every copy fetches, because two
 fetches do no harm and none would stop the quotes.
 
 The `jobs` module does this for every class that implements `Job`: such a class has a name, the time between two runs, what to do
@@ -213,9 +215,13 @@ one costs a single read of the database every minute. A delete is tried 4 times.
 rates count until their copies expire, so for at most 60 seconds, and the next run deletes them again. The same
 happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
 writes it to Redis just after the delete. Each call to the cache returns a
-`CacheResult`: `Found`, `Missing` or `Unavailable` for a read, `Done` or `Unavailable` for a write. So nobody can mistake a
+`CacheResult`: `Found`, `Missing`, `Unreadable` or `Unavailable` for a read, `Done` or `Unavailable` for a write. So nobody can mistake a
 Redis that is down for a rate that is not cached, and code that ignores the result does not compile. A lookup then logs a
-warning and reads the database, and the job counts the failed delete.
+warning and reads the database, and the job counts the failed delete. A copy that cannot be read is replaced by the rate in
+the database.
+
+A lookup trusts what is in Redis, so whoever can write there can set a price. Before real use, let only `exchange-rates`,
+`transfer-service` and `scheduler` reach it, over TLS, each with its own user that can only use the keys it needs.
 
 **Size of the rate table**: every fetch adds a row per pair, 1,440 a day. A row takes about 160 bytes with its indexes, so
 6 pairs make 3.2 million rows and 0.5 GB a year, and 32 million rows and 5 GB in ten years. A test with 7.9 million rows on
@@ -230,9 +236,10 @@ lambda, so no metric needs a class of its own.
 | Metric | What it is | Alarm when |
 |---|---|---|
 | `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` | `redis-down` grew in the last 5 minutes |
+| `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` | it grew in the last 5 minutes |
 | `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | it grew by 3 or more in the last 5 minutes, over all copies |
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds | the lowest value of all copies is over 5 minutes, or missing: at 10 minutes quotes between currencies stop |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.

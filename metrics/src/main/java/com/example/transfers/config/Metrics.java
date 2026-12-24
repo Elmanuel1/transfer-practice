@@ -10,7 +10,10 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** Ask for each metric once, in a constructor. It is sent from then on, so an alarm can tell zero from missing. */
+/**
+ * Ask for each metric once. It is sent from then on. Ask for a counter in a constructor, so an alarm can tell zero from
+ * missing, and for an age once there is a moment to count from.
+ */
 @Component
 @RequiredArgsConstructor
 public class Metrics {

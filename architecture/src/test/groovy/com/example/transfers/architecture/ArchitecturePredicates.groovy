@@ -5,6 +5,7 @@ import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaConstructorCall
 import com.tngtech.archunit.core.domain.JavaMethod
 import com.tngtech.archunit.core.domain.JavaMethodCall
+import com.tngtech.archunit.core.domain.JavaModifier
 import com.tngtech.archunit.core.domain.properties.CanBeAnnotated
 import com.tngtech.archunit.lang.ArchCondition
 import com.tngtech.archunit.lang.ConditionEvents
@@ -270,7 +271,7 @@ class ArchitecturePredicates {
         new ArchCondition<JavaMethod>('be called from production code') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
-                if (!overrides(method) && method.annotations.empty && method.accessesToSelf.empty) {
+                if (!overridesAParent(method) && method.annotations.empty && method.accessesToSelf.empty) {
                     events.add(SimpleConditionEvent.violated(method, "${method.fullName} is never called in ${method.sourceCodeLocation}"))
                 }
             }
@@ -295,7 +296,7 @@ class ArchitecturePredicates {
             void check(JavaMethod method, ConditionEvents events) {
                 def callers = method.accessesToSelf
                 if (callers.size() == 1 && callers.first().originOwner == method.owner
-                        && !writtenByTheCompiler(method) && !overrides(method) && method.annotations.empty) {
+                        && !writtenByTheCompiler(method) && !overridesAParent(method) && method.annotations.empty) {
                     events.add(SimpleConditionEvent.violated(method,
                             "${method.fullName} is only called from ${callers.first().origin.fullName} in ${method.sourceCodeLocation}"))
                 }
@@ -303,17 +304,38 @@ class ArchitecturePredicates {
         }
     }
 
-    static boolean overrides(JavaMethod method) {
+    static boolean overridesAParent(JavaMethod method) {
+        def signatures = ([method] + bridgesTo(method)).collect { it.rawParameterTypes*.name }
         (method.owner.allRawInterfaces + method.owner.allRawSuperclasses).any { parent ->
-            parent.methods.any { it.name == method.name && it.rawParameterTypes.size() == method.rawParameterTypes.size() }
+            parent.methods.any {
+                it.name == method.name && it.rawParameterTypes*.name in signatures && isInherited(it, method.owner)
+            }
         }
+    }
+
+    // For an override of a generic parent's handle(T), the compiler adds a handle(Object) that calls it.
+    static Collection<JavaMethod> bridgesTo(JavaMethod method) {
+        method.owner.methods.findAll { bridge ->
+            JavaModifier.BRIDGE in bridge.modifiers && bridge.methodCallsFromSelf.any {
+                it.target.name == method.name && it.target.owner == method.owner &&
+                        it.target.rawParameterTypes*.name == method.rawParameterTypes*.name
+            }
+        }
+    }
+
+    static boolean isInherited(JavaMethod method, JavaClass child) {
+        def modifiers = method.modifiers
+        !(JavaModifier.PRIVATE in modifiers) && !(JavaModifier.STATIC in modifiers) &&
+                (JavaModifier.PUBLIC in modifiers || JavaModifier.PROTECTED in modifiers
+                        || method.owner.packageName == child.packageName)
     }
 
     // The accessors of a record, and values() and valueOf() of an enum.
     static boolean writtenByTheCompiler(JavaMethod method) {
         def owner = method.owner
         (owner.record && method.rawParameterTypes.empty && owner.fields.any { it.name == method.name }) ||
-                (owner.enum && method.name in ['values', 'valueOf'])
+                (owner.enum && method.name == 'values' && method.rawParameterTypes.empty) ||
+                (owner.enum && method.name == 'valueOf' && method.rawParameterTypes*.name == [String.name])
     }
 
     // The package segments after the base package; empty for the base package itself.

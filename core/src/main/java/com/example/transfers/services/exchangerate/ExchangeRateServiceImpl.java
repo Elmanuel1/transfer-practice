@@ -4,6 +4,7 @@ import com.example.transfers.clients.ExchangeRateCache;
 import com.example.transfers.clients.CacheResult.Found;
 import com.example.transfers.clients.CacheResult.Missing;
 import com.example.transfers.clients.CacheResult.Unavailable;
+import com.example.transfers.clients.CacheResult.Unreadable;
 import com.example.transfers.config.ExchangeRateProperties;
 import com.example.transfers.exception.ExchangeRatesUnavailableException;
 import com.example.transfers.exception.MissingExchangeRateException;
@@ -31,12 +32,10 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
         return switch (cache.find(from, to)) {
             case Found(ExchangeRate rate) when !rate.isTooOldAt(now, properties.maxAge()) -> rate.rate();
             // Too old in the cache is not the end: the database can have a newer one.
-            case Found _, Missing _ -> {
-                ExchangeRate newest = findInDatabase(from, to, now);
-                if (cache.save(newest) instanceof Unavailable(RuntimeException cause)) {
-                    log.warn("The cache is down, the exchange rate from {} to {} is not cached", from, to, cause);
-                }
-                yield newest.rate();
+            case Found _, Missing _ -> findInDatabaseAndCache(from, to, now);
+            case Unreadable(RuntimeException cause) -> {
+                log.warn("The cached exchange rate from {} to {} cannot be read, so it is replaced", from, to, cause);
+                yield findInDatabaseAndCache(from, to, now);
             }
             case Unavailable(RuntimeException cause) -> {
                 log.warn("The cache is down, the exchange rate from {} to {} comes from the database", from, to, cause);
@@ -48,6 +47,14 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
     @Override
     public void save(List<ExchangeRate> fetched) {
         rates.insertAll(fetched);
+    }
+
+    private BigDecimal findInDatabaseAndCache(Currency from, Currency to, Instant now) {
+        ExchangeRate newest = findInDatabase(from, to, now);
+        if (cache.save(newest) instanceof Unavailable(RuntimeException cause)) {
+            log.warn("The cache is down, the exchange rate from {} to {} is not cached", from, to, cause);
+        }
+        return newest.rate();
     }
 
     private ExchangeRate findInDatabase(Currency from, Currency to, Instant now) {

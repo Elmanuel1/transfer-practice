@@ -94,6 +94,24 @@ class ExchangeRateJobSpec extends Specification {
         'the provider has nothing' | { [] }                                      | NoUsableExchangeRateException
     }
 
+    def "after a restart no age is sent until a save, so old rates do not look new"() {
+        given:
+        provider.fetchAll(_) >> [] >> [publishedAgo(300)]
+
+        when:
+        job.run()
+
+        then:
+        thrown(NoUsableExchangeRateException)
+        registry.find('exchange.rates.age').timeGauge() == null
+
+        when:
+        job.run()
+
+        then:
+        age() >= 300
+    }
+
     def "the age is that of the oldest rate, also when it was fetched just now"() {
         given:
         provider.fetchAll(_) >> [toEuro, publishedAgo(300)]

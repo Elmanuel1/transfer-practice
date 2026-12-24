@@ -1,5 +1,5 @@
 // Line coverage of all modules together stays at or above 80%: the tests of an app also cover core. Start-up and
-// configuration classes do not count.
+// configuration classes do not count. In metrics and jobs the config package has the work itself, so there it counts.
 
 def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
 def modules = [':core', ':transfer-service', ':scheduler', ':exchange-rates', ':metrics', ':jobs']
@@ -8,9 +8,14 @@ modules.each { evaluationDependsOn(it) }
 def tests = modules.collect { project(it).tasks.named('test') }
 def executed = files(tests.collect { task -> task.map { it.extensions.getByType(JacocoTaskExtension).destinationFile } })
 def sources = files(modules.collect { project(it).sourceSets.main.java.srcDirs })
-def counted = files(modules.collect { project(it).sourceSets.main.output.classesDirs }).asFileTree.matching {
-    exclude '**/generated/**', '**/*Application.class', '**/*Config.class', '**/config/**'
-}
+def counted = files(modules.collect { module ->
+    project(module).sourceSets.main.output.classesDirs.asFileTree.matching {
+        exclude '**/generated/**', '**/*Application.class', '**/*Config.class'
+        if (!(module in [':metrics', ':jobs'])) {
+            exclude '**/config/**'
+        }
+    }
+})
 
 allprojects {
     jacoco {
