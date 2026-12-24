@@ -1,7 +1,7 @@
 package com.example.ledger.repositories.ledger;
 
-import com.example.ledger.models.step.RefusalReason;
-import com.example.ledger.models.step.Step;
+import com.example.ledger.models.ledger.RefusalReason;
+import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.ledger.LedgerEntry;
@@ -96,11 +96,11 @@ class LedgerRepositoryImpl implements LedgerRepository {
     }
 
     @Override
-    public void insertRefusal(DbTransaction tx, Step step, RefusalReason reason) {
+    public void insertRefusal(DbTransaction tx, LedgerRequest request, RefusalReason reason) {
         batch.batchUpdate(
                 "INSERT INTO refused_transactions (id, transfer_id, reason) VALUES (?, ?, ?)",
-                step.transactionIds().stream()
-                        .map(id -> new Object[] {id, step.transferId(), reason.name()})
+                request.transactionIds().stream()
+                        .map(id -> new Object[] {id, request.transferId(), reason.name()})
                         .toList());
     }
 

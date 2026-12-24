@@ -28,7 +28,7 @@ tasks.register('ledgerTest', Test) {
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform()
     systemProperty 'architecture.basePackage', ledgerPackage
-    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.step.Step'
+    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest'
 }
 
 tasks.named('test') { dependsOn 'ledgerTest' }

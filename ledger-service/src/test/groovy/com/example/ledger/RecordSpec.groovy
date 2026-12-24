@@ -1,6 +1,6 @@
 package com.example.ledger
 
-import com.example.ledger.exception.InvalidStepException
+import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.generated.Entry
 import com.example.ledger.generated.RecordRequest
@@ -31,7 +31,7 @@ class RecordSpec extends LedgerSpecification {
         this.balance(alice) == [100, 40]
 
         when:
-        def answers = steps.collect { kind, resolves, sign ->
+        def answers = requests.collect { kind, resolves, sign ->
             record(transaction(kind, resolves, [(alice): 40 * sign, (BANK): -40 * sign])).outcome
         }
 
@@ -40,7 +40,7 @@ class RecordSpec extends LedgerSpecification {
         this.balance(alice) == balance
 
         where:
-        last      | steps                                              || balance
+        last      | requests                                              || balance
         'POST'    | [['POST', 'HOLD', -1]]                             || [60, 0]
         'CANCEL'  | [['CANCEL', 'HOLD', 1]]                            || [100, 0]
         'REVERSE' | [['POST', 'HOLD', -1], ['REVERSE', 'POST', 1]]     || [100, 0]
@@ -56,7 +56,7 @@ class RecordSpec extends LedgerSpecification {
         balance(bob) == [39, 0]
     }
 
-    def "a step can release a hold and spend the same money"() {
+    def "a request can release a hold and spend the same money"() {
         given:
         def (alice, bob) = [newAccount(USD: 40), newAccount(USD: 0)]
         record(hold((alice): -40, in_transit_USD: 40))
@@ -68,7 +68,7 @@ class RecordSpec extends LedgerSpecification {
         balance(bob) == [40, 0]
     }
 
-    def "a step in two currencies is recorded together"() {
+    def "a request in two currencies is recorded together"() {
         given:
         def alice = newAccount(USD: 100)
 
@@ -126,7 +126,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [100, 60]
     }
 
-    def "the same step with other amounts is an error"() {
+    def "the same request with other amounts is an error"() {
         given:
         def alice = newAccount(USD: 100)
         record(hold((alice): -40, (BANK): 40))
@@ -143,11 +143,11 @@ class RecordSpec extends LedgerSpecification {
     def "#who is an unknown account"() {
         given:
         def alice = newAccount(USD: 100)
-        def step = account ? hold((alice): -40, (account): 40)
+        def request = account ? hold((alice): -40, (account): 40)
                 : transaction('MOVE', null, [(alice): -40, (newAccount(EUR: 5)): 40])
 
         when:
-        def answer = record(step)
+        def answer = record(request)
 
         then:
         answer.outcome == OUTCOME_ERROR
@@ -171,7 +171,7 @@ class RecordSpec extends LedgerSpecification {
         recorded() == []
     }
 
-    def "a step that fails halfway leaves nothing behind"() {
+    def "a request that fails halfway leaves nothing behind"() {
         given:
         def alice = newAccount(USD: 100)
 
@@ -184,7 +184,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [100, 0]
         recorded() == []
 
-        and: 'so the right step still works'
+        and: 'so the right request still works'
         record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
     }
 
@@ -241,7 +241,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [100, 60]
     }
 
-    def "a refused step stays refused, also with other amounts"() {
+    def "a refused request stays refused, also with other amounts"() {
         given:
         def alice = newAccount(USD: 39.99)
         record(hold((alice): -40, (BANK): 40))
@@ -251,7 +251,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [39.99, 0]
     }
 
-    def "a post and its reversal can come in one step, when the bank sends the money back early"() {
+    def "a post and its reversal can come in one request, when the bank sends the money back early"() {
         given:
         def alice = newAccount(USD: 100)
         def dollars = [(alice): -41, exchange_USD: 40, fee_income_USD: 1]
@@ -298,14 +298,14 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [99, 0]
     }
 
-    def "a step with #problem is not refused for too little money"() {
+    def "a request with #problem is not refused for too little money"() {
         given:
         def alice = newAccount(USD: 39.99)
-        def step = resolves ? transaction('POST', resolves, [(alice): -40, (BANK): 40])
+        def request = resolves ? transaction('POST', resolves, [(alice): -40, (BANK): 40])
                 : hold((alice): -40, (BANK): 40, fee_income_USD: 0)
 
         expect:
-        record(resolves == 'nothing' ? step.toBuilder().clearResolvesId().build() : step).reason == REASON_INVALID_REQUEST
+        record(resolves == 'nothing' ? request.toBuilder().clearResolvesId().build() : request).reason == REASON_INVALID_REQUEST
         jdbc.sql('SELECT COUNT(*) FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(Integer).single() == 0
 
         where:
@@ -315,15 +315,15 @@ class RecordSpec extends LedgerSpecification {
         'a post of a hold that is not there' | 'HOLD'
     }
 
-    def "a step has at most 10 transactions, each with at most 100 entries"() {
+    def "a request has at most 10 transactions, each with at most 100 entries"() {
         given:
         def many = (1..entries).collectMany { [entry('exchange_EUR', '-1'), entry('in_transit_EUR', '1')] }
-        def steps = (1..transactions).collect { number ->
+        def requests = (1..transactions).collect { number ->
             Transaction.newBuilder().setId("$transfer:$number").setKindValue(1).setCurrency('EUR').addAllEntries(many).build()
         }
 
         expect:
-        record(steps as Transaction[]).outcome == outcome
+        record(requests as Transaction[]).outcome == outcome
 
         where:
         transactions | entries || outcome
@@ -335,14 +335,14 @@ class RecordSpec extends LedgerSpecification {
 
     def "a wrong value cannot start a new log line or fill the log"() {
         when:
-        def message = new InvalidStepException(InvalidStepException.Field.TRANSFER_ID, 'a\nb' + 'x' * 5000).message
+        def message = new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.TRANSFER_ID, 'a\nb' + 'x' * 5000).message
 
         then:
         message.contains('a?bx')
         message.size() < 200
     }
 
-    def "a step that finishes a hold is never refused for good"() {
+    def "a request that finishes a hold is never refused for good"() {
         given:
         def (alice, bob) = [newAccount(USD: 40), newAccount(USD: 0)]
         record(hold((alice): -40, in_transit_USD: 40))
@@ -356,10 +356,10 @@ class RecordSpec extends LedgerSpecification {
     def "a request with #problem gets an answer, and nothing changes"() {
         given:
         def alice = newAccount(USD: 100, JPY: 100)
-        def step = hold((alice): -40, (BANK): 40).toBuilder().tap(change).build()
+        def request = hold((alice): -40, (BANK): 40).toBuilder().tap(change).build()
 
         when:
-        def answer = record(step)
+        def answer = record(request)
 
         then:
         answer.outcome == OUTCOME_ERROR
@@ -414,7 +414,7 @@ class RecordSpec extends LedgerSpecification {
         recorded() == ['HOLD']
     }
 
-    def "20 of the same step without a customer's balance at once are recorded once"() {
+    def "20 of the same request without a customer's balance at once are recorded once"() {
         given:
         def payout = transaction('HOLD', null, [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8], 'EUR')
 
@@ -431,14 +431,14 @@ class RecordSpec extends LedgerSpecification {
     def "of 20 different holds at once, only those that the money covers are recorded"() {
         given:
         def alice = newAccount(USD: 100)
-        def steps = (1..20).collect { number ->
+        def requests = (1..20).collect { number ->
             transfer = "many_${number}"
-            step(hold((alice): -30, (BANK): 30))
+            request(hold((alice): -30, (BANK): 30))
         }
 
         when:
         def answers = atOnce(20) { index ->
-            ledger.record(RecordRequest.newBuilder().setStep(steps[index]).build()).answer.outcome
+            ledger.record(requests[index]).answer.outcome
         }
 
         then:
@@ -450,15 +450,15 @@ class RecordSpec extends LedgerSpecification {
     def "transfers in opposite directions at once do not block each other"() {
         given:
         def (alice, bob) = [newAccount(USD: 1000), newAccount(USD: 1000)]
-        def steps = (0..19).collect { number ->
+        def requests = (0..19).collect { number ->
             transfer = "cross_${number}"
             def (from, to) = number % 2 ? [alice, bob] : [bob, alice]
-            step(transaction('MOVE', null, [(from): -10, (to): 10]))
+            request(transaction('MOVE', null, [(from): -10, (to): 10]))
         }
 
         when:
         def answers = atOnce(20) { index ->
-            ledger.record(RecordRequest.newBuilder().setStep(steps[index]).build()).answer.outcome
+            ledger.record(requests[index]).answer.outcome
         }
 
         then:
@@ -468,7 +468,7 @@ class RecordSpec extends LedgerSpecification {
     }
 
     def "a call that the ledger cannot carry out fails, so the caller asks again"() {
-        given: 'a balance row that another transaction has locked for longer than a step waits'
+        given: 'a balance row that another transaction has locked for longer than a request waits'
         def alice = newAccount(USD: 100)
         def lock = dataSource.connection
         lock.autoCommit = false

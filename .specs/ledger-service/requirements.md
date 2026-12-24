@@ -5,9 +5,9 @@ Each one follows a pattern of [EARS](https://alistairmavin.com/ears/). Pull requ
 **Systems:** the transfer service (`transfer-service`), the scheduler, the consumer (`transfer-consumer`), the ledger
 (`ledger-service`), the migrations.
 
-**Terms:** a *step* is the call that a transfer waits for. In this plan it always goes to the ledger. A *first step* is the one that takes the customer's
-money: `HOLD`, or `MOVE` for a transfer that was not scheduled. *Manual confirm* is the state of a
-transfer whose step has waited for 5 minutes.
+**Terms:** a *step* is the call that a transfer waits for. In this plan it always goes to the ledger. What the ledger
+gets is a *request*. A *first step* is the one that takes the customer's money: `HOLD`, or `MOVE` for a transfer that
+was not scheduled. *Manual confirm* is the state of a transfer whose step has waited for 5 minutes.
 
 | Id | Requirement | Pull request |
 |---|---|---|
@@ -27,11 +27,11 @@ transfer whose step has waited for 5 minutes.
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12, 14 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
-| L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
-| L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
-| L14 | If a recorded step is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
-| L15 | If a first step arrives after it was closed, then the ledger shall refuse it. | 4 |
-| L16 | When the ledger is asked to close a first step that it does not have, it shall save the refusal in the same transaction as the look. | 4 |
+| L12 | The ledger shall save the entries and the balances of a request in one transaction, in which each currency adds up to zero. | 3 |
+| L13 | When a request is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
+| L14 | If a recorded request is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
+| L15 | If a first request arrives after it was closed, then the ledger shall refuse it. | 4 |
+| L16 | When the ledger is asked to close a first request that it does not have, it shall save the refusal in the same transaction as the look. | 4 |
 | L17 | If the ledger does not answer, then the transfer service shall answer `503` to account and quote requests. | 13 |
 | L18 | The scheduler shall report the age of the oldest waiting step as a metric, so that it is there when the consumer is down. The consumer shall count the messages whose last try got no answer. | 7 |
 | L19 | The message to Kafka shall have only the id and the step of the transfer. | 8 |
@@ -41,7 +41,7 @@ transfer whose step has waited for 5 minutes.
 | L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, not repeat that message, write an `ERROR` log and count it in a metric. | 13 |
 | L24 | If a bank reports an event of its own transfer before the first step or `HOLD_PAYOUT` is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
 | L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
-| L26 | When the ledger is asked again about a step that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
+| L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
 
 ## For the bank connection
 

@@ -25,8 +25,8 @@ Points are an estimate, with 4 as the most for one pull request.
 |---|---|---|---|
 | 1 | Move the shared types to the modules `ledger-model` and `database` | 2 | none, no behaviour change |
 | 2 | Add the contract of the ledger service | 2 | none, not used yet |
-| 3 | Add the ledger service, which records a step | 4 | L12, L13, L14 |
-| 4 | Let the ledger service say what it has for a step, and read balances and entries | 3 | L15, L16, L26 |
+| 3 | Add the ledger service, which records a request | 4 | L12, L13, L14 |
+| 4 | Let the ledger service say what it has for a request, and read balances and entries | 3 | L15, L16, L26 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
 | 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L18 |
@@ -75,25 +75,28 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Holds stay apart:** a `POST` takes exactly what its `HOLD` holds, a `CANCEL` releases exactly that, and a `REVERSE`
-  gives back at most what its `POST` took. A `HOLD` only takes money from a customer. Otherwise one transfer could spend money that is held for another
+  gives back at most what its `POST` took. A `HOLD` only takes money from a customer.
+  Otherwise one transfer could spend money that is held for another
 - **One currency:** each account of our own has a currency, and an entry in another one is an unknown account. A customer
   has a balance for each currency instead
-- **Refused stays refused:** a refused step gets the same refusal whatever its amounts, because a refusal stores none. An
-  error for other amounts is for a recorded step
-- **Size:** a step has at most 10 transactions, each with at most 100 entries
-- **Too little money** is a refusal only for a step that takes money. A step that finishes a hold gets an error instead,
+- **Refused stays refused:** a refused request gets the same refusal whatever its amounts, because a refusal stores none. An
+  error for other amounts is for a recorded request
+- **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
+  contract a `RecordRequest`
+- **Size:** a request has at most 10 transactions, each with at most 100 entries
+- **Too little money** is a refusal only for a request that takes money. A request that finishes a hold gets an error instead,
   so a wrong amount can never block it for good
-- **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
+- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
   repeated; other amounts; unknown account; a failure between two statements leaves nothing behind
 
 ### 4. Ledger service: confirm and read
 
-- **`Confirm`:** takes up to 100 steps, each with its ledger transactions, and whether to close it when it is missing. The
+- **`Confirm`:** takes up to 100 requests, each with its ledger transactions, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
-- **Statements for a step, in its own transaction:** lock the balances; find the transactions and refusals. To close a
+- **Statements for a request, in its own transaction:** lock the balances; find the transactions and refusals. To close a
   missing one: insert the refusal. Anything else changes nothing
 - **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
-  the same moment; a late hold; other amounts; 101 steps; a list of entries larger than 4 MiB
+  the same moment; a late hold; other amounts; 101 requests; a list of entries larger than 4 MiB
 
 ### 5. Columns for a waiting step
 

@@ -1,7 +1,7 @@
-package com.example.ledger.models.step;
+package com.example.ledger.models.ledger;
 
-import com.example.ledger.exception.InvalidStepException;
-import com.example.ledger.exception.InvalidStepException.Field;
+import com.example.ledger.exception.InvalidLedgerRequestException;
+import com.example.ledger.exception.InvalidLedgerRequestException.Field;
 import com.example.transfers.exception.InsufficientFundsException;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
@@ -19,21 +19,21 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** What one transfer asks the ledger to do at one moment: all of its transactions, or none. */
-public record Step(String transferId, List<LedgerTransaction> transactions) {
+public record LedgerRequest(String transferId, List<LedgerTransaction> transactions) {
 
-    public Step {
+    public LedgerRequest {
         transactions = List.copyOf(transactions);
         if (transactions.isEmpty()) {
-            throw new InvalidStepException(Field.TRANSACTIONS, transactions.toString());
+            throw new InvalidLedgerRequestException(Field.TRANSACTIONS, transactions.toString());
         }
         for (LedgerTransaction transaction : transactions) {
             boolean startsSomething = transaction.kind() == LedgerTransactionKind.HOLD
                     || transaction.kind() == LedgerTransactionKind.MOVE;
             if (startsSomething != (transaction.resolvesId() == null)) {
-                throw new InvalidStepException(Field.RESOLVES_ID, transaction.id());
+                throw new InvalidLedgerRequestException(Field.RESOLVES_ID, transaction.id());
             }
             if (transaction.entries().stream().anyMatch(entry -> entry.amount().signum() == 0)) {
-                throw new InvalidStepException(Field.AMOUNT, transaction.id());
+                throw new InvalidLedgerRequestException(Field.AMOUNT, transaction.id());
             }
         }
     }
@@ -60,7 +60,7 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
             String resolvesId = transaction.resolvesId();
             if (resolvesId != null
                     && (!known.containsKey(resolvesId) || !transaction.matches(known.get(resolvesId)))) {
-                throw new InvalidStepException(Field.RESOLVES_ID, resolvesId);
+                throw new InvalidLedgerRequestException(Field.RESOLVES_ID, resolvesId);
             }
         }
     }
@@ -72,7 +72,7 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
                 .collect(Collectors.toCollection(HashSet::new));
     }
 
-    /** The accounts of this step that are not among these balances. */
+    /** The accounts of this request that are not among these balances. */
     public Set<AccountBalanceId> accountsWithout(List<AccountBalance> balances) {
         Set<AccountBalanceId> others = balanceIds();
         others.removeAll(balances.stream().map(AccountBalance::id).toList());
@@ -80,7 +80,7 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
     }
 
     /**
-     * Whether the sender has the money. Only a step that takes money can have too little: one that finishes a hold spends
+     * Whether the sender has the money. Only a request that takes money can have too little: one that finishes a hold spends
      * what is already set aside.
      */
     public boolean senderHasEnough(List<AccountBalance> balances) {
@@ -89,7 +89,7 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
             if (transaction.kind() == LedgerTransactionKind.HOLD
                     && balances.stream().anyMatch(balance ->
                             transaction.amountFor(balance.id()).signum() > 0)) {
-                throw new InvalidStepException(Field.AMOUNT, transaction.id());
+                throw new InvalidLedgerRequestException(Field.AMOUNT, transaction.id());
             }
         }
         try {
@@ -97,13 +97,13 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
             return true;
         } catch (InsufficientFundsException tooLittle) {
             if (transactions.stream().anyMatch(transaction -> transaction.resolvesId() != null)) {
-                throw new InvalidStepException(transferId, tooLittle);
+                throw new InvalidLedgerRequestException(transferId, tooLittle);
             }
             return false;
         }
     }
 
-    /** What the sender has after this step, and the receiver when that is a customer too. */
+    /** What the sender has after this request, and the receiver when that is a customer too. */
     public List<AccountBalance> newBalances(List<AccountBalance> balances) {
         return balances.stream().map(balance -> balance.afterAll(transactions)).toList();
     }

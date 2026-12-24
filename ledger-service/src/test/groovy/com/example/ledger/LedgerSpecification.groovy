@@ -5,7 +5,6 @@ import com.example.ledger.generated.Entry
 import com.example.ledger.generated.Kind
 import com.example.ledger.generated.LedgerGrpc
 import com.example.ledger.generated.RecordRequest
-import com.example.ledger.generated.Step
 import com.example.ledger.generated.Transaction
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
@@ -58,11 +57,11 @@ abstract class LedgerSpecification extends Specification {
     }
 
     Answer record(Transaction... transactions) {
-        ledger.record(RecordRequest.newBuilder().setStep(step(transactions)).build()).answer
+        ledger.record(request(transactions)).answer
     }
 
-    Step step(Transaction... transactions) {
-        Step.newBuilder().setTransferId(transfer).addAllTransactions(transactions as List).build()
+    RecordRequest request(Transaction... transactions) {
+        RecordRequest.newBuilder().setTransferId(transfer).addAllTransactions(transactions as List).build()
     }
 
     Transaction hold(Map<String, Object> amounts) {

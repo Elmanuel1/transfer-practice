@@ -1,7 +1,7 @@
 package com.example.ledger.repositories.ledger;
 
-import com.example.ledger.models.step.RefusalReason;
-import com.example.ledger.models.step.Step;
+import com.example.ledger.models.ledger.RefusalReason;
+import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.ledger.LedgerTransaction;
 import java.util.List;
@@ -15,5 +15,5 @@ public interface LedgerRepository {
 
     void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
 
-    void insertRefusal(DbTransaction tx, Step step, RefusalReason reason);
+    void insertRefusal(DbTransaction tx, LedgerRequest request, RefusalReason reason);
 }

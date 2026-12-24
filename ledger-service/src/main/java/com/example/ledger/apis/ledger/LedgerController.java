@@ -17,7 +17,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
     @Override
     public void record(RecordRequest request, StreamObserver<RecordResponse> response) {
         response.onNext(RecordResponse.newBuilder()
-                .setAnswer(AnswerMapper.answerOf(() -> ledger.record(StepMapper.toStep(request.getStep()))))
+                .setAnswer(AnswerMapper.answerOf(() -> ledger.record(LedgerRequestMapper.toRequest(request))))
                 .build());
         response.onCompleted();
     }

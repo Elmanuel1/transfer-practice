@@ -9,7 +9,7 @@ import java.util.Set;
 public interface AccountBalanceRepository {
 
     /**
-     * Locks in one order, by account and then currency, so two steps cannot block each other. Leaves out an id that has
+     * Locks in one order, by account and then currency, so two requests cannot block each other. Leaves out an id that has
      * no balance.
      */
     List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids);

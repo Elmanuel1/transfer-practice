@@ -1,9 +1,10 @@
 package com.example.ledger.apis.ledger;
 
-import com.example.ledger.exception.InvalidStepException;
-import com.example.ledger.exception.InvalidStepException.Field;
+import com.example.ledger.exception.InvalidLedgerRequestException;
+import com.example.ledger.exception.InvalidLedgerRequestException.Field;
+import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.Transaction;
-import com.example.ledger.models.step.Step;
+import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.ledger.LedgerEntry;
 import com.example.transfers.models.ledger.LedgerTransaction;
@@ -14,7 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
-final class StepMapper {
+final class LedgerRequestMapper {
 
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_:-]{1,80}");
 
@@ -24,22 +25,22 @@ final class StepMapper {
     private static final int MAX_TRANSACTIONS = 10;
     private static final int MAX_ENTRIES = 100;
 
-    private StepMapper() {}
+    private LedgerRequestMapper() {}
 
-    static Step toStep(com.example.ledger.generated.Step step) {
-        String transferId = checked(Field.TRANSFER_ID, step.getTransferId(), ID);
-        if (step.getTransactionsCount() > MAX_TRANSACTIONS) {
-            throw new InvalidStepException(Field.TRANSACTIONS, String.valueOf(step.getTransactionsCount()));
+    static LedgerRequest toRequest(RecordRequest request) {
+        String transferId = checked(Field.TRANSFER_ID, request.getTransferId(), ID);
+        if (request.getTransactionsCount() > MAX_TRANSACTIONS) {
+            throw new InvalidLedgerRequestException(Field.TRANSACTIONS, String.valueOf(request.getTransactionsCount()));
         }
         List<LedgerTransaction> transactions = new ArrayList<>();
-        for (Transaction transaction : step.getTransactionsList()) {
+        for (Transaction transaction : request.getTransactionsList()) {
             if (transaction.getEntriesCount() > MAX_ENTRIES) {
-                throw new InvalidStepException(Field.ENTRIES, String.valueOf(transaction.getEntriesCount()));
+                throw new InvalidLedgerRequestException(Field.ENTRIES, String.valueOf(transaction.getEntriesCount()));
             }
             Currency currency = Arrays.stream(Currency.values())
                     .filter(known -> known.name().equals(transaction.getCurrency()))
                     .findFirst()
-                    .orElseThrow(() -> new InvalidStepException(Field.CURRENCY, transaction.getCurrency()));
+                    .orElseThrow(() -> new InvalidLedgerRequestException(Field.CURRENCY, transaction.getCurrency()));
             LedgerTransactionKind kind =
                     switch (transaction.getKind()) {
                         case KIND_HOLD -> LedgerTransactionKind.HOLD;
@@ -48,7 +49,7 @@ final class StepMapper {
                         case KIND_REVERSE -> LedgerTransactionKind.REVERSE;
                         case KIND_MOVE -> LedgerTransactionKind.MOVE;
                         case KIND_UNSPECIFIED, UNRECOGNIZED ->
-                            throw new InvalidStepException(
+                            throw new InvalidLedgerRequestException(
                                     Field.KIND, transaction.getKind().name());
                     };
             transactions.add(new LedgerTransaction(
@@ -64,12 +65,12 @@ final class StepMapper {
                                     currency))
                             .toList()));
         }
-        return new Step(transferId, transactions);
+        return new LedgerRequest(transferId, transactions);
     }
 
     private static String checked(Field field, String value, Pattern allowed) {
         if (!allowed.matcher(value).matches()) {
-            throw new InvalidStepException(field, value);
+            throw new InvalidLedgerRequestException(field, value);
         }
         return value;
     }
