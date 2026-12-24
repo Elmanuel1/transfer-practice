@@ -349,6 +349,36 @@ class RecordAllSpec extends LedgerSpecification {
         writer.close()
     }
 
+    def "a commit with the warning #code is not an answer, and the log can say why"() {
+        given: 'a trigger that gives the warning when the commit has begun'
+        def table = "warned_${UUID.randomUUID().toString().replace('-', '')}".toString()
+        jdbc.sql("CREATE TABLE $table (id INT)".toString()).update()
+        jdbc.sql("""CREATE FUNCTION ${table}_warn() RETURNS trigger LANGUAGE plpgsql AS
+                    'BEGIN RAISE WARNING USING ERRCODE = ''$code'', MESSAGE = ''from the commit''; RETURN NULL; END'""".toString()).update()
+        jdbc.sql("""CREATE CONSTRAINT TRIGGER warn AFTER INSERT ON $table DEFERRABLE INITIALLY DEFERRED
+                    FOR EACH ROW EXECUTE FUNCTION ${table}_warn()""".toString()).update()
+        def writer = new TestWriter(5)
+
+        when:
+        writer.lock.commit { JdbcClient.create(writer.connection).sql("INSERT INTO $table VALUES (1)".toString()).update() }
+
+        then:
+        def lost = thrown(WriterLockLostException)
+        lost.message.contains(reason)
+        lost.cause.message == 'from the commit'
+        !writer.lock.held
+
+        cleanup:
+        writer?.close()
+        jdbc.sql("DROP TABLE IF EXISTS $table".toString()).update()
+        jdbc.sql("DROP FUNCTION IF EXISTS ${table}_warn()".toString()).update()
+
+        where:
+        code    | reason
+        '01000' | 'MAYBE_NOT_ON_THE_STANDBY'
+        '01234' | 'UNKNOWN_COMMIT_WARNING'
+    }
+
     def "a warning from before the commit does not count"() {
         given:
         def alice = newAccount(USD: 100)
