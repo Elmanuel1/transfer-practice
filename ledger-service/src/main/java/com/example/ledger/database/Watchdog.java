@@ -8,6 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -28,23 +29,43 @@ final class Watchdog implements AutoCloseable {
             Thread.ofPlatform().name("ledger-watchdog").daemon().factory());
 
     Watch watch(Connection connection, String name) {
-        ScheduledFuture<?> cut = timer.schedule(
-                () -> {
-                    try {
-                        CutSocketFactory.cut(name);
-                        connection.abort(Runnable::run);
-                        log.error("A save took longer than {}, so its connection was cut", LONGEST_SAVE);
-                    } catch (IOException | SQLException failed) {
-                        log.error("The connection was not cut", failed);
-                    }
-                },
-                LONGEST_SAVE.toMillis(),
-                TimeUnit.MILLISECONDS);
-        return () -> cut.cancel(false);
+        Cut cut = new Cut(connection, name);
+        ScheduledFuture<?> planned = timer.schedule(cut, LONGEST_SAVE.toMillis(), TimeUnit.MILLISECONDS);
+        return () -> {
+            planned.cancel(false);
+            cut.saveEnded();
+        };
     }
 
     @Override
     public void close() {
         timer.shutdownNow();
+    }
+
+    /** Belongs to one save. Once that has ended, the connection may be in use for the next one, so it is not cut any more. */
+    @RequiredArgsConstructor
+    private static final class Cut implements Runnable {
+
+        private final Connection connection;
+        private final String name;
+        private boolean ended;
+
+        @Override
+        public synchronized void run() {
+            if (ended) {
+                return;
+            }
+            try {
+                CutSocketFactory.cut(name);
+                connection.abort(Runnable::run);
+                log.error("A save took longer than {}, so its connection was cut", LONGEST_SAVE);
+            } catch (IOException | SQLException failed) {
+                log.error("The connection was not cut", failed);
+            }
+        }
+
+        synchronized void saveEnded() {
+            ended = true;
+        }
     }
 }

@@ -9,7 +9,7 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * What PostgreSQL allows the writer. The app does not start with a limit that would lose the connection of a healthy writer,
- * or let a frozen one keep the lock.
+ * or let a frozen one keep the lock for long.
  *
  * @param lockTimeout for a row that someone else has locked. It ends before the driver gives up after 5 seconds
  * @param statementTimeout for one statement of a save
@@ -19,5 +19,5 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("ledger.writer")
 public record WriterTimeLimits(
         @NotNull @DurationMin(millis = 100) @DurationMax(seconds = 4) Duration lockTimeout,
-        @NotNull @DurationMin(seconds = 5) @DurationMax(seconds = 30) Duration statementTimeout,
-        @NotNull @DurationMin(seconds = 5) @DurationMax(minutes = 1) Duration idleTimeout) {}
+        @NotNull @DurationMin(seconds = 5) @DurationMax(seconds = 10) Duration statementTimeout,
+        @NotNull @DurationMin(seconds = 5) @DurationMax(seconds = 15) Duration idleTimeout) {}

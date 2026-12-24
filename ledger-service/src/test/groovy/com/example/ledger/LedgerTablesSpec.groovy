@@ -22,17 +22,33 @@ class LedgerTablesSpec extends LedgerSpecification {
     def "an account of the kind #kind cannot have the details #name, #bank and #number"() {
         when:
         jdbc.sql('INSERT INTO accounts (id, kind, name, bank, account_number) VALUES (?, ?, ?, ?, ?)')
-                .params('wrong', kind, name, bank, number).update()
+                .params(id, kind, name, bank, number).update()
 
         then:
         thrown(DataIntegrityViolationException)
 
         where:
-        kind       | name    | bank   | number
-        'CUSTOMER' | 'Alice' | 'Bank' | '1'
-        'OUTSIDE'  | 'Bob'   | null   | '1'
-        'OUR_OWN'  | 'Us'    | null   | null
-        'OTHER'    | null    | null   | null
+        id                | kind       | name    | bank   | number
+        'acc_wrong'       | 'CUSTOMER' | 'Alice' | 'Bank' | '1'
+        'outside_1'       | 'OUTSIDE'  | 'Bob'   | null   | '1'
+        'bank_clearing_X' | 'OUR_OWN'  | 'Us'    | null   | null
+        'acc_wrong'       | 'OTHER'    | null    | null   | null
+    }
+
+    def "a #kind account cannot have the id #id"() {
+        when:
+        jdbc.sql('INSERT INTO accounts (id, kind) VALUES (?, ?)').params(id, kind).update()
+
+        then:
+        def refused = thrown(DataIntegrityViolationException)
+        refused.message.contains('id_fits_the_kind')
+
+        where:
+        id                | kind
+        'bank_clearing_1' | 'CUSTOMER'
+        'outside_1'       | 'CUSTOMER'
+        'acc_1'           | 'OUR_OWN'
+        'acc_1'           | 'OUTSIDE'
     }
 
     def "an account of our own cannot store a balance"() {

@@ -39,8 +39,7 @@ class LedgerServiceImpl implements LedgerService {
                 requests.stream().flatMap(request -> request.outsideAccount().stream()).collect(Collectors.toSet());
         try {
             Batch saved = lock.commit(tx -> {
-                // Before the records. If another writer saves one of these payments in between, a balance is not the same any
-                // more, and this save fails.
+                // Before the records, so that a balance which another writer changes in between makes this save fail.
                 remembered.addAll(balances.findAll(remembered.missing(namedCustomers)));
                 LedgerRecords savedEarlier = ledger.findByClientIds(clientIds);
                 Set<AccountBalanceId> customers = savedEarlier.customersOf(requests);
@@ -56,7 +55,7 @@ class LedgerServiceImpl implements LedgerService {
                 ledger.insertTransactions(tx, batch.newTransactions());
                 ledger.insertRefusals(tx, batch.newRefusals());
 
-                balances.requireUnchanged(tx, batch.balancesWithTooLittle());
+                balances.requireUnchanged(tx, batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
                     ledger.insertMark(tx);
                 }

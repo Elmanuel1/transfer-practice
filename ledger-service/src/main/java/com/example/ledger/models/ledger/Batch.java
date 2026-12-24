@@ -36,7 +36,7 @@ public final class Batch {
     private final Map<ClientId, RefusalReason> refusedPayments;
 
     private final Set<AccountBalanceId> changedCustomers = new LinkedHashSet<>();
-    private final Set<AccountBalanceId> customersWithTooLittle = new LinkedHashSet<>();
+    private final Set<AccountBalanceId> customersToCheck = new LinkedHashSet<>();
     private final List<LedgerTransaction> newTransactions = new ArrayList<>();
     private final List<RefusedPayment> newRefusals = new ArrayList<>();
     private final List<LedgerAnswer> answers = new ArrayList<>();
@@ -95,7 +95,7 @@ public final class Batch {
                     .toList();
             if (!tooLittle.isEmpty()) {
                 RefusalReason reason = RefusalReason.INSUFFICIENT_FUNDS;
-                customersWithTooLittle.addAll(tooLittle);
+                customersToCheck.addAll(tooLittle);
                 refusedPayments.put(clientId, reason);
                 newRefusals.add(new RefusedPayment(clientId, reason));
                 answers.add(new LedgerAnswer.Refused(reason));
@@ -103,6 +103,7 @@ public final class Batch {
             }
             for (AccountBalance balance : balancesAfter) {
                 if (balance.balance().compareTo(TOO_LARGE) >= 0) {
+                    customersToCheck.add(balance.id());
                     throw new InvalidLedgerRequestException(
                             Field.AMOUNT, balance.balance().toPlainString());
                 }
@@ -137,9 +138,9 @@ public final class Batch {
         return List.copyOf(newRefusals);
     }
 
-    /** The balances that a payment was refused for. */
-    public List<AccountBalance> balancesWithTooLittle() {
-        return balancesNowOf(customersWithTooLittle);
+    /** The balances that made an answer a no. The answer is right only if the database has the same ones. */
+    public List<AccountBalance> balancesToCheck() {
+        return balancesNowOf(customersToCheck);
     }
 
     /** Nothing to save, and an answer that stands for something saved before. */

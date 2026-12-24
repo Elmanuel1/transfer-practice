@@ -10,6 +10,10 @@ CREATE TABLE accounts (
     CONSTRAINT details_fit_the_kind CHECK (CASE kind WHEN 'OUTSIDE' THEN num_nulls(name, bank, account_number) IN (0, 3)
                                                      WHEN 'CUSTOMER' THEN num_nulls(bank, account_number) = 2
                                                      ELSE num_nulls(name, bank, account_number) = 3 END),
+    -- The rules about a payment know our own accounts by their id, so nobody else can have such an id.
+    CONSTRAINT id_fits_the_kind CHECK (CASE WHEN id IN ('in_transit', 'fee_income', 'exchange') OR id LIKE 'bank\_clearing\_%' THEN kind = 'OUR_OWN'
+                                            WHEN id LIKE 'outside\_%' THEN kind = 'OUTSIDE'
+                                            ELSE kind = 'CUSTOMER' END),
     -- The name counts too, so a sender never sees the name that someone else gave for the same account.
     CONSTRAINT one_account_for_the_same_details UNIQUE (bank, account_number, name),
     CONSTRAINT one_id_and_kind UNIQUE (id, kind)

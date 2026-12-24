@@ -182,7 +182,7 @@ class RecordAllSpec extends LedgerSpecification {
         when: 'the other one records the same payment, and too little is left for a second one'
         other.createStatement().execute("""
                 UPDATE balances SET balance = 30 WHERE account_id = '$alice';
-                INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('bob', 'OUTSIDE', '$BOB.name', '$BOB.bank', '$BOB.accountNumber')
+                INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('outside_bob', 'OUTSIDE', '$BOB.name', '$BOB.bank', '$BOB.accountNumber')
                 ON CONFLICT DO NOTHING;
                 WITH sent AS (
                     INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency)
@@ -220,6 +220,17 @@ class RecordAllSpec extends LedgerSpecification {
         expect:
         saved(send('second', alice, 100)) == [RECORDED]
         balance(alice) == 60
+    }
+
+    def "a payment that does not fit in a balance that is remembered wrongly is recorded with the right one"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 9999999999999900)]
+        saved(pay('first', alice, bob, 1))
+        jdbc.sql("UPDATE balances SET starting_balance = 99, balance = 100 WHERE account_id = '$bob'").update()
+
+        expect:
+        again(writers[0], [pay('second', alice, bob, 99)]) == [RECORDED]
+        balance(bob) == 199
     }
 
     def "a balance that is remembered wrongly refuses nobody"() {

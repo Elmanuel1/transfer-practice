@@ -134,7 +134,7 @@ Points are an estimate, with 4 as the most for one pull request.
   4. For each refusal, lock the balance of the sender and compare it
 - **The checks:** a difference in 2 or 4 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
 - **Order matters:** the balances are read before the transactions. A payment that another writer records in between is then either among the
-  transactions, or it has changed a balance and the check fails. In the other order, one writer could refuse what the other has recorded.
+  transactions, or it has changed the balance and the check fails. In the other order, one writer could refuse what the other has recorded.
   A later request, such as a return, names no customer, so its balance is read after the transactions. When two of them are saved at once, a rule of the tables stops the second one
 - **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
@@ -174,7 +174,7 @@ Points are an estimate, with 4 as the most for one pull request.
   write the URL are off, because it can have a password
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
   gets no answer for 5 seconds: the connection is closed. That limit is for answers only, so the watchdog covers a send that hangs. An app that is
-  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a row, for a statement and for a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
+  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. One that freezes while its commit waits for the copy of the database keeps the lock until the copy is back. The spare could save nothing in that time either. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a row, for a statement and for a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
 - **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **When the thread ends** for any reason that is not a shutdown, the app stops, and the spare takes over. Otherwise it would keep
   the lock and save nothing. It stops also when the log cannot be written. A shutdown waits 15 seconds for the last save
@@ -187,8 +187,8 @@ Points are an estimate, with 4 as the most for one pull request.
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
   An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
 - **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
-  two first requests of one transfer, one refused and one recorded, with other senders or currencies. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
-  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it changes no balance in common. Tested without the lock of a transfer, with a payment in USD and one in EUR of one transfer at once, on tables that did not have the rule of 25 that a payment takes its money once: one writer took money twice in 0 of 20,004
+  two first requests of one transfer, one refused and one recorded, with other senders, currencies or amounts. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
+  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, when it changes no balance in common, or when other money has brought the balance back to what it was. Tested without the lock of a transfer, with a payment in USD and one in EUR of one transfer at once, on tables that did not have the rule of 25 that a payment takes its money once: one writer took money twice in 0 of 20,004
   transfers, and two writers whose own lock was switched off in 149 of 8,466
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this copy is not the writer,
   and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
@@ -208,7 +208,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Limit:** 100,000 balances. The one used longest ago goes first. There is no time limit, because only the writer changes a balance
 - **A failed save** throws all of them away. A balance that was changed by hand is an `ERROR` in the log, and the next try reads the new one
 - **Remembered wrongly:** a balance is changed, and a payment refused, only if the database still has the remembered one. So a wrong one costs a failed save and never money
-- **Tests:** a second payment; a failed save; a balance changed by hand, for a payment that is recorded and for one that would be refused; the limit
+- **Tests:** a second payment; a failed save; a balance changed by hand, for a payment that is recorded, for one that would be refused, and for one that would not fit; the limit
 
 ### 25. Debits and credits
 
@@ -217,7 +217,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Classes:** `LedgerAccount`, `RecordedPayment` and `ClientId` in `models.ledger`; `AccountService` and its repository, which open the accounts of people outside
 - **Rules of the database:** the same product, id and two accounts only once; a payment takes its money from a customer once; money leaves transit once
 - **No names in the log:** `logServerErrorDetail=false` for the driver, and a wrong field of a person is named without its value
-- **What only the lock of the writer protects:** a payment that one writer refuses and another records, when the two requests name other senders or amounts
+- **What only the lock of the writer protects:** a payment that one writer refuses and another records, when the two requests name other senders, currencies or amounts
 - **Tests:** each request, in one currency and in two; a statement; two people with the same account number; two writers at once, without a shared lock, that deliver and return, or send
   and pay in another currency; an error of the database that does not say who was paid
 

@@ -99,8 +99,8 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
 - **The other account** is who the money went to or came from in the end. So the statement of a customer is their entries with the names of the other
   accounts, one join, and it never shows an account of ours that the money passed through.
 - **Someone outside** has an account in the ledger too, with the name, the bank and the account number. The ledger opens it the first time that someone sends them
-  money, and uses it again. The name counts, so another name for the same number is another account. It stays when the payment is refused.
-  The details stand nowhere else, so clearing them removes the person and changes no entry.
+  money, and uses it again. The name counts, so another name for the same number is another account. It stays when the payment is refused or the request is wrong.
+  The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again would open a new account with the details, and get `DIFFERENT_AMOUNTS`.
 - **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
 - **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
 - **The fee** is worked out by the transfer service. It is a transaction of its own, saved together with the payment or not at all. When the payment does not
