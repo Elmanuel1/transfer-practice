@@ -1,0 +1,38 @@
+package com.example.transfers.models.bankevent;
+
+import com.example.transfers.models.transfer.CancelledTransfer;
+import com.example.transfers.models.transfer.BankTransfer;
+import com.example.transfers.models.transfer.Transfer;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/** The ISO 20022 lists. A rejection and a return have a list each, and one code can mean something else in the other. */
+public record ReasonCodes(Map<String, String> rejections, Map<String, String> returns) {
+
+    private static final Failure RATE_CHANGED =
+            new Failure("RATE_CHANGED", "The exchange rate fell by more than maxRateChangePercent");
+
+    public ReasonCodes {
+        rejections = Map.copyOf(rejections);
+        returns = Map.copyOf(returns);
+    }
+
+    /** Null when the transfer did not fail, or the bank gave no reason. Ours is not on a list: no bank was involved. */
+    public @Nullable Failure failureOf(Transfer transfer) {
+        return switch (transfer) {
+            case BankTransfer.Rejected rejected -> failure(rejected.reasonCode(), rejections);
+            case BankTransfer.Returned returned -> failure(returned.reasonCode(), returns);
+            case CancelledTransfer _ -> RATE_CHANGED;
+            default -> null;
+        };
+    }
+
+    // A code we do not know is still shown: a new one from ISO must not stop the money.
+    private static @Nullable Failure failure(@Nullable String code, Map<String, String> list) {
+        return code == null ? null : new Failure(code, list.get(code));
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Failure(String code, @Nullable String description) {}
+}

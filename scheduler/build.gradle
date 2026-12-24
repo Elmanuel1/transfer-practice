@@ -1,0 +1,21 @@
+// The app that sends scheduled transfers on their payment date. It has no web server.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':core')
+    implementation libs.spring.boot.starter
+
+    testImplementation testFixtures(project(':core'))
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.flyway
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testRuntimeOnly libs.flyway.database.postgresql
+    testRuntimeOnly libs.h2
+}
+
+bootRun {
+    workingDir = rootDir
+}

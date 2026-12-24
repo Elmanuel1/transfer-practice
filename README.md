@@ -1,2 +1,55 @@
 # transfer-practice
-Practice project: quotes, transfers and a double-entry ledger. Not for real money.
+
+A practice project: a service that quotes, holds and moves money between accounts and through banks, on a double-entry
+ledger. **Do not use it for real money.** It has no login, it does not check who sends a bank event, and it does not call
+any bank. [NOTES.md](NOTES.md) lists what is missing.
+
+[TASK.md](TASK.md) has the API, [NOTES.md](NOTES.md) the design and its sources, and [WALKTHROUGH.md](WALKTHROUGH.md) a
+guide to the code.
+
+Spring Boot, built with Gradle. Tests are Spock.
+
+```bash
+./gradlew :transfer-service:bootRun   # the API, which also creates the tables
+./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
+./gradlew test                        # tests and architecture rules
+./gradlew spotlessApply               # fix imports and whitespace
+./gradlew build                       # everything the pre-commit hook and CI check
+```
+
+Run `git config core.hooksPath .githooks` once after cloning.
+
+## Modules
+
+| Module | What it is |
+|---|---|
+| `core` | The money rules, the ledger and the database code. It never runs alone |
+| `transfer-service` | The app that customers and banks call. Only this one changes the database tables |
+| `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
+| `architecture` | Only tests: the layering rules, checked on all modules together |
+
+Both apps use one PostgreSQL. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+
+## What fails the build
+
+| Check | Where |
+|---|---|
+| A dependency version or artifact that is not locked and checksummed | `gradle.lockfile` in each module, `gradle/verification-metadata.xml` |
+| A possible null dereference | `gradle/nullaway.gradle` |
+| A call to an API marked for removal | `gradle/removal-warnings.gradle` |
+| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code | `config/pmd/rules.xml` |
+| A layering, naming or dependency rule | `ArchitectureRulesSpec` |
+| A production file over 200 lines | `gradle/file-size.gradle` |
+| Line coverage of all modules together under 80% | `gradle/coverage.gradle` |
+| Unused imports, trailing whitespace | `gradle/spotless.gradle` |
+
+## Add or change a dependency
+
+Put the version in `gradle/libs.versions.toml`, use the `libs.*` alias in the `build.gradle` of the module, then rewrite the
+lockfiles and checksums and commit them:
+
+```bash
+GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --no-daemon resolveAndLockAll testClasses build -x test -x coverageReport -x coverageVerification --write-locks --write-verification-metadata sha256
+```
+
+The empty Gradle home matters: Gradle leaves artifacts that are already cached out of the checksums, and CI then fails.

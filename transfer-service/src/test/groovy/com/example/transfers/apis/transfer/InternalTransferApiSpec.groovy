@@ -1,0 +1,214 @@
+package com.example.transfers.apis.transfer
+
+import com.example.transfers.Samples
+import java.time.LocalDate
+import java.time.ZoneOffset
+import com.example.transfers.ApiSpecification
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+
+import java.time.Instant
+
+class InternalTransferApiSpec extends ApiSpecification {
+
+    static final File RATES = File.createTempFile('rates', '.properties')
+
+    @DynamicPropertySource
+    static void rates(DynamicPropertyRegistry registry) {
+        registry.add('exchange-rates.file') { RATES.toString() }
+    }
+
+    def setup() {
+        RATES.text = 'USD.EUR=0.92'
+    }
+
+    def cleanupSpec() {
+        RATES.delete()
+    }
+
+    def "a quote gives the price, with a fee of 1% rounded up, and moves no money"() {
+        given:
+        def from = newAccount(20)
+        def to = newAccount(0.50)
+
+        when:
+        def reply = quote(from, to, 10.01)
+
+        then:
+        reply.status == 201
+        reply.body == [id: reply.body.id, accountId: from, amount: 10.01, currency: 'USD', counterparty: [accountId: to],
+                       paymentDate: LocalDate.now(ZoneOffset.UTC).toString(), fee: 0.11, exchangeRate: 1,
+                       receivedAmount: 10.01, receivedCurrency: 'USD', expiresAt: reply.body.expiresAt]
+        Instant.parse(reply.body.expiresAt) > Instant.now()
+        get("/quotes/${reply.body.id}").body == reply.body
+        get("/transfers/${reply.body.id}").status == 404
+        balances(from) == [20, 20]
+    }
+
+    def "a transfer inside moves the money at once, and the sender also pays the fee"() {
+        given:
+        def from = newAccount(20)
+        def to = newAccount(0.50)
+        def quoted = quote(from, to, 10.01).body
+
+        when:
+        def reply = createTransfer(quoted.id)
+
+        then:
+        reply.status == 201
+        reply.body == [id: reply.body.id, status: 'COMPLETED', exchangeRate: 1, receivedAmount: 10.01, quote: quoted]
+        get("/transfers/${reply.body.id}").body == reply.body
+        balances(from) == [9.88, 9.88]
+        balances(to) == [10.51, 10.51]
+        get("/accounts/$from/ledger").body == [[transferId: reply.body.id, amount: -10.12, currency: 'USD']]
+        ledger(reply.body.id) == [[(from): -10.12, (to): 10.01, fee_income_USD: 0.11]]
+    }
+
+    def "a transfer between currencies uses the quoted rate, also when the rate has changed since"() {
+        given:
+        def from = newAccount(10)
+        def to = newAccount(0, 'EUR')
+        def quoted = quote(from, to, 3.33).body
+
+        when:
+        RATES.text = 'USD.EUR=0.50'
+        def transfer = createTransfer(quoted.id).body
+
+        then:
+        quoted.subMap('fee', 'exchangeRate', 'receivedAmount', 'receivedCurrency') ==
+                [fee: 0.04, exchangeRate: 0.92, receivedAmount: 3.06, receivedCurrency: 'EUR']
+        balances(from) == [6.63, 6.63]
+        balances(to) == [3.06, 3.06]
+        [transfer.exchangeRate, transfer.receivedAmount] == [0.92, 3.06]
+        ledger(transfer.id) == [[(from): -3.37, exchange_USD: 3.33, fee_income_USD: 0.04], [exchange_EUR: -3.06, (to): 3.06]]
+        quote(from, to, 100).body.exchangeRate == 0.5
+    }
+
+    def "an expired quote is refused, but one that was used still returns its transfer"() {
+        given:
+        def from = newAccount(1000)
+        def to = newAccount(0)
+        def (expired, used) = [quote(from, to, 100).body.id, quote(from, to, 100).body.id]
+        def transfer = createTransfer(used).body
+        jdbc.sql('UPDATE quotes SET expires_at = CURRENT_TIMESTAMP WHERE account_id = ?').params(from).update()
+
+        expect:
+        createTransfer(expired).status == 409
+        createTransfer(used).with { [it.status, it.body.id, it.body.status] } == [201, transfer.id, 'COMPLETED']
+        balances(from) == [899, 899]
+    }
+
+    def "the available balance must cover the amount and the fee when the quote is used, to the cent"() {
+        given:
+        def from = newAccount(1009)
+        def to = newAccount(0)
+        pendingTransfer(from, 100)
+        def tooMuch = quote(from, to, 900).body.id
+
+        expect:
+        createTransfer(tooMuch).status == 422
+        moveMoney(from, to, 899).status == 201
+        balances(from) == [101.01, 0.01]
+    }
+
+    def "a quote that was refused for too little money can be used once the money is there"() {
+        given:
+        def (from, to, other) = [newAccount(100), newAccount(0), newAccount(1000)]
+        def quoted = quote(from, to, 200).body.id
+
+        expect:
+        createTransfer(quoted).status == 422
+        moveMoney(other, from, 200).status == 201
+        createTransfer(quoted).status == 201
+        [balances(from), balances(to)] == [[98, 98], [200, 200]]
+    }
+
+    def "without exchange rates a conversion is 503, and a transfer in one currency still works"() {
+        given:
+        RATES.text = 'USD.EUR=abc'
+
+        expect:
+        quote('acc_1', 'acc_4', 100).status == 503
+        quote('acc_1', 'acc_2', 100).status == 201
+    }
+
+    def "the counterparty decides the route: #receiver is #status"() {
+        given:
+        def from = newAccount(1000)
+
+        expect:
+        createTransfer(createQuote(order(from, 100) + [counterparty: receiver == 'our account' ? [accountId: newAccount(0)] : Samples.ADA_JSON + [name: receiver]]).body.id).body.status == status
+
+        where:
+        receiver          | status
+        'our account'     | 'COMPLETED'
+        'Ada'             | 'PENDING'
+        'acc_1'           | 'PENDING'
+        'fee_income_USD'  | 'PENDING'
+    }
+
+    def "refused with #status: #currency from #from to #to"() {
+        expect:
+        quote(from, to, 0.01, currency).status == status
+
+        where:
+        from             | to             | currency | status
+        'acc_1'          | 'acc_1'        | 'USD'    | 422
+        'acc_1'          | 'acc_2'        | 'CAD'    | 422
+        'acc_1'          | 'acc_4'        | 'USD'    | 422
+        'acc_3'          | 'acc_4'        | 'CAD'    | 422
+        'acc_unknown'    | 'acc_1'        | 'USD'    | 404
+        'acc_1'          | 'acc_unknown'  | 'USD'    | 404
+        'fee_income_USD' | 'acc_1'        | 'USD'    | 404
+    }
+
+    def "the same key returns the first quote, also without rates, and with another body it is refused"() {
+        given:
+        def from = newAccount(1000)
+        def to = newAccount(0, 'EUR')
+        def key = UUID.randomUUID().toString()
+        def first = quote(from, to, 100, 'USD', key)
+
+        when:
+        RATES.text = ''
+
+        then:
+        first.status == 201
+        quote(from, to, 100, 'USD', key).body == first.body
+        quote(from, to, 101, 'USD', key).status == 422
+        createQuote(order(from, 100), key).status == 422
+    }
+
+    def "a bank cannot report on a quote, or on a transfer inside"() {
+        given:
+        def from = newAccount(1000)
+
+        expect:
+        bankEvent(createQuote(order(from, 100)).body.id, 'SETTLED').status == 404
+        bankEvent(moveMoney(from, newAccount(0), 100).body.id, 'SETTLED').status == 404
+    }
+
+    def "a received currency of #asked for a EUR account is #status"() {
+        expect:
+        createQuote(order(newAccount(1000), 100) + [counterparty: [accountId: 'acc_4'], receivedCurrency: asked]).status == status
+
+        where:
+        asked | status
+        null  | 201
+        'EUR' | 201
+        'USD' | 422
+    }
+
+    def "an unknown transfer is 404"() {
+        expect:
+        get('/transfers/tr_unknown').status == 404
+    }
+
+    private List<Map<String, BigDecimal>> ledger(String transfer) {
+        jdbc.sql('''SELECT t.id, e.account_id, e.amount FROM ledger_transactions t
+                    JOIN ledger_entries e ON e.ledger_transaction_id = t.id
+                    WHERE t.transfer_id = ? ORDER BY t.id''')
+                .params(transfer).query().listOfRows()
+                .groupBy { it.ID }.values()*.collectEntries { [it.ACCOUNT_ID, it.AMOUNT] }
+    }
+}

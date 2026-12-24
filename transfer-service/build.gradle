@@ -1,0 +1,23 @@
+// The app that customers and banks call. It is the only one with Flyway, so only it changes the database tables.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':core')
+    implementation libs.spring.boot.starter.flyway
+    implementation libs.spring.boot.starter.validation
+    implementation libs.spring.boot.starter.webmvc
+    runtimeOnly libs.flyway.database.postgresql
+
+    testImplementation testFixtures(project(':core'))
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testImplementation libs.spring.boot.starter.webmvc.test
+    testRuntimeOnly libs.h2
+}
+
+bootRun {
+    workingDir = rootDir
+}

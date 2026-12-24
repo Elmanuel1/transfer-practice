@@ -4,5 +4,5 @@ plugins {
 }
 
 rootProject.name = 'transfer-practice'
-include 'core'
+include 'core', 'transfer-service', 'scheduler', 'architecture'
 apply from: 'gradle/removal-warnings.gradle'
