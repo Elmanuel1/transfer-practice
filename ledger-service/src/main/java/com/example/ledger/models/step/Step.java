@@ -9,6 +9,7 @@ import com.example.transfers.models.ledger.LedgerEntry;
 import com.example.transfers.models.ledger.LedgerTransaction;
 import com.example.transfers.models.ledger.LedgerTransactionKind;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,7 +70,14 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
         return transactions.stream()
                 .flatMap(transaction -> transaction.entries().stream())
                 .map(entry -> new AccountBalanceId(entry.accountId(), entry.currency()))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(HashSet::new));
+    }
+
+    /** The accounts of this step that are not among these balances. */
+    public Set<AccountBalanceId> accountsWithout(List<AccountBalance> balances) {
+        Set<AccountBalanceId> others = balanceIds();
+        others.removeAll(balances.stream().map(AccountBalance::id).toList());
+        return others;
     }
 
     /**

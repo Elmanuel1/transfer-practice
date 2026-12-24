@@ -68,7 +68,7 @@ Points are an estimate, with 4 as the most for one pull request.
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
-  `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
+  `AccountBalanceRepository`, `AccountService`, `AccountRepository`. Each has at most 5 dependencies and 200 lines
 - **Statements:** lock the balances in order; find the transactions and refusals of these ids; then either update the
   balances and insert the transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when
   the insert finds the same id, the first answer is read in a new transaction
@@ -212,6 +212,21 @@ Points are an estimate, with 4 as the most for one pull request.
 | `ledger-service` | all tables of its database | insert transactions, entries, refusals; update the two amounts of a balance |
 | Debezium | two columns of transfers | none |
 | `migrations` | all | owns the tables |
+
+## After this plan: the account service
+
+Who a customer is does not belong to a transfer. Once the ledger is split off, customers get a service of their own. It has
+its own plan, and no pull request above depends on it.
+
+| Service | Owns |
+|---|---|
+| Account service | the customer: name, address, bank, and which accounts they have |
+| Ledger service | the money: accounts by id and currency, balances and entries |
+| Transfer service | the transfer: quote, state and steps. It keeps only account ids |
+
+- **The transfer service** asks the account service for a name and address when a bank needs them
+- **The ledger** never calls the account service: it checks an account while a balance is locked. The account service tells the
+  ledger once, when an account is opened
 
 ## Existing code
 

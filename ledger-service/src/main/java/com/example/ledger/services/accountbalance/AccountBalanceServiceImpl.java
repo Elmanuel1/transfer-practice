@@ -1,13 +1,11 @@
 package com.example.ledger.services.accountbalance;
 
-import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.repositories.accountbalance.AccountBalanceRepository;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -19,18 +17,7 @@ class AccountBalanceServiceImpl implements AccountBalanceService {
 
     @Override
     public List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids) {
-        List<AccountBalance> locked = balances.findAllForUpdate(tx, ids);
-        Set<AccountBalanceId> stored = locked.stream().map(AccountBalance::id).collect(Collectors.toSet());
-        Set<AccountBalanceId> unknown = ids.stream()
-                .filter(id -> !stored.contains(id))
-                .collect(Collectors.toSet());
-        if (!unknown.isEmpty()) {
-            unknown.removeAll(balances.findOurOwnAccounts(Set.copyOf(unknown)));
-        }
-        if (!unknown.isEmpty()) {
-            throw new UnknownAccountException(unknown);
-        }
-        return locked;
+        return balances.findAllForUpdate(tx, ids);
     }
 
     @Override

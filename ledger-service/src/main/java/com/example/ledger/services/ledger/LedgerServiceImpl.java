@@ -6,6 +6,7 @@ import com.example.ledger.models.step.RefusalReason;
 import com.example.ledger.models.step.Step;
 import com.example.ledger.models.step.StepAnswer;
 import com.example.ledger.repositories.ledger.LedgerRepository;
+import com.example.ledger.services.account.AccountService;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.transfers.database.Database;
 import com.example.transfers.models.accountbalance.AccountBalance;
@@ -25,12 +26,14 @@ class LedgerServiceImpl implements LedgerService {
     private final Database database;
     private final LedgerRepository ledger;
     private final AccountBalanceService balances;
+    private final AccountService accounts;
 
     @Override
     public StepAnswer record(Step step) {
         try {
             return database.inTransaction(tx -> {
                 List<AccountBalance> locked = balances.findAllForUpdate(tx, step.balanceIds());
+                accounts.requireOurOwn(step.accountsWithout(locked));
                 Optional<StepAnswer> first = findAnswer(step);
                 if (first.isPresent()) {
                     return first.get();
