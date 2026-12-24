@@ -1,0 +1,32 @@
+// The gRPC contract of the ledger service. Its Java classes are generated from src/main/proto.
+
+plugins {
+    alias(libs.plugins.protobuf)
+}
+
+dependencies {
+    api libs.grpc.protobuf
+    api libs.grpc.stub
+
+    testImplementation project(':ledger-model')
+}
+
+protobuf {
+    protoc {
+        artifact = libs.protobuf.compiler.get().toString()
+    }
+    plugins {
+        grpc {
+            artifact = libs.grpc.generator.get().toString()
+        }
+    }
+    generateProtoTasks {
+        all().configureEach { task ->
+            task.plugins {
+                grpc {
+                    option '@generated=omit'
+                }
+            }
+        }
+    }
+}

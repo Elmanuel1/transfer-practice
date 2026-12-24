@@ -46,6 +46,7 @@ signal that reopens it. *Probe* is the test described at the end.
 | 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. Nothing is measured yet. At an estimated 5 ms per step, 200 ms leaves room for about 40 steps in a row on one balance. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
 | 3i | A circuit breaker stops calls to a server that is down, and tests it with a few | [Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker) 2.4.0: opens at a failure rate, then permits a set number of calls. When it is open, a call fails with `CallNotPermittedException`. It is safe with many threads | VERIFIED |
 | 3j | The breaker opens only after enough calls | Same page: below `minimumNumberOfCalls` it stays closed "even if all" fail. With little traffic each call waits its 200 ms, as without a breaker | VERIFIED |
+| 3k | Generated code works with the library that Spring Boot manages | [Protobuf](https://protobuf.dev/support/cross-version-runtime-guarantee/): code from a newer compiler never works with an older library. The compilers have the same versions as the libraries, 4.36.2 and 1.84.1 | VERIFIED |
 
 ## Instant payments
 
