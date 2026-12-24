@@ -42,8 +42,8 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
             response.onError(cause);
         } catch (RuntimeException | Error broken) {
             // The future of the call would keep this to itself, and the caller would wait until its deadline.
-            log.error("An answer was not sent", broken);
             response.onError(NOT_SENT.asRuntimeException());
+            log.error("An answer was not sent", broken);
         }
     }
 

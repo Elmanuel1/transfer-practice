@@ -58,6 +58,7 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
         properties.setProperty("socketTimeout", "5");
+        properties.setProperty("socketFactory", CutSocketFactory.class.getName());
         // A copy of the database gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         server = new DriverManagerDataSource(settings.determineUrl(), properties);

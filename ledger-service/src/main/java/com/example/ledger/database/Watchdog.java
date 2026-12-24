@@ -29,9 +29,9 @@ final class Watchdog implements AutoCloseable {
     Watch watch(Connection connection) {
         ScheduledFuture<?> cut = timer.schedule(
                 () -> {
-                    log.error("A save took longer than {}, so its connection is cut", LONGEST_SAVE);
                     try {
                         connection.abort(Runnable::run);
+                        log.error("A save took longer than {}, so its connection was cut", LONGEST_SAVE);
                     } catch (SQLException failed) {
                         log.error("The connection was not cut", failed);
                     }

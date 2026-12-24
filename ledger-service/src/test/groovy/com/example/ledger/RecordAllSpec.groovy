@@ -20,10 +20,10 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.ConnectionProxy
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
-import spock.lang.Shared
 
 import java.sql.SQLWarning
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Consumer
 
 /** Groups that are chosen here, and writers that save at the same time, as after a mistake with the lock. */
@@ -31,14 +31,11 @@ class RecordAllSpec extends LedgerSpecification {
 
     static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
 
-    @Shared
-    List<TestWriter> writers = (1..6).collect { new TestWriter(it) }
-
-    def cleanupSpec() {
-        writers*.close()
-    }
+    // Opened when a test first needs them: PostgreSQL ends the connection of a writer that is idle for 10 seconds.
+    Map<Integer, TestWriter> writers = new ConcurrentHashMap<Integer, TestWriter>().withDefault { new TestWriter(it + 1) }
 
     def cleanup() {
+        writers.values()*.close()
         booksAreRight()
     }
 

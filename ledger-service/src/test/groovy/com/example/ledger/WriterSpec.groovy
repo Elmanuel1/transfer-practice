@@ -291,38 +291,51 @@ class WriterSpec extends LedgerSpecification {
         network?.close()
     }
 
-    def "a send that never ends is cut, and a writer that is frozen loses the lock"() {
+    def "a send that never ends is cut, with and without TLS, and a writer that is frozen loses the lock"() {
         given: 'a group so large that it does not fit into the buffers of the network'
-        def network = new SilentNetwork(POSTGRES.port)
-        def blocked = new TestWriter(1, url(network.server.localPort) + '&sendBufferSize=4096')
-        def frozen = new TestWriter(2, url(POSTGRES.port))
+        def encryption = new Encryption()
         def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
+        def networks = (1..2).collect { new SilentNetwork(POSTGRES.port) }
+        def blocked = ['disable', 'require'].withIndex().collect { tls, index ->
+            new TestWriter(index + 1, url(networks[index].server.localPort) + "&sendBufferSize=4096&sslmode=$tls")
+        }
+        def frozen = new TestWriter(3, url(POSTGRES.port))
+
+        expect:
+        jdbc.sql('SELECT count(*) FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE ssl AND datname = current_database() AND application_name = ?')
+                .param('ledger-writer').query(Integer).single() >= 1
 
         when: 'the machine is gone in the middle of a statement'
-        network.silentAfter = 100_000
-        def began = System.nanoTime()
-        CompletableFuture.supplyAsync { blocked.save(group) }.get(20, TimeUnit.SECONDS)
+        networks*.silentAfter = 100_000
+        def seconds = atOnce(2) { index ->
+            def began = System.nanoTime()
+            def save = CompletableFuture.supplyAsync { blocked[index].save(group) }
+            try {
+                save.get(20, TimeUnit.SECONDS)
+            } catch (ExecutionException ignored) {
+                return (System.nanoTime() - began) / 1e9
+            }
+        }
 
-        then: 'it ends by itself'
-        thrown(ExecutionException)
-        def seconds = (System.nanoTime() - began) / 1e9
-        seconds > 9 && seconds < 14
+        then: 'each ends by itself, when the watchdog cuts it'
+        seconds.every { it > 9 && it < 14 }
 
         when:
-        blocked.lock.requireHeld()
+        blocked[1].lock.requireHeld()
 
         then:
         thrown(CannotGetJdbcConnectionException)
 
         and: 'nobody has used the other one for as long'
         new PollingConditions(timeout: 5, delay: 0.05).eventually {
-            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(2)').query(Boolean).single()
+            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(3)').query(Boolean).single()
         }
 
         cleanup:
-        network?.close()
-        blocked?.close()
+        networks*.close()
+        blocked*.close()
         frozen?.close()
+        encryption?.close()
     }
 
     def "a database that cannot save gets no writer"() {

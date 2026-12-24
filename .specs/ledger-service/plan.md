@@ -171,6 +171,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `WaitingGroup` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
 | `WriterThread` | `apis.ledger` | the one thread that runs the writer |
 | `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
+| `CutSocketFactory` | `database` | sockets that close at once, because with TLS a close waits for a send that hangs |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `AppStop` | `config` | ends the app when the thread is broken. A test counts instead |
 
@@ -206,7 +207,7 @@ Points are an estimate, with 4 as the most for one pull request.
   of `error` would hide it
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send; an app that is frozen; a database that takes no writes
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send, the send with and without TLS; an app that is frozen; a database that takes no writes
 
 ### 20. Remember the balances
 
