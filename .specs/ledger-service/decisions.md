@@ -94,7 +94,7 @@ a final answer.**
 
 | Phase | What happens |
 |---|---|
-| Try | the call is made up to 3 times, always with the same id |
+| Try | the call is made up to 3 times, always with the same id. A bank gets its 3 sends further apart: wait, check, then send. See [when "not found" is trusted](#when-not-found-is-trusted) |
 | Poll | a job asks every 5 minutes what the other side has. "In progress" and no answer mean the same: keep polling, and do not send again |
 | Person | at the limit of the step, a person is told. The polling never stops because of it, so a late answer still settles the transfer |
 
@@ -192,7 +192,7 @@ which can be in a repository of its own. It imports the library, and adds only t
 | the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
 | the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
 | the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
-| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, and whether the bank pays once for an id and can block one |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank pays once for an id and can block one |
 
 - **Our answers** are paid, failed, in progress, "does not have it", and blocked. The library knows only these.
 - **The project implements one interface,** `BankTranslator`. It calls nothing, saves nothing and decides nothing.
@@ -238,7 +238,29 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | paid | saves "paid", and that is final |
 | failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
-| it does not have the payment | sends it again with the same id, up to 3 tries in all. After that it asks the bank to block the id. Once blocked, it saves "not paid". No answer to that counts as nothing |
+| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it asks the bank to block the id. Once blocked, it saves "not paid". No answer to that counts as nothing |
+
+### When "not found" is trusted
+
+Right after a send, a bank can say that it does not have a payment that it is still working on. A second send at that moment
+could pay twice. So each bank has a setting: how long after a send its "not found" is not trusted. The default is **3 minutes**.
+Where a bank documents a longer time, the setting takes that. The time starts again with each send.
+
+Every retry is the same: **wait 3 minutes, check, then send.** With a bank that always says "not found":
+
+| After | The proxy |
+|---|---|
+| 0 | send 1 |
+| 3 minutes | checks. Not found: send 2 |
+| 6 minutes | checks. Not found: send 3 |
+| 9 minutes | checks. Not found: asks the bank to block the id |
+
+- **When a check says "in progress" or gets no answer,** nothing is sent. The proxy polls every 5 minutes from then on. A later
+  "not found" goes on with the next row.
+- **The proxy always asks before it sends again,** so it never sends twice only because an answer was missing.
+- **A setting longer than the 30 minutes of the bank step** still holds. A person is told at 30 minutes, and the polling goes on.
+
+### Rules for the result
 
 - **The first final result wins.** A later answer that disagrees changes nothing. It is saved, with an `ERROR` log and a metric,
   and a person checks it with the bank. "In progress" never replaces a final result.

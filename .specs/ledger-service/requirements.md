@@ -52,8 +52,9 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B1 | While the hold of a transfer is not recorded, the consumer shall not give it to the proxy. |
 | B2 | When the proxy tries a payment, it shall save "sending" and the time before it calls the bank. |
 | B3 | While one copy of the proxy has the claim on a payment, another copy shall not call the bank for it. |
-| B4 | The proxy shall send a payment at most 3 times within 5 minutes, always with the same id. |
-| B5 | The proxy shall send a payment again only when the bank says that it does not have it. |
+| B4 | The proxy shall send a payment at most 3 times, always with the same id. |
+| B5 | The proxy shall send a payment again only when the bank says that it does not have it, and the time in which that is not trusted has passed since the last send. |
+| B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |
 | B6 | If the bank does not have the payment after the last try, then the proxy shall ask it to block the id, and report "not paid" only once it is blocked. No answer to that request is handled as in B7. |
 | B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes until there is a final answer, and shall call a person 30 minutes after sending. |
 | B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
