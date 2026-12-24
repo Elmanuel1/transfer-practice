@@ -17,17 +17,17 @@
 
 - **The ledger owns entries and balances**, in its own database and one transaction.
 - **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 200 ms.
-- **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`, for up to 1 hour. After that a
-  person sends it again, and the transfer keeps waiting until then.
+- **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`: 5 tries within 5 minutes.
 - **The ledger gives one answer per step, forever**, also a refusal. So a repeat is always safe.
-- **Before giving up, the step is withdrawn** in the ledger, and a late first call is then refused.
+- **After 5 minutes the transfer is in manual confirm.** A job asks the ledger what it has. A first step that the ledger does
+  not have is closed there, and a late call is then refused.
 
 ## Industry practice
 
 | Pattern | Source | Here |
 |---|---|---|
 | The ledger is the system of record, and entries never change | [Stripe](https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement) | Followed. The balance is stored too, so a check reads one row |
-| Hold first, then post or void | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) | Followed. We also remember the withdrawal of a hold that never arrived |
+| Hold first, then post or void | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) | Followed. We also remember that a hold which never arrived was closed |
 | Save the id before sending. A failed id stays failed | [TigerBeetle](https://docs.tigerbeetle.com/coding/reliable-transaction-submission/) | Followed |
 | Same request, same answer. Other content is an error | [AWS](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) | Followed |
 | Retry in one place only | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) | Followed |

@@ -1,6 +1,6 @@
 # Plan: the ledger as its own service
 
-Fifteen pull requests, each stacked on the one before. Each keeps the build green and can be deployed on its own. The
+Sixteen pull requests, each stacked on the one before. Each keeps the build green and can be deployed on its own. The
 code they start from is `main` at `07601b4`.
 
 ## Order
@@ -9,11 +9,12 @@ code they start from is `main` at `07601b4`.
 2. **5 to 8** build the waiting step, the consumer and Debezium. No row waits yet.
 3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
    database. Here the behaviour changes.
-4. **12 and 13** switch to the ledger service.
-5. **14 and 15** remove the old tables, and take the migrations out of the apps.
+4. **12 to 14** switch to the ledger service, and add the job for manual confirm.
+5. **15 and 16** remove the old tables, and take the migrations out of the apps.
 
-In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and `WITHDRAW`
-is not needed before 13. Each pull request that changes the API also changes `TASK.md` and the other documents.
+In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and manual
+confirm is not needed before 13. The job comes after the switch, because before it the ledger service does not have the
+holds, and would close them. Between 13 and 14 a step without an answer keeps waiting, and the metric shows it. Each pull request that changes the API also changes `TASK.md` and the other documents.
 
 ## Pull requests
 
@@ -24,18 +25,19 @@ Points are an estimate, with 4 as the most for one pull request.
 | 1 | Move the shared money types to a `money` module | 2 | none, no behaviour change |
 | 2 | Add the contract of the ledger service | 2 | none, not used yet |
 | 3 | Add the ledger service, which records a step | 4 | L12, L13, L14 |
-| 4 | Let the ledger service withdraw a step, and read balances and entries | 3 | L15, L16, L26 |
+| 4 | Let the ledger service say what it has for a step, and read balances and entries | 3 | L15, L16, L26 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
-| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L10, L18, L28, L29 |
+| 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L18 |
 | 8 | Send waiting steps to Kafka with Debezium | 4 | L19, L20 |
 | 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
 | 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
 | 12 | Add the client of the ledger service | 3 | none, not used yet |
-| 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23, L27 |
-| 14 | Drop the old ledger tables | 1 | none |
-| 15 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
+| 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
+| 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29 |
+| 15 | Drop the old ledger tables | 1 | none |
+| 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
 
 ### 1. Shared money types
 
@@ -47,7 +49,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 2. Contract
 
-- **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Withdraw`, `FindBalances`, `FindPosted` (streamed)
+- **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Confirm`, `FindBalances`, `FindPosted` (streamed)
 - **Rules:** an amount is a string with its currency, never a floating point number. Each enum starts with an unspecified
   value. The generated package ends in `.generated`, which the build rules already leave out
 - **Dependencies:** gRPC, Protobuf, and the Protobuf Gradle plugin, in the version catalog, lock files and checksums
@@ -58,7 +60,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `ledger-service` with its own database. `V1` creates `accounts`, `balances`, `ledger_transactions`,
   `ledger_entries`, `refused_transactions`, and our own accounts
 - **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
-  names until 13 and 14
+  names until 13 and 15
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
@@ -71,13 +73,14 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then repeated; other amounts;
   unknown account; a failure between two statements leaves nothing behind
 
-### 4. Ledger service: withdraw and read
+### 4. Ledger service: confirm and read
 
-- **Statements, withdraw:** lock the balances; find the transactions and refusals. Held: insert the cancel of
-  each currency and update the balance. Neither held nor refused: insert the refusal. Moved, cancelled or refused before:
-  no change, and the first answer again
-- **Tests:** withdraw before and after the hold; the same withdrawal twice; after a refusal; two currencies; both at the same moment; a late hold; a hold with a fee; a list larger
-  than 4 MiB
+- **`Confirm`:** takes up to 100 steps, each with its ledger transactions, and whether to close it when it is missing. The
+  answer for each is recorded, refused, missing or error
+- **Statements for a step, in its own transaction:** lock the balances; find the transactions and refusals. To close a
+  missing one: insert the refusal. Anything else changes nothing
+- **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
+  the same moment; a late hold; other amounts; 101 steps; a list of entries larger than 4 MiB
 
 ### 5. Columns for a waiting step
 
@@ -97,16 +100,15 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 7. Consumer
 
-- **Adds:** app `transfer-consumer` with `TransferStepListener`, its retry topics and end of round, and
-  `TransferService.carryOut(id)`
+- **Adds:** app `transfer-consumer` with `TransferStepListener`, one retry topic for each
+  [delay](decisions.md#retries), and `TransferService.carryOut(id)`
 - **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
   entries, update the transfer
-- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the rounds without an answer
-  and the steps it stopped. Both
-  use the existing `metrics` module
+- **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the messages whose last try got no
+  answer. Both use the existing `metrics` module
 - **Build rules:** `@KafkaListener` counts as an event consumer, as `@EventListener` does today
-- **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, end of a round, a
-  failing end of a round, a step that stops after 1 hour, and the same step sent again
+- **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, no sixth try, and a
+  failure after the last try
 
 ### 8. Debezium
 
@@ -139,26 +141,38 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 12. Client of the ledger service
 
 - **Adds:** `LedgerClient` in `clients`: one channel, a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
-  refused, error, or no answer
+  refused, error, or no answer. It counts errors and missing answers through the `metrics` module
 - **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error
 
 ### 13. Switch
 
 - **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
-  from 5 to 4 dependencies. Accounts and the currencies of a quote are read from the ledger. The end of
-  a round changes a first step to `WITHDRAW`
+  from 5 to 4 dependencies. Accounts and the currencies of a quote are read from the ledger
 - **Statements of a step:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
   step. No transaction is open during a call
 - **Removed** from `core`: the services and repositories of the ledger and the account balances
 - **Tests:** all API tests with a ledger that has its own database. After each one, both sides must agree. Also no answer,
-  a late answer, an error, and a withdrawal for each first step
+  a late answer, and an error
 
-### 14. Old tables
+### 14. Manual confirm
+
+- **Adds:** `ConfirmStepsJob` in `scheduler`, which runs through the existing `jobs` module, so one copy runs at a time. It
+  calls `TransferService.confirmWaiting`, and `LedgerClient` gets `confirm`, with its
+  own deadline of 5 seconds. `withoutRedis` is `RUN`
+- **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
+- **Changes:** the consumer skips a first step older than 5 minutes
+- **Statements:** read the steps that have waited between 5 minutes and 24 hours, 100 at a time by id; call; for each answer
+  lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps older
+  than 24 hours
+- **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a late hold after the close; the job and the consumer
+  at the same moment; the ledger down; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
+
+### 15. Old tables
 
 - **Migration:** drop `ledger_entries`, `ledger_transactions`, `balances`
 - **Tests:** `UpgradeSpec`
 
-### 15. Migrations
+### 16. Migrations
 
 - **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
 - **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail
@@ -192,11 +206,11 @@ The first finds three files that the second misses, because their names join the
 | Transfer states and service | 6 files in `core` | changed in 6, 9, 11 and 13 |
 | Account API | 3 files in `transfer-service` | changed in 13 |
 | One transaction for transfer and money | create, scheduled send, bank event | split in 9, 10 and 11 |
-| Foreign keys from the ledger to `transfers` and `accounts` | `V3` lines 11 and 21, `V11` line 7, `V16` line 26 | gone in 14. The ledger has its own to its accounts |
+| Foreign keys from the ledger to `transfers` and `accounts` | `V3` lines 11 and 21, `V11` line 7, `V16` line 26 | gone in 15. The ledger has its own to its accounts |
 | Tests that need the ledger | 16 classes: the 14 that extend `ApiSpecification`, `RestartSpec`, `SchedulerApplicationSpec` | changed in 13 |
 
-**Reused:** `TransferMovement`, `Database`, `metrics`, the ISO reason codes, the test fixtures. `jobs` runs work on a
-timer, so it does not fit a consumer.
+**Reused:** `TransferMovement`, `Database`, `metrics`, the ISO reason codes, the test fixtures. `jobs` runs the job
+of manual confirm. It works on a timer, so it does not fit a consumer.
 
 ## Security check
 
@@ -221,4 +235,4 @@ timer, so it does not fit a consumer.
 | Industry practice | PASS. One departure, with its reason, in the [ADR](adr/0001-split-the-ledger.md) |
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
-| A separate reviewer, against the code | Two rounds, 26 findings, all fixed in this text |
+| A separate reviewer, against the code | Three rounds, 34 findings, all fixed in this text |

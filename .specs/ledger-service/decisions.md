@@ -14,6 +14,7 @@ request, and no crash or lost reply loses money or moves it twice.
 ```
 in the request:  save transfer, waiting -> gRPC, 200 ms, one try -> save the answer -> reply
 in all others:   transfers row -> PostgreSQL log -> Debezium -> Kafka -> transfer-consumer -> gRPC -> save the answer
+after 5 minutes: scheduler asks the ledger what it has -> save the answer, or send the step again
 ```
 
 Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
@@ -32,9 +33,9 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D1 | Where balances live | With the ledger entries: one database, one transaction |
 | D2 | Save or call first | Save the transfer first, then call |
 | D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
-| D4 | Retries | Debezium on the `transfers` table is the only path. No outbox table, no retry in the request or the scheduler, and gRPC retries are off |
+| D4 | Retries | Debezium on the `transfers` table is the only path that carries out a step again: 5 tries within 5 minutes. No outbox table, no retry in the request, and gRPC retries are off |
 | D5 | Repeats | A step has one answer, forever, also a refusal. The same step with other amounts is an error |
-| D6 | Giving up | The transfer asks the ledger to withdraw the first step. The tries stop after 1 hour, and then a person decides |
+| D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
 | D8 | Names of steps | The ledger movement. The status says whether the transfer is scheduled |
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
@@ -55,23 +56,21 @@ The status and the step together say what is waiting and what it becomes. Transf
 | `PENDING`, `POST` | the bank settled | `7:POST` | `SETTLED`. After an early return, `REVERSE` waits next |
 | `PENDING`, `CANCEL` | the bank refused | `7:CANCEL` | `REJECTED` |
 | `SETTLED`, `REVERSE` | the bank sent the money back | `7:REVERSE` | `RETURNED` |
-| `PENDING` or `SCHEDULED`, `WITHDRAW` | the first step got no answer in a whole round | `7:CANCEL` when it was held, none when it never arrived | `REJECTED`, or `COMPLETED` when the money had moved |
 
 - **Two currencies:** there is one ledger transaction for each, such as `7:POST` and `7:POST:EUR`. A step records all of
   them or none. A hold at the rate of a later day has only the sender's currency at first.
 - **No step:** a scheduled bank transfer with a fixed price has both currencies held from the start. On its day it becomes
   `PENDING` without a step.
-- **First step:** the first three rows of the table. Only a first step can be refused for lack of money, or withdrawn.
+- **First step:** the first three rows of the table. Only a first step can be refused for lack of money, or closed.
 - **History:** the id of a ledger transaction says what it was, so no column for the step is needed.
 - **Amounts:** worked out from the transfer row and its quote, by the existing `TransferMovement`. A repeat asks for the
   same amounts, because the rate of the day is saved before the call.
-- **Bank:** a payment may go to a bank only after its hold is recorded.
 
 ### A bank event while a step waits
 
 | Waiting | Event | Answer |
 |---|---|---|
-| `HOLD`, `MOVE`, `HOLD_PAYOUT`, `WITHDRAW` | any | `409`, and nothing changes. The bank was not asked yet |
+| `HOLD`, `MOVE`, `HOLD_PAYOUT` | any | `409`, and nothing changes. The bank was not asked yet |
 | `POST` | `RETURNED` | Saved. `POST` stays, and `REVERSE` follows it |
 | `POST`, `CANCEL`, `REVERSE` | any other | The same as today once the step is done |
 
@@ -82,39 +81,78 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 | Answer | Meaning | The transfer |
 |---|---|---|
 | recorded | done now or before | moves on |
-| refused | too little money, or withdrawn before | `REJECTED` |
-| error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric. A person must act |
-| none | too late, or not reachable | keeps waiting, and is tried again for up to 1 hour |
+| refused | too little money, or closed before | `REJECTED` |
+| error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric |
+| none | too late, or not reachable | keeps waiting, and is tried again |
 
-When a step is withdrawn that was refused before, the first reason stays.
-
-An error ends the message: no other try follows, so the step is not withdrawn. The customer's request answers as when
-there is no answer.
+An error ends the message, and no other try follows. The customer's request answers as when there is no answer.
 
 ## Retries
 
-A round is one message and its repeats.
+There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go.
 
-1. A first step whose wait began less than 5 seconds ago is left to its request: the message goes to the 10 second topic.
-2. A step is tried at once, and again after 10 seconds, 30 seconds and 5 minutes. Before each try the consumer reads the
-   row, and skips it when the step is done.
-3. After the last try, a first step changes to `WITHDRAW`. Any other step is saved again as it is. Both are row changes,
-   so Debezium sends a new message, and the next round starts.
-4. When the step has waited for 1 hour, a setting, no new round starts. The transfer keeps its status and its step, because
-   without an answer nobody knows where the money is. An `ERROR` log and a metric call a person.
-5. Once the ledger works again, the person saves the waiting rows again with the command in row 1k of
-   [dependencies.md](dependencies.md). Each gets a new round. The ids are the same, so no money moves twice.
+| Try | Starts after | From |
+|---|---|---|
+| 1 | at once | the main topic |
+| 2 | 10 seconds more | retry topic 1 |
+| 3 | 30 seconds more | retry topic 2 |
+| 4 | 1 minute more | retry topic 3 |
+| 5 | 2 minutes more | retry topic 4 |
 
-A message has only the id and the step. Order does not matter, because the row says what to do.
+- **A new transfer:** its request made try 1, so the consumer makes the other 4.
+- **Total:** 5 tries in 3 minutes and 40 seconds. That leaves time for late messages within the 5 minutes.
+- **Before each try** the consumer reads the row, and skips it when the step is done.
+- **Age:** it leaves a first step younger than 5 seconds to its request, and the message goes to retry topic 1. It skips a
+  first step older than 5 minutes, because only the job settles that one.
+- **A message** has only the id and the step. Order does not matter, because the row says what to do.
+
+## Manual confirm
+
+A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
+It needs no column, because `ledger_step_since` says it.
+
+A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these steps, up to 100 in one
+call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes half a second.
+
+| The ledger | First step | Later step |
+|---|---|---|
+| recorded it | the transfer moves on, as with any answer | the same |
+| refused it | `REJECTED`, with the reason of the ledger | cannot happen |
+| does not have it | It closes the step: a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 5 new tries |
+| answers with an error: other amounts, or an unknown account | keeps waiting, with an `ERROR` log | the same |
+| does not answer | nothing changes, and the run ends | the same |
+
+- **Why close it:** only looking is not enough. The first call can still arrive after the look, and hold money for a
+  transfer that we reported as rejected. The ledger looks and closes in one transaction.
+- **Why not hold it then:** the payment would leave later than the customer expects. Nothing is held, so they can send a new
+  one.
+- **Limit:** the job asks for up to 24 hours after the step began to wait. That is at most 288 runs. After that a person
+  must act: each run counts the older ones, and reports the number in one `ERROR` log and a metric. To let the job settle older ones, the person raises the limit.
+- **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
+  again, and an answer is saved only if the transfer still waits for that step.
+- **Settings:** the delays, the 5 minutes, the size and the deadline of a call, the time between runs and the 24 hours.
+
+## Sending to a bank
+
+No bank is called yet. These rules are for the bank connection, and no pull request of this plan builds them.
+
+1. A payment is sent only when its hold is recorded. One in manual confirm is not sent.
+2. The cutoff is checked at the moment of sending, with the clock and the holidays of the bank, and a safety margin.
+   Example: with a cutoff at 17:00 and a margin of 5 minutes, the last one leaves before 16:55.
+3. "Sending" and its time are saved before the bank is called, while the transfer is locked. So "held, not sent" is
+   certain, and two servers cannot send the same payment.
+4. A payment that misses the cutoff goes on the next bank day, at the price it already has. The customer sees the new date.
+5. A payment that was being sent and has no answer is not simply sent again. The bank is asked for its status, with a limit
+   on the number and the time. It is sent again, with the same id, only when the bank says that it does not have it.
 
 ## Data
 
 - **Ledger database:** `accounts(id, kind)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
   they have today, and `refused_transactions(id, transfer_id, reason)`. The primary key is the ledger transaction id.
 - **Transfer database:** two new columns on `transfers`. `ledger_step` is empty when nothing is waiting.
-  `ledger_step_since` says since when. A new round or a change to `WITHDRAW` keeps that time. At the end, `balances` and
-  the ledger tables leave.
-- **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a withdrawn
+  `ledger_step_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
+  tables leave.
+- **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
   step. Both are in the ISO 20022 list that the project already ships.
 - **Reason of a bank:** saved together with the step `CANCEL`. The reason constraint allows that. `failure` shows it once
   the transfer is `REJECTED`.
@@ -145,17 +183,19 @@ A message has only the id and the step. Order does not matter, because the row s
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
+| P7 | A held payment that misses the cutoff goes on the next bank day at its price | The customer does nothing, and the delay was ours. We carry the change of the rate until then |
+| P8 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
 
 ## Smaller design that was considered
 
-Moving parts added: two apps, one database, Debezium, Kafka, three retry topics, one table and two columns.
+Moving parts added: two apps, one database, Debezium, Kafka, four retry topics, one table and two columns.
 
 The smallest design with a separate ledger has no Kafka and no Debezium: the scheduler looks for waiting rows and calls
 again. It gives up quick repeats and quick bank events, because each waits for the next run. D4 chooses Debezium.
 
 ## Out of scope
 
-- Calling a real bank
+- Calling a real bank. Its rules are in [Sending to a bank](#sending-to-a-bank)
 - The gateway, logins, internal tokens, and the check that a caller owns the account. Until they exist,
   `transfer-service` must not be reachable from the internet
 - Encryption and access rules between our apps

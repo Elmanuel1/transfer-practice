@@ -17,7 +17,7 @@ signal that reopens it. *Probe* is the test described at the end.
 | 1h | Its slot can fill the disk of the database | The slot keeps all log, see 1f. [PostgreSQL](https://www.postgresql.org/docs/current/runtime-config-replication.html): `max_slot_wal_keep_size` has no limit by default | ACCEPTED RISK. Signal: size of the kept log |
 | 1i | On a quiet database the slot still moves on | Connector page: `heartbeat.interval.ms` is `0`, so off. The plan turns it on | VERIFIED |
 | 1j | One process is enough | Connector page: it "always uses a single task". The estimate below needs 400 small messages a second | ACCEPTED RISK. Signal: `MilliSecondsBehindSource` |
-| 1k | A lost slot loses changes | Connector page: "silent data loss". The metric of L18 shows it. `UPDATE transfers SET ledger_step = ledger_step WHERE ledger_step IS NOT NULL` sends all waiting rows again | ACCEPTED RISK. Signal: age of the oldest step |
+| 1k | A lost slot loses changes | Connector page: "silent data loss". The rows still wait, so the job of manual confirm finds them after 5 minutes | ACCEPTED RISK. Signal: age of the oldest step |
 | 1l | Its health can be checked | Server page: `/q/health` | VERIFIED |
 
 ## Kafka 4.4 and Spring Kafka 4.2.1
@@ -27,8 +27,8 @@ signal that reopens it. *Probe* is the test described at the end.
 | 2a | An accepted message survives the loss of one broker | [Broker settings](https://kafka.apache.org/44/configuration/broker-configs/): needs 3 copies, `acks=all` and `min.insync.replicas=2`. The default minimum is 1 | VERIFIED |
 | 2b | A retry waits without blocking other transfers | [Retry topics](https://docs.spring.io/spring-kafka/reference/retrytopic/how-the-pattern-works.html): one topic per delay. A retry is never early, and can be late | VERIFIED |
 | 2c | Losing the order is safe | The same page: the order is lost. The consumer reads the row before each try (L8) | VERIFIED |
-| 2d | The delays can be 10 s, 30 s and 5 min | [Features](https://docs.spring.io/spring-kafka/reference/retrytopic/features.html): no list of delays, but "you can also provide a custom `BackOff` implementation" | VERIFIED |
-| 2e | A failure at the end of a round is not lost | [DLT strategies](https://docs.spring.io/spring-kafka/reference/retrytopic/dlt-strategies.html): by default "the record is forwarded back to the DLT topic" | VERIFIED |
+| 2d | The delays can be 10 s, 30 s, 1 min and 2 min | [Features](https://docs.spring.io/spring-kafka/reference/retrytopic/features.html): no list of delays, but "you can also provide a custom `BackOff` implementation" | VERIFIED |
+| 2e | A failure after the last try is not lost | [DLT strategies](https://docs.spring.io/spring-kafka/reference/retrytopic/dlt-strategies.html): by default "the record is forwarded back to the DLT topic" | VERIFIED |
 | 2f | A message is done only after it was handled | [Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html): `RECORD` commits "when the listener returns". The default is `BATCH` | VERIFIED |
 | 2g | Retry topics get enough copies | Features: "autocreated with one partition and a replication factor of -1". The plan sets the partitions | VERIFIED |
 
@@ -44,6 +44,12 @@ signal that reopens it. *Probe* is the test described at the end.
 | 3f | A stopping server can cut off a call | Not documented on the Spring Boot and Spring gRPC pages. To the caller it is a missing answer, which L3 and L9 handle | VERIFIED |
 | 3g | Fields can be added later | [Protobuf](https://protobuf.dev/best-practices/dos-donts/): never reuse a field number, and start each enum with an unspecified value | VERIFIED |
 | 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. Nothing is measured yet. At an estimated 5 ms per step, 200 ms leaves room for about 40 steps in a row on one balance. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
+
+## Bank cutoff
+
+| # | The design relies on | Evidence | Status |
+|---|---|---|---|
+| 6a | A payment after the cutoff counts for the next bank day | [UCC 4A-106](https://www.law.cornell.edu/ucc/4A/4A-106): the bank "may treat the payment order" as received on the next funds-transfer business day. Each bank sets its own times, so they are settings | VERIFIED |
 
 ## PostgreSQL 17
 
@@ -76,8 +82,10 @@ No traffic numbers exist. The estimate assumes 100 new transfers a second at the
 
 - **First limit:** the disk of the ledger database. Rows are never deleted, so splitting the table by month comes first.
 - **One busy customer:** the steps of one balance run one after the other. At 5 ms each, that is about 200 a second.
-- **An outage of one hour:** 360,000 waiting transfers, each tried 4 times in about 6 minutes, so about 4,000 calls a
-  second. The number of consumer threads limits how many run at once.
+- **An outage of one hour:** each of the 100 new transfers a second gets 5 tries, one of them in its request, so 500 calls a second. That
+  does not grow with the length of the outage. The job makes one failing call in each run. Afterwards about 360,000
+  transfers are in manual confirm, which is 3,600 calls of 100. At an estimated 10 ms for each transfer, to ask and to
+  save, that takes about an hour. Several calls at once are the next step if that is too slow.
 
 ## Probe
 
