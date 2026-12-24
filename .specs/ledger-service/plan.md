@@ -179,7 +179,8 @@ Points are an estimate, with 4 as the most for one pull request.
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it does not wait
 - **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. **Accepted risk:** two writers by mistake, and at the same moment two
   first requests of one transfer with other senders or currencies, which the transfer service never sends. The checks of 18 do not see those,
-  because they touch no balance in common. Signal: the sum of `ledger.writer.active` is over 1
+  because they touch no balance in common. Tested without this lock, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  transfers, and two writers in 149 of 8,466. Signal: the sum of `ledger.writer.active` is over 1
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
   and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a shutdown with a full queue; two groups while one is saved
