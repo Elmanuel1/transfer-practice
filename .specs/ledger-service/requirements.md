@@ -20,10 +20,10 @@ transfer whose step has waited for 5 minutes.
 | L7 | While a transfer waits for a step, the scheduler shall skip it. | 11 |
 | L8 | When a message arrives for a waiting transfer, the consumer shall carry out the step that the row has at that moment. | 7 |
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
-| L10 | When a message arrives for a first step that has waited for more than 5 minutes, the consumer shall skip it. | 14 |
-| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. | 14 |
+| L10 | When a message arrives for a first step that has waited for more than 3 hours, the consumer shall skip it. | 14 |
+| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 3 hours. | 14 |
 | L28 | If a step has waited for 24 hours, then the scheduler shall stop asking and keep the transfer waiting. In each run it shall report the number of such steps in an `ERROR` log and a metric. | 14 |
-| L29 | If the ledger does not have a later step of a transfer in manual confirm, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
+| L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
 | L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
 | L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |

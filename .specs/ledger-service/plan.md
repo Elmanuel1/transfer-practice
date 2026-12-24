@@ -165,11 +165,12 @@ Points are an estimate, with 4 as the most for one pull request.
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds. `withoutRedis` is `RUN`
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
-- **Changes:** the consumer skips a first step older than 5 minutes
+- **Changes:** the consumer skips a first step older than 3 hours
 - **Statements:** read the steps that have waited between 5 minutes and 24 hours, 100 at a time by id; call; for each answer
   lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps older
   than 24 hours
-- **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a late hold after the close; the job and the consumer
+- **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
+  just over 3 hours; a late hold after the close; the job and the consumer
   at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
 
 ### 15. Old tables

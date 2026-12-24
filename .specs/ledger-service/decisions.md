@@ -89,7 +89,8 @@ An error ends the message, and no other try follows. The customer's request answ
 
 ## Retries
 
-One rule holds for every call to another system: **try 3 times within 5 minutes, then only ask, then call a person.**
+One rule holds for every call to another system: **try 3 times within 5 minutes, then ask before each new try, then
+call a person.**
 
 | Phase | What happens | Ledger | Proxy | Bank |
 |---|---|---|---|---|
@@ -114,7 +115,7 @@ that uses the module gets its own topics, with the same delays.
 - **Total:** 3 tries in 3 minutes and 30 seconds. That leaves time for late messages within the 5 minutes.
 - **Before each try** the consumer reads the row, and skips it when the step is done.
 - **Age:** it leaves a first step younger than 5 seconds to its request, and the message goes to retry topic 1. It skips a
-  first step older than 5 minutes, because only the job settles that one.
+  first step older than 3 hours, because only the job settles that one.
 - **A message** has only the id and the step. Order does not matter, because the row says what to do.
 
 ## Manual confirm
@@ -129,19 +130,22 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 |---|---|---|
 | recorded it | the transfer moves on, as with any answer | the same |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
-| does not have it | It closes the step: a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
+| does not have it | Up to 3 hours old: the same as a later step. Older: it closes the step, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
 | answers with an error: other amounts, or an unknown account | keeps waiting, with an `ERROR` log | the same |
 | does not answer | nothing changes, and the run ends | the same |
 
 - **Why close it:** only looking is not enough. The first call can still arrive after the look, and hold money for a
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
-- **Why not hold it then:** the payment would leave later than the customer expects. Nothing is held, so they can send a new
-  one.
+- **Why 3 hours:** an outage of the ledger of 2 hours must not cost any transfers. Afterwards the job settles the oldest
+  first, and each one has then waited a little longer than the outage. The third hour is for that.
+- **What it costs:** a customer can hear "not enough money" hours later, and the transfer keeps the price of its quote.
+- **Only for our own ledger:** when a bank does not answer, the limits of [sending to a bank](#sending-to-a-bank) hold.
 - **Limit:** the job asks for up to 24 hours after the step began to wait. That is at most 288 runs. After that a person
   must act: each run counts the older ones, and reports the number in one `ERROR` log and a metric. To let the job settle older ones, the person raises the limit.
 - **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
   again, and an answer is saved only if the transfer still waits for that step.
-- **Settings:** the delays, the 5 minutes, the size and the deadline of a call, the time between runs and the 24 hours.
+- **Settings:** the delays, the 5 minutes, the 3 hours, the size and the deadline of a call, the time between runs and
+  the 24 hours.
 
 ## Sending to a bank
 
@@ -222,7 +226,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
-| P7 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
+| P7 | A first step that the ledger does not have is tried again for 3 hours, and then closed | See [manual confirm](#manual-confirm) |
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 
 ## Smaller design that was considered

@@ -89,6 +89,7 @@ No traffic numbers exist. The estimate assumes 100 new transfers a second at the
   does not grow with the length of the outage. The job makes one failing call in each run. Afterwards about 360,000
   transfers are in manual confirm, which is 3,600 calls of 100. At an estimated 10 ms for each transfer, to ask and to
   save, that takes about an hour. Several calls at once are the next step if that is too slow.
+  Those that the ledger does not have are sent again, which adds one message and one call for each.
 
 ## Probe
 
