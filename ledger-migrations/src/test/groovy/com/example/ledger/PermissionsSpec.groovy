@@ -1,13 +1,13 @@
 package com.example.ledger
 
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
-import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.jdbc.core.simple.JdbcClient
 import spock.lang.Shared
 import spock.lang.Specification
 
 import java.sql.SQLException
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 // What each user of the database can do, after the app has run as it does in production.
 class PermissionsSpec extends Specification {
@@ -123,9 +123,17 @@ class PermissionsSpec extends Specification {
         run('postgres', new File('ledger-migrations/setup.sql').text)
     }
 
+    /** A process of its own, which has to end by itself. */
     private void migrate() {
-        new SpringApplicationBuilder(LedgerMigrationsApplication)
-                .run("--spring.datasource.url=${postgres.getJdbcUrl('ledger_migrations', 'postgres')}").close()
+        def app = new ProcessBuilder("${System.getProperty('java.home')}/bin/java", '-cp', System.getProperty('java.class.path'),
+                LedgerMigrationsApplication.name, "--spring.datasource.url=${postgres.getJdbcUrl('ledger_migrations', 'postgres')}")
+                .inheritIO().start()
+        try {
+            assert app.waitFor(60, TimeUnit.SECONDS)
+            assert app.exitValue() == 0
+        } finally {
+            app.destroyForcibly()
+        }
     }
 
     private List<String> migrations() {
