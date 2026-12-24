@@ -363,6 +363,15 @@ class WriterSpec extends LedgerSpecification {
         throw new IllegalStateException('closed')
     }
 
+    def "a URL that the driver cannot read is refused, without the URL in the message"() {
+        when:
+        new WriterConnection(new DataSourceProperties(url: 'jdbc:postgresql://localhost:wrong/ledger?password=not-in-the-log'))
+
+        then:
+        def refused = thrown(DatabaseUrlException)
+        !refused.message.contains('not-in-the-log')
+    }
+
     def "a URL that changes #setting is refused at the start"() {
         when:
         new WriterConnection(new DataSourceProperties(url: url(POSTGRES.port) + "&$setting=$value"))
@@ -375,6 +384,8 @@ class WriterSpec extends LedgerSpecification {
         setting            | value
         'socketFactory'    | 'javax.net.DefaultSocketFactory'
         'socketFactoryArg' | 'another'
+        'socketFactoryArg' | ''
+        'readOnly'         | 'true'
         'socketTimeout'    | '0'
         'targetServerType' | 'any'
     }

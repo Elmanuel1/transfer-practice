@@ -66,10 +66,15 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("socketFactory", CutSocketFactory.class.getName());
         // A copy of the database gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
-        properties.setProperty("socketFactoryArg", "");
+        properties.setProperty("readOnly", "false");
+        // Each connection gets its own later. An empty one would not show that the URL has an empty one.
+        properties.setProperty("socketFactoryArg", UUID.randomUUID().toString());
         String url = settings.determineUrl();
         // The driver prefers what the URL says.
-        Properties used = Objects.requireNonNullElse(Driver.parseURL(url, properties), properties);
+        Properties used = Driver.parseURL(url, properties);
+        if (used == null) {
+            throw new DatabaseUrlException();
+        }
         List<String> changed = properties.stringPropertyNames().stream()
                 .filter(name -> !Objects.equals(used.getProperty(name), properties.getProperty(name)))
                 .sorted()
