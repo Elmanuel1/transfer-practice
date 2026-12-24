@@ -192,7 +192,7 @@ which can be in a repository of its own. It imports the library, and adds only t
 | the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
 | the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
 | the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
-| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank pays once for an id and can block one |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank can block an id |
 
 - **Our answers** are paid, failed, in progress, "does not have it", and blocked. The library knows only these.
 - **The project implements one interface,** `BankTranslator`. It calls nothing, saves nothing and decides nothing.
@@ -221,7 +221,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 3. The proxy is idempotent, on each side:
    - **From the transfer service:** the id of the transfer is the primary key. The same call again finds the row and gets what
      is known now. The same id with another amount or receiver is an error, and nothing is sent.
-   - **To the bank:** each try has the same id, so the bank pays once.
+   - **To the bank:** each send has the same id, and the proxy checks before it sends again.
    - **From the bank:** the same webhook message again changes nothing, and gets the same reply.
    - **Back to the transfer service:** a result is saved only while the transfer waits for it, so a second message does nothing.
 4. A try at the bank first saves "sending". When the payment was sent before, the try asks for the status first, and sends
@@ -274,8 +274,11 @@ Every retry is the same: **wait 3 minutes, check, then send.** With a bank that 
   their holds are released. No bank has to block them, and no person has to look.
 - **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
-- **Needed from a bank:** it pays only once for the same id, and it can block an id. Without the first, the proxy does not
-  send again. Without the second, a person checks before the hold is released.
+- **Every bank gets the same rule,** also one that does not promise to pay only once for an id. The check before each new send
+  protects us there. **Accepted risk:** such a bank says "not found" after its time has passed, and is wrong. Then it can pay
+  twice, and we have to get the second payment back. Signal: two payments for one id in the settlement report. The remedy is a
+  longer time for that bank.
+- **A bank that cannot block an id:** a person checks before the hold is released.
 - **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. So both alerts come well
   before that. See [dependencies.md](dependencies.md#instant-payments).
 
