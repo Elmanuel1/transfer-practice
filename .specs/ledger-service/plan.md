@@ -164,8 +164,6 @@ Points are an estimate, with 4 as the most for one pull request.
 | `LedgerWriter` | `apis.ledger` | get the lock, take a group, save, answer, repeat |
 | `RequestBatch` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
 | `SchedulingConfig` | `config` | lets Spring run the writer in one thread, and stop it after the server |
-| `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
-| `CutSocketFactory` | `database` | remembers the sockets below TLS, so that the watchdog can close them: a close through TLS hangs when the network does |
 | `DatabaseUrlException` | `exception` | the URL of the database changes a setting that the writer needs, so the app does not start |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `WriterSizes` | `config` | the most requests in a batch and in the queue, and the most balances in memory |
@@ -179,8 +177,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **The URL of the database** cannot change a setting that the writer needs: the app does not start. A statement ends after 10 seconds, whatever the URL says. The loggers that
   write the URL are off, because it can have a password
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
-  gets no answer for 5 seconds: the connection is closed. That limit is for answers only, so the watchdog covers a send that hangs. An app that is
-  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. One that freezes while its commit waits for the standby keeps the lock until the standby is back. The spare could save nothing in that time either. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a row, for a statement and for a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
+  gets no answer for 5 seconds: the connection is closed. That limit is for answers only. A send that hangs ends when Linux gives up, after about 15 minutes. PostgreSQL has ended the connection long before, after 6 seconds when the network is gone and after 10 seconds when it looks alive and the save does not go on (`transaction_timeout`). So the spare writes, and the stuck instance can save nothing. An app that is
+  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. One that freezes while its commit waits for the standby keeps the lock until the standby is back. The spare could save nothing in that time either. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a connection, an answer, a row, a statement, a save and a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
 - **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **After an error of Java,** such as no memory left, the calls of the batch fail and the lock is free, so the spare takes over. Spring logs it, and runs the writer again after a second. Then
   this instance is the spare
@@ -204,7 +202,7 @@ Points are an estimate, with 4 as the most for one pull request.
   of `error` would hide it
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two instances, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; an error of Java during a save; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send, the send with and without TLS; an app that is frozen; a database that takes no writes
+  and after a save; a full queue; a call that joins while the lock is lost; an error of Java during a save; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send; an app that is frozen; a database that takes no writes
 
 ### 20. Cache the balances
 
@@ -485,6 +483,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Connection or data | Now | Before a deployment |
 |---|---|---|
 | Apps to the ledger | plain gRPC on a private port | mutual TLS, and only our apps may call |
+| A send of the ledger to PostgreSQL that hangs | Linux gives up after about 15 minutes, `tcp_retries2=15`. Until then the stuck instance still says that it is the writer | `net.ipv4.tcp_retries2=5` for the container of the ledger, which was 14 seconds in a test with a network that was cut |
 | Apps and Debezium to PostgreSQL | as today | TLS with a checked certificate. Debezium's default, `prefer`, falls back to plain text |
 | Apps and Debezium to Kafka | plain, for tests only | TLS and a user per app |
 | Passwords | environment variables, none in the repository | the same |

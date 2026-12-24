@@ -1,6 +1,5 @@
 package com.example.ledger
 
-import com.example.ledger.database.CutSocketFactory
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
@@ -18,7 +17,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.jdbc.CannotGetJdbcConnectionException
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.ConnectionProxy
 import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
 
@@ -27,7 +25,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 /** Whole instances of the app, which start, lose their connection and stop, each test in a database of its own. */
 @Timeout(60)
@@ -286,79 +283,28 @@ class WriterSpec extends LedgerSpecification {
         network?.close()
     }
 
-    def "a send that never ends is cut, with and without TLS, and a writer that is frozen loses the lock"() {
+    def "a writer that is stuck in the middle of a send, or that is frozen, loses the lock"() {
         given: 'a group so large that it does not fit into the buffers of the network'
-        def encryption = new Encryption()
+        writer()
         def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
-        def networks = (1..3).collect { new SilentNetwork(POSTGRES.port) }
-        def blocked = ['disable', 'require', 'require'].withIndex().collect { tls, index ->
-            new TestWriter(index + 1, url(networks[index].server.localPort) + "&sendBufferSize=4096&sslmode=$tls")
-        }
-        def frozen = new TestWriter(4, url(POSTGRES.port))
-
-        expect:
-        jdbc.sql('SELECT count(*) FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE ssl AND datname = current_database() AND application_name = ?')
-                .param('ledger-writer').query(Integer).single() >= 1
-
-        when: 'the machine is gone in the middle of a statement'
-        networks[0, 1]*.silentAfter = 100_000
-        def saves = [
-                { -> blocked[0].save(group) },
-                { -> blocked[1].save(group) },
-                { -> blocked[2].lock.commit { goodbyeThatHangs(blocked[2], networks[2]) } }]
-        def seconds = atOnce(3) { index ->
-            def began = System.nanoTime()
-            def save = CompletableFuture.supplyAsync({ saves[index]() }, { Thread.ofPlatform().daemon().start(it) })
-            try {
-                save.get(20, TimeUnit.SECONDS)
-            } catch (ExecutionException ignored) {
-                return (System.nanoTime() - began) / 1e9
-            }
-        }
-
-        then: 'each ends by itself, when the watchdog cuts it'
-        seconds.every { it > 9 && it < 14 }
+        def network = new SilentNetwork(POSTGRES.port)
+        def stuck = new TestWriter(1, url(network.server.localPort) + '&sendBufferSize=4096')
+        def frozen = new TestWriter(2, url(POSTGRES.port))
 
         when:
-        blocked[1].lock.isHeld()
+        network.silentAfter = 100_000
+        def save = CompletableFuture.supplyAsync({ stuck.save(group) }, { Thread.ofPlatform().daemon().start(it) })
 
-        then:
-        thrown(CannotGetJdbcConnectionException)
-
-        and: 'nobody has used the other one for as long'
-        new PollingConditions(timeout: 5, delay: 0.05).eventually {
-            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(4)').query(Boolean).single()
+        then: 'PostgreSQL ends both connections, although the first one still looks alive'
+        new PollingConditions(timeout: 20, delay: 0.05).eventually {
+            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(1) AND pg_try_advisory_xact_lock(2)').query(Boolean).single()
         }
+        !save.done
 
         cleanup:
-        networks*.close()
-        blocked*.close()
+        network?.close()
+        stuck?.close()
         frozen?.close()
-        encryption?.close()
-    }
-
-    /** The network is full, and the driver gives up and closes, as after an answer that takes too long. */
-    private static void goodbyeThatHangs(TestWriter writer, SilentNetwork network) {
-        network.silent = true
-        def raw = CutSocketFactory.OPENED[writer.lock.name].last()
-        def sent = new AtomicLong()
-        Thread.startDaemon {
-            try {
-                while (true) {
-                    raw.outputStream.write(new byte[1024])
-                    sent.addAndGet(1024)
-                }
-            } catch (IOException ignored) {
-                // The watchdog has closed it.
-            }
-        }
-        new PollingConditions(timeout: 5, delay: 0).eventually {
-            def before = sent.get()
-            sleep(200)
-            assert before > 0 && sent.get() == before
-        }
-        (writer.connection.connection as ConnectionProxy).targetConnection.abort { it.run() }
-        throw new IllegalStateException('closed')
     }
 
     def "the app does not start with the URL #address, and its password is not in the log"() {
@@ -398,9 +344,6 @@ class WriterSpec extends LedgerSpecification {
 
         where:
         setting              | value
-        'socketFactory'      | 'javax.net.DefaultSocketFactory'
-        'socketFactoryArg'   | 'another'
-        'socketFactoryArg'   | ''
         'readOnly'           | 'true'
         'socketTimeout'      | '0'
         'connectTimeout'     | '0'
@@ -433,6 +376,9 @@ class WriterSpec extends LedgerSpecification {
         'lock-timeout'      | '0s'
         'lock-timeout'      | '5s'
         'statement-timeout' | '1s'
+        'transaction-timeout' | '0s'
+        'connect-timeout'   | '0s'
+        'answer-timeout'    | '0s'
         'idle-timeout'      | '0s'
         'idle-timeout'      | '1s'
         'idle-timeout'      | '1h'
@@ -444,16 +390,12 @@ class WriterSpec extends LedgerSpecification {
     def "a database that cannot save gets no writer"() {
         given:
         jdbc.sql("ALTER DATABASE $name SET default_transaction_read_only = on").update()
-        def before = new HashSet(CutSocketFactory.OPENED.keySet())
 
         when:
         new TestWriter(1, url(POSTGRES.port))
 
         then:
         thrown(CannotGetJdbcConnectionException)
-
-        and: 'nothing is left of what was tried'
-        before.containsAll(CutSocketFactory.OPENED.keySet())
     }
 
     private String url(int port) {
