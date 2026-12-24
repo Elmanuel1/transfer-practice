@@ -1,0 +1,228 @@
+package com.example.ledger
+
+import com.example.ledger.exception.DifferentAmountsException
+import com.example.ledger.exception.LedgerChangedException
+import com.example.ledger.exception.RequestOutOfOrderException
+import com.example.ledger.exception.UnknownAccountException
+import com.example.ledger.models.ledger.LedgerAnswer
+import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.models.ledger.Payment
+import com.example.ledger.models.ledger.Receiver
+import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.models.bank.Bank
+import com.example.transfers.models.currency.Currency
+import org.springframework.beans.factory.annotation.Autowired
+
+import java.util.concurrent.CompletableFuture
+
+/** Groups of more than one, which no caller can send yet. */
+class RecordAllSpec extends LedgerSpecification {
+
+    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
+
+    @Autowired
+    LedgerService service
+
+    def cleanup() {
+        booksAreRight()
+    }
+
+    def "a group with a repeat, a refusal and three wrong requests: each gets its own answer, and the rest is saved"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def earlier = hold('earlier', alice, 10)
+        saved(earlier)
+
+        when:
+        def answers = saved(
+                earlier,
+                hold('new', alice, 40),
+                hold('too_much', alice, 51),
+                hold('earlier', alice, 11),
+                hold('nobody', 'acc_nobody', 1),
+                new LedgerRequest.Post(id('nothing')),
+                pay('last', alice, bob, 50))
+
+        then:
+        answers[0, 1, 6].every { it == RECORDED }
+        answers[2] instanceof LedgerAnswer.Refused
+        answers[3].cause() instanceof DifferentAmountsException
+        answers[4].cause() instanceof UnknownAccountException
+        answers[5].cause() instanceof RequestOutOfOrderException
+        balance(alice) == [50, 50]
+        balance(bob) == [50, 0]
+        idsOf('too_much', 'refused_transactions') == ['HOLD']
+        ['too_much', 'nobody', 'nothing'].every { idsOf(it) == [] }
+    }
+
+    def "money that arrives can be spent later in the same group, and not earlier"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+
+        when:
+        def answers = saved(pay('early', bob, alice, 60), pay('arrives', alice, bob, 100), pay('late', bob, alice, 60))
+
+        then:
+        answers[0] instanceof LedgerAnswer.Refused
+        answers[1, 2].every { it == RECORDED }
+        balance(alice) == [60, 0]
+        balance(bob) == [40, 0]
+    }
+
+    def "one transfer can go through all its steps in one group, and each can be repeated in it"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def steps = [hold('all', alice, 40), new LedgerRequest.Post(id('all')), new LedgerRequest.Reverse(id('all'))]
+
+        expect:
+        saved(*(steps + steps)).every { it == RECORDED }
+        idsOf('all') == ['HOLD', 'POST', 'REVERSE']
+        balance(alice) == [100, 0]
+    }
+
+    def "a refusal holds for the rest of the group"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 10), newAccount(USD: 100)]
+
+        when:
+        def answers = saved(hold('refused', alice, 40), pay('money', bob, alice, 100), hold('refused', alice, 40))
+
+        then:
+        answers[0] == answers[2]
+        answers[0] instanceof LedgerAnswer.Refused
+        balance(alice) == [110, 0]
+        idsOf('refused', 'refused_transactions') == ['HOLD']
+    }
+
+    def "a group of 500 is saved at once"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 1000), newAccount(USD: 0)]
+
+        expect:
+        saved(*(1..500).collect { pay("many_$it", alice, bob, 1) }).every { it == RECORDED }
+        balance(alice) == [500, 0]
+        balance(bob) == [500, 0]
+    }
+
+    def "nothing of a group is saved when a balance #changes while it is worked out"() {
+        given: 'someone else has changed the balance, and has not committed yet'
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def other = dataSource.connection
+        other.autoCommit = false
+        other.createStatement().execute("UPDATE balances SET $change WHERE account_id = '$alice'")
+
+        when: 'the group has read the old balance, and waits for the row'
+        def group = CompletableFuture.supplyAsync { saved(pay('fine', bob, alice, 0.01), hold('changed', alice, amount)) }
+        waitingForARow()
+        other.commit()
+        group.get()
+
+        then:
+        def failed = thrown(java.util.concurrent.ExecutionException)
+        failed.cause instanceof LedgerChangedException
+        idsOf('changed') + idsOf('changed', 'refused_transactions') + idsOf('fine', 'refused_transactions') == []
+
+        when: 'the change is undone, so that the books are right again'
+        jdbc.sql('UPDATE balances SET posted_balance = starting_balance WHERE account_id = ?').param(alice).update()
+
+        then:
+        balance(alice) == [100, 0]
+
+        cleanup:
+        other.close()
+
+        where:
+        changes              | change                                    | amount
+        'to record on'       | 'posted_balance = posted_balance - 1'     | 40
+        'to refuse for'      | 'posted_balance = posted_balance + 1000'  | 400
+    }
+
+    def "two groups at once for the same transfers save each of them once: #first.simpleName and #second.simpleName"() {
+        given:
+        def alice = newAccount(USD: 1000)
+        def names = (1..20).collect { "both_$it".toString() }
+        saved(*names.collect { hold(it, alice, 10) })
+        saved(*names.collect { new LedgerRequest.Post(id(it)) }.findAll { first == LedgerRequest.Reverse })
+
+        when: 'the second has them in the other order'
+        def groups = [names.collect { first.newInstance(id(it)) }, names.reverse().collect { second.newInstance(id(it)) }]
+        atOnce(2) { index -> again(groups[index]) }
+
+        then:
+        names.every { idsOf(it).size() == steps }
+
+        where:
+        first                 | second                || steps
+        LedgerRequest.Post    | LedgerRequest.Cancel  || 2
+        LedgerRequest.Post    | LedgerRequest.Post    || 2
+        LedgerRequest.Reverse | LedgerRequest.Reverse || 3
+    }
+
+    def "groups at once that spend the same money, or pay each other, take no more than there is"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 100)]
+
+        when:
+        def answers = atOnce(6) { index ->
+            again((1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
+        }.flatten()
+
+        then:
+        answers.every { it == RECORDED || it instanceof LedgerAnswer.Refused }
+        balance(alice)[0] + balance(bob)[0] == 200
+        balance(alice)[0] >= 0 && balance(bob)[0] >= 0
+    }
+
+    def "transfers are locked in the order of their hashes"() {
+        expect: 'the sort comes before the function that locks'
+        def plan = jdbc.sql("EXPLAIN (VERBOSE) SELECT pg_advisory_xact_lock(hashtextextended(id, 0)) FROM unnest(ARRAY['a', 'b']) AS id ORDER BY hashtextextended(id, 0)")
+                .query(String).list()
+        plan.findIndexOf { it.contains('pg_advisory_xact_lock') } < plan.findIndexOf { it.contains('Sort Key') }
+    }
+
+    private String id(String name) {
+        "${transfer}_$name"
+    }
+
+    private LedgerRequest hold(String name, String sender, Object amount) {
+        new LedgerRequest.Hold(id(name), dollars(sender, new Receiver.AtBank(Bank.PARTNER), amount))
+    }
+
+    private LedgerRequest pay(String name, String sender, String receiver, Object amount) {
+        new LedgerRequest.Pay(id(name), dollars(sender, new Receiver.Customer(receiver), amount))
+    }
+
+    private static Payment dollars(String sender, Receiver receiver, Object amount) {
+        new Payment(sender, amount as BigDecimal, 0.0, Currency.USD, receiver, amount as BigDecimal, Currency.USD)
+    }
+
+    private List<LedgerAnswer> saved(LedgerRequest... requests) {
+        service.recordAll(requests.toList()).value().answers()
+    }
+
+    private List<LedgerAnswer> again(List<LedgerRequest> requests) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return saved(*requests)
+            } catch (RuntimeException failed) {
+                if (attempt == 100) {
+                    throw failed
+                }
+            }
+        }
+    }
+
+    private List<String> idsOf(String name, String table = 'ledger_transactions') {
+        jdbc.sql("SELECT id FROM $table WHERE transfer_id = ? ORDER BY id").param(id(name)).query(String).list()
+                .collect { it - "${id(name)}:" }
+    }
+
+    private void waitingForARow() {
+        def waiting = 0
+        for (int look = 0; look < 100 && !waiting; look++) {
+            sleep(10)
+            waiting = jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").query(Integer).single()
+        }
+        assert waiting
+    }
+}

@@ -7,9 +7,6 @@ import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.currency.Currency
 import io.grpc.StatusRuntimeException
 
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 
 import static com.example.ledger.generated.Outcome.*
 import static com.example.ledger.generated.Reason.*
@@ -481,7 +478,7 @@ class RecordSpec extends LedgerSpecification {
             def requests = [
                     request(hold: payment(alice, BANK, 10)),
                     request(pay: payment(alice, bob, 10, 0, 10, 'EUR').toBuilder().setSenderCurrency('EUR').build())]
-            def answers = atOnce(2) { index -> ledger.record(requests[index]).answer }
+            def answers = atOnce(2) { index -> send(requests[index]) }
             answers*.outcome.toSet() == [OUTCOME_RECORDED, OUTCOME_ERROR].toSet() && recorded().size() == 1
         }
     }
@@ -494,7 +491,7 @@ class RecordSpec extends LedgerSpecification {
         (1..20).every { number ->
             transfer = "senders_${rich}_$number"
             def requests = [request(hold: payment(rich, BANK, 10)), request(hold: payment(poor, BANK, 10))]
-            atOnce(2) { index -> ledger.record(requests[index]).answer }
+            atOnce(2) { index -> send(requests[index]) }
             def refused = jdbc.sql('SELECT id FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(String).list()
             recorded().size() + refused.size() == 1
         }
@@ -629,7 +626,7 @@ class RecordSpec extends LedgerSpecification {
         }
 
         when:
-        def answers = atOnce(20) { index -> ledger.record(requests[index]).answer.outcome }
+        def answers = atOnce(20) { index -> send(requests[index]).outcome }
 
         then:
         answers.count(OUTCOME_RECORDED) == 3
@@ -646,7 +643,7 @@ class RecordSpec extends LedgerSpecification {
         }
 
         when:
-        def answers = atOnce(20) { index -> ledger.record(requests[index]).answer.outcome }
+        def answers = atOnce(20) { index -> send(requests[index]).outcome }
 
         then:
         answers.every { it == OUTCOME_RECORDED }
@@ -662,7 +659,7 @@ class RecordSpec extends LedgerSpecification {
         lock.createStatement().execute("SELECT * FROM balances WHERE account_id = '$alice' FOR UPDATE")
 
         when:
-        record(hold: payment(alice, BANK, 40))
+        ledger.record(request(hold: payment(alice, BANK, 40)))
 
         then:
         thrown(StatusRuntimeException)
@@ -675,22 +672,5 @@ class RecordSpec extends LedgerSpecification {
 
         cleanup:
         lock.close()
-    }
-
-    private static <T> List<T> atOnce(int copies, Closure<T> call) {
-        def ready = new CountDownLatch(copies)
-        def pool = Executors.newFixedThreadPool(copies)
-        try {
-            def work = (0..<copies).collect { index ->
-                { ->
-                    ready.countDown()
-                    ready.await()
-                    call.maximumNumberOfParameters ? call(index) : call()
-                } as Callable<T>
-            }
-            return pool.invokeAll(work)*.get()
-        } finally {
-            pool.shutdownNow()
-        }
     }
 }

@@ -129,7 +129,11 @@ Points are an estimate, with 4 as the most for one pull request.
 |---|---|---|
 | `RequestGroup` | `models.ledger` | works out the requests in order, in memory. A later request sees the ones before it. It uses `Bookkeeping` as it is |
 | `Prepared` | `models.ledger` | the result: balances before and after, transactions, refusals, and one answer for each request. Nothing is saved yet |
-| `Committed` | `database` | wraps a result. Only `Database` creates one, after the commit, in a new method next to `inTransaction` |
+| `LedgerRecords` | `models.ledger` | what the ledger has for the transfers of the group: read before, worked out, and compared at the end |
+| `Committed` | `database` | wraps a result. Only `Database` creates one, after the commit, in `commit`, a new method next to `inTransaction` |
+| `Columns` | `database` | turns many rows into one array for each column, so that one statement takes a group of any size |
+| `LedgerChangedException` | `exception` | a check found a difference |
+| `WrongRequestException` | `exception` | what the exceptions for a wrong request have in common. `LedgerAnswer.Wrong` carries one |
 
 - **Statements for a group, in one transaction:**
   1. Lock all its transfers in one statement, in the order of their hashes, as in 3. Then read their transactions, refusals and balances: one
@@ -146,6 +150,8 @@ Points are an estimate, with 4 as the most for one pull request.
   refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
 - **`AnswerMapper`** takes the answer out of `Committed`, because a controller must not use the `database` package
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved
+- **Two groups can block each other,** because one `UPDATE` locks its balances in no fixed order. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
+  group is saved at a time
 - **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
   changed by hand; two writers at once for each of: pay twice, post and cancel, payout and cancel, `pay_held` and cancel, reverse

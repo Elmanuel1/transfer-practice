@@ -1,13 +1,14 @@
 package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.DifferentAmountsException;
-import com.example.ledger.exception.InvalidLedgerRequestException;
-import com.example.ledger.exception.RequestOutOfOrderException;
 import com.example.ledger.exception.UnknownAccountException;
+import com.example.ledger.exception.WrongRequestException;
 import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
 import com.example.ledger.generated.Reason;
 import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.Prepared;
+import com.example.transfers.database.Committed;
 import com.example.transfers.exception.TooManyDecimalsException;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -21,28 +22,30 @@ final class AnswerMapper {
 
     private AnswerMapper() {}
 
-    static Answer answerOf(Supplier<LedgerAnswer> work) {
+    /** The answer to a group of one. */
+    static Answer answerOf(Supplier<Committed<Prepared>> work) {
         try {
-            return switch (work.get()) {
+            return switch (work.get().value().answers().getFirst()) {
                 case LedgerAnswer.Recorded _ -> answer(Outcome.OUTCOME_RECORDED, Reason.REASON_UNSPECIFIED);
                 case LedgerAnswer.Refused refused ->
                     answer(Outcome.OUTCOME_REFUSED, switch (refused.reason()) {
                         case INSUFFICIENT_FUNDS -> Reason.REASON_INSUFFICIENT_FUNDS;
                         case CLOSED -> Reason.REASON_CLOSED;
                     });
+                case LedgerAnswer.Wrong wrong -> error(wrong.cause());
             };
-        } catch (DifferentAmountsException error) {
-            return error(Reason.REASON_DIFFERENT_AMOUNTS, error);
-        } catch (UnknownAccountException error) {
-            return error(Reason.REASON_UNKNOWN_ACCOUNT, error);
-        } catch (InvalidLedgerRequestException | RequestOutOfOrderException | TooManyDecimalsException error) {
-            return error(Reason.REASON_INVALID_REQUEST, error);
+        } catch (WrongRequestException | TooManyDecimalsException wrong) {
+            return error(wrong);
         }
     }
 
-    private static Answer error(Reason reason, RuntimeException cause) {
+    private static Answer error(RuntimeException cause) {
         log.warn("A request was not recorded, because the app that sent it is wrong", cause);
-        return answer(Outcome.OUTCOME_ERROR, reason);
+        return answer(Outcome.OUTCOME_ERROR, switch (cause) {
+            case DifferentAmountsException _ -> Reason.REASON_DIFFERENT_AMOUNTS;
+            case UnknownAccountException _ -> Reason.REASON_UNKNOWN_ACCOUNT;
+            default -> Reason.REASON_INVALID_REQUEST;
+        });
     }
 
     private static Answer answer(Outcome outcome, Reason reason) {

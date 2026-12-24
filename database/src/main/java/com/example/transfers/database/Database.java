@@ -17,6 +17,11 @@ public class Database {
         return transactions.execute(status -> work.apply(new DbTransaction()));
     }
 
+    /** For a caller that must not use the result before it is saved. */
+    public <T> Committed<T> commit(Function<DbTransaction, T> work) {
+        return new Committed<>(inTransaction(work));
+    }
+
     public void inTransaction(Consumer<DbTransaction> work) {
         transactions.executeWithoutResult(status -> work.accept(new DbTransaction()));
     }

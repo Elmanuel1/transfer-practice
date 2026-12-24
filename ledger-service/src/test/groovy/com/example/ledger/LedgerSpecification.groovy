@@ -3,6 +3,7 @@ package com.example.ledger
 import com.example.ledger.generated.*
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
+import io.grpc.StatusRuntimeException
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
@@ -14,6 +15,9 @@ import spock.lang.Specification
 
 import javax.sql.DataSource
 import java.time.Duration
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 // Calls the running app over the network, as another app does.
@@ -65,7 +69,20 @@ abstract class LedgerSpecification extends Specification {
 
     /** Such as record(hold: payment(alice, BANK, 40)) or record(post: Post.defaultInstance). */
     Answer record(Map<String, Object> asked) {
-        ledger.record(request(asked)).answer
+        send(request(asked))
+    }
+
+    /** Sends a call that fails again, as a real caller does. */
+    Answer send(RecordRequest request) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return ledger.record(request).answer
+            } catch (StatusRuntimeException failed) {
+                if (attempt == 100) {
+                    throw failed
+                }
+            }
+        }
     }
 
     RecordRequest request(Map<String, Object> asked) {
@@ -134,5 +151,22 @@ abstract class LedgerSpecification extends Specification {
                                                                  WHEN 'POST' THEN e.amount
                                                                  WHEN 'CANCEL' THEN -e.amount END), 0)''')
                 .query(String).list() == []
+    }
+
+    static <T> List<T> atOnce(int copies, Closure<T> call) {
+        def ready = new CountDownLatch(copies)
+        def pool = Executors.newFixedThreadPool(copies)
+        try {
+            def work = (0..<copies).collect { index ->
+                { ->
+                    ready.countDown()
+                    ready.await()
+                    call.maximumNumberOfParameters ? call(index) : call()
+                } as Callable<T>
+            }
+            return pool.invokeAll(work)*.get()
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

@@ -1,21 +1,20 @@
 package com.example.ledger.repositories.ledger;
 
-import com.example.ledger.models.ledger.RefusalReason;
-import com.example.ledger.models.ledger.LedgerTransactions;
-import com.example.transfers.database.DbTransaction;
+import com.example.ledger.models.ledger.LedgerRecords;
 import com.example.ledger.models.ledger.LedgerTransaction;
+import com.example.ledger.models.ledger.RefusedTransaction;
+import com.example.transfers.database.DbTransaction;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 public interface LedgerRepository {
 
+    LedgerRecords findRecords(Set<String> transferIds);
+
     /** Also locks a transfer that has nothing yet, so the requests of one transfer take turns until each commits. */
-    List<LedgerTransaction> findAllByTransferIdForUpdate(DbTransaction tx, String transferId);
+    LedgerRecords findRecordsForUpdate(DbTransaction tx, Set<String> transferIds);
 
-    /** Only the first request of a transfer can be refused, and then the whole transfer is. */
-    Optional<RefusalReason> findRefusalByTransferId(String transferId);
+    void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
 
-    void insertAll(DbTransaction tx, LedgerTransactions transactions);
-
-    void insertRefusal(DbTransaction tx, LedgerTransactions refused, RefusalReason reason);
+    void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals);
 }

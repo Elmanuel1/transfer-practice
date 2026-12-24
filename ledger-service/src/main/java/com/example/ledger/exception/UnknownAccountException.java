@@ -3,7 +3,7 @@ package com.example.ledger.exception;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.Set;
 
-public class UnknownAccountException extends RuntimeException {
+public final class UnknownAccountException extends WrongRequestException {
 
     private static final int MAX_LOGGED = 3;
 
