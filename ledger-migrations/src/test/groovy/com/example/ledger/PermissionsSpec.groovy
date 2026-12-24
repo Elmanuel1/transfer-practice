@@ -9,7 +9,8 @@ import java.sql.SQLException
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
-// What each user of the database can do, after the app has run as it does in production.
+// What each user of the database can do, after the app has run as it does in production. It has a PostgreSQL of its own,
+// because users belong to the whole server, and the app runs as a process of its own, because it has to end by itself.
 class PermissionsSpec extends Specification {
 
     static final String NOT_ALLOWED = '42501'

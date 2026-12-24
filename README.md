@@ -41,7 +41,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own, and `ledger-migrations` creates the tables, see [below](#the-database-of-the-ledger). It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+its own, and `ledger-migrations` creates the tables, see [below](#the-database-of-the-ledger). `ledger-service` has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
 ## The database of the ledger
 
@@ -55,8 +55,11 @@ Nobody edits a balance by hand: each app has its own database user, and everybod
 An administrator of PostgreSQL creates both users once, in an empty database, and sets their passwords:
 
 ```bash
-psql -d ledger -f ledger-migrations/setup.sql -c '\password ledger_migrations' -c '\password ledger_service'
+psql -v ON_ERROR_STOP=1 -d ledger -f ledger-migrations/setup.sql -c '\password ledger_migrations' -c '\password ledger_service'
 ```
+
+The passwords count only where PostgreSQL asks for them. `pg_hba.conf` must have the method `scram-sha-256` for this
+database, also for local connections. With `trust`, anyone who reaches the server can log in as any user.
 
 Each app takes its user from `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`. No permission stops an
 administrator, or a person who has the password of an app, so keep both away from daily work. A wrong balance is corrected

@@ -1,5 +1,6 @@
 -- An administrator of PostgreSQL runs this once in the database of the ledger, before the first migration. It can be run
--- again. It sets no passwords, so nobody can log in as these users until the administrator has set them.
+-- again. It sets no passwords: the administrator does that. They protect these users only where pg_hba.conf asks for a
+-- password. With the method trust, anyone who reaches the server can log in as any user.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ledger_migrations') THEN
