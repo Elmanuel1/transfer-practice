@@ -5,6 +5,7 @@ import com.example.transfers.database.Database;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
@@ -42,6 +43,7 @@ public class WriterConnection extends AbstractDataSource {
             SET tcp_user_timeout = '6s'
             """;
 
+    private final Properties properties = new Properties();
     private final DriverManagerDataSource server;
     private final long lock;
     private volatile @Nullable SingleConnectionDataSource open;
@@ -53,7 +55,6 @@ public class WriterConnection extends AbstractDataSource {
 
     /** Only a test needs another lock, to have two writers at once. */
     WriterConnection(DataSourceProperties settings, long lock) {
-        Properties properties = new Properties();
         properties.setProperty("ApplicationName", "ledger-writer");
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
@@ -69,6 +70,8 @@ public class WriterConnection extends AbstractDataSource {
 
     /** Opens the connection, and returns when this copy is the writer. */
     public WriterLock waitForLock() throws InterruptedException {
+        String name = UUID.randomUUID().toString();
+        properties.setProperty("socketFactoryArg", name);
         open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
         boolean taken = false;
         try {
@@ -78,10 +81,11 @@ public class WriterConnection extends AbstractDataSource {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;
-            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock);
+            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock, name);
         } finally {
             if (!taken) {
                 close();
+                CutSocketFactory.forget(name);
             }
         }
     }

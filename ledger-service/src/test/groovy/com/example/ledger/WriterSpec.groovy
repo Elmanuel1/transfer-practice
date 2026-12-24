@@ -1,6 +1,7 @@
 package com.example.ledger
 
 import com.example.ledger.config.AppStop
+import com.example.ledger.database.CutSocketFactory
 import com.example.ledger.generated.*
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.ledger.LedgerService
@@ -14,6 +15,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.jdbc.CannotGetJdbcConnectionException
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.ConnectionProxy
 import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
 
@@ -295,21 +297,25 @@ class WriterSpec extends LedgerSpecification {
         given: 'a group so large that it does not fit into the buffers of the network'
         def encryption = new Encryption()
         def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
-        def networks = (1..2).collect { new SilentNetwork(POSTGRES.port) }
-        def blocked = ['disable', 'require'].withIndex().collect { tls, index ->
+        def networks = (1..3).collect { new SilentNetwork(POSTGRES.port) }
+        def blocked = ['disable', 'require', 'require'].withIndex().collect { tls, index ->
             new TestWriter(index + 1, url(networks[index].server.localPort) + "&sendBufferSize=4096&sslmode=$tls")
         }
-        def frozen = new TestWriter(3, url(POSTGRES.port))
+        def frozen = new TestWriter(4, url(POSTGRES.port))
 
         expect:
         jdbc.sql('SELECT count(*) FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE ssl AND datname = current_database() AND application_name = ?')
                 .param('ledger-writer').query(Integer).single() >= 1
 
         when: 'the machine is gone in the middle of a statement'
-        networks*.silentAfter = 100_000
-        def seconds = atOnce(2) { index ->
+        networks[0, 1]*.silentAfter = 100_000
+        def saves = [
+                { -> blocked[0].save(group) },
+                { -> blocked[1].save(group) },
+                { -> blocked[2].lock.commit { goodbyeThatHangs(blocked[2], networks[2]) } }]
+        def seconds = atOnce(3) { index ->
             def began = System.nanoTime()
-            def save = CompletableFuture.supplyAsync { blocked[index].save(group) }
+            def save = CompletableFuture.supplyAsync { saves[index]() }
             try {
                 save.get(20, TimeUnit.SECONDS)
             } catch (ExecutionException ignored) {
@@ -328,7 +334,7 @@ class WriterSpec extends LedgerSpecification {
 
         and: 'nobody has used the other one for as long'
         new PollingConditions(timeout: 5, delay: 0.05).eventually {
-            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(3)').query(Boolean).single()
+            assert jdbc.sql('SELECT pg_try_advisory_xact_lock(4)').query(Boolean).single()
         }
 
         cleanup:
@@ -336,6 +342,22 @@ class WriterSpec extends LedgerSpecification {
         blocked*.close()
         frozen?.close()
         encryption?.close()
+    }
+
+    /** The network is full, and the driver gives up and closes, as after an answer that takes too long. */
+    private static void goodbyeThatHangs(TestWriter writer, SilentNetwork network) {
+        network.silent = true
+        def raw = CutSocketFactory.OPENED[writer.lock.name].last()
+        Thread.startDaemon {
+            try {
+                raw.outputStream.write(new byte[20_000_000])
+            } catch (IOException ignored) {
+                // The watchdog has closed it.
+            }
+        }
+        sleep(500)
+        (writer.connection.connection as ConnectionProxy).targetConnection.abort { it.run() }
+        throw new IllegalStateException('closed')
     }
 
     def "a database that cannot save gets no writer"() {

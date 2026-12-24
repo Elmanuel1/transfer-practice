@@ -4,18 +4,43 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.net.SocketFactory;
 
 /**
- * Sockets that close at once. With TLS, a close first waits for a send that is going on, so the watchdog could not cut a
- * send that hangs. The driver creates this by its name.
+ * Remembers the sockets below TLS, so that the watchdog can close them. The close of the driver goes through TLS, which
+ * first sends a goodbye, and that hangs when the network does. The driver creates this by its name.
  */
 public final class CutSocketFactory extends SocketFactory {
+
+    private static final Map<String, Queue<Socket>> OPENED = new ConcurrentHashMap<>();
+
+    private final Queue<Socket> mine;
+
+    /** The driver passes the name that the connection was given. */
+    public CutSocketFactory(String connection) {
+        mine = OPENED.computeIfAbsent(connection, _ -> new ConcurrentLinkedQueue<>());
+    }
+
+    static void cut(String connection) throws IOException {
+        for (Socket socket : OPENED.getOrDefault(connection, new ConcurrentLinkedQueue<>())) {
+            socket.close();
+        }
+    }
+
+    static void forget(String connection) {
+        OPENED.remove(connection);
+    }
 
     @Override
     public Socket createSocket() throws IOException {
         Socket socket = new Socket();
+        // What is not sent yet is dropped at a close, and not sent later by the system.
         socket.setSoLinger(true, 0);
+        mine.add(socket);
         return socket;
     }
 

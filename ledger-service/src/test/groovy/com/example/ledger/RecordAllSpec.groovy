@@ -226,7 +226,8 @@ class RecordAllSpec extends LedgerSpecification {
 
         when: 'the second has them in the other order'
         def groups = [names.collect { first.newInstance(id(it)) }, names.reverse().collect { second.newInstance(id(it)) }]
-        atOnce(2) { index -> again(writers[index], groups[index]) }
+        def both = [writers[0], writers[1]]
+        atOnce(2) { index -> again(both[index], groups[index]) }
 
         then:
         names.every { idsOf(it).size() == steps }
@@ -241,10 +242,11 @@ class RecordAllSpec extends LedgerSpecification {
     def "groups at once that spend the same money, or pay each other, take no more than there is"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 100)]
+        def all = (0..5).collect { writers[it] }
 
         when:
         def answers = atOnce(6) { index ->
-            again(writers[index], (1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
+            again(all[index], (1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
         }.flatten()
 
         then:

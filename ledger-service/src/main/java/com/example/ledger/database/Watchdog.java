@@ -1,5 +1,6 @@
 package com.example.ledger.database;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -26,13 +27,14 @@ final class Watchdog implements AutoCloseable {
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("ledger-watchdog").daemon().factory());
 
-    Watch watch(Connection connection) {
+    Watch watch(Connection connection, String name) {
         ScheduledFuture<?> cut = timer.schedule(
                 () -> {
                     try {
+                        CutSocketFactory.cut(name);
                         connection.abort(Runnable::run);
                         log.error("A save took longer than {}, so its connection was cut", LONGEST_SAVE);
-                    } catch (SQLException failed) {
+                    } catch (IOException | SQLException failed) {
                         log.error("The connection was not cut", failed);
                     }
                 },

@@ -22,12 +22,13 @@ public final class WriterLock implements AutoCloseable {
     private final JdbcTemplate jdbc;
     private final Database database;
     private final long lock;
+    private final String name;
     private final Watchdog watchdog = new Watchdog();
     private @Nullable Reason lost;
 
     /** When it throws, {@link #requireHeld} says whether this copy is still the writer. */
     public <T> Committed<T> commit(Function<DbTransaction, T> work) {
-        try (Watch _ = jdbc.execute((ConnectionCallback<Watch>) watchdog::watch)) {
+        try (Watch _ = jdbc.execute((ConnectionCallback<Watch>) open -> watchdog.watch(open, name))) {
             Committed<T> committed = database.commit(tx -> {
                 // In a statement of its own, so that what the work reads is from after it. Another connection is refused, also
                 // when a pooler has given two copies the lock through one shared connection.
@@ -67,5 +68,6 @@ public final class WriterLock implements AutoCloseable {
     public void close() {
         watchdog.close();
         connection.close();
+        CutSocketFactory.forget(name);
     }
 }

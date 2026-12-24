@@ -171,7 +171,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `WaitingGroup` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
 | `WriterThread` | `apis.ledger` | the one thread that runs the writer |
 | `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
-| `CutSocketFactory` | `database` | sockets that close at once, because with TLS a close waits for a send that hangs |
+| `CutSocketFactory` | `database` | remembers the sockets below TLS, so that the watchdog can close them: a close through TLS hangs when the network does |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `AppStop` | `config` | ends the app when the thread is broken. A test counts instead |
 
