@@ -6,14 +6,12 @@ public class InvalidLedgerRequestException extends RuntimeException {
 
     public enum Field {
         TRANSFER_ID,
-        TRANSACTIONS,
-        TRANSACTION_ID,
-        ENTRIES,
-        KIND,
-        PARENT_LEDGER_TRANSACTION_ID,
-        CURRENCY,
-        ACCOUNT_ID,
-        AMOUNT
+        REQUEST,
+        SENDER_ACCOUNT_ID,
+        RECEIVER,
+        BANK,
+        AMOUNT,
+        CURRENCY
     }
 
     // The value comes from outside, so it cannot start a new log line or fill the log.

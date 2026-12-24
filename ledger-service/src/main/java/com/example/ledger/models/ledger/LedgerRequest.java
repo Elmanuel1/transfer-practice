@@ -1,44 +1,34 @@
 package com.example.ledger.models.ledger;
 
-import com.example.transfers.models.accountbalance.AccountBalance;
-import com.example.transfers.models.accountbalance.AccountBalanceId;
-import com.example.transfers.models.ledger.LedgerTransaction;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
+import com.example.transfers.models.bank.Bank;
+import com.example.transfers.models.currency.Currency;
+import java.math.BigDecimal;
 
-/** What one transfer asks the ledger to do at one moment: all of its transactions, or none. */
-public record LedgerRequest(String transferId, List<LedgerTransaction> transactions) {
+/** What one transfer asks the ledger to do at one moment. All of it is recorded, or nothing. */
+public sealed interface LedgerRequest {
 
-    public LedgerRequest {
-        transactions = List.copyOf(transactions);
-    }
+    String transferId();
 
-    public List<String> transactionIds() {
-        return transactions.stream().map(LedgerTransaction::id).toList();
-    }
+    record Hold(String transferId, Payment payment) implements LedgerRequest {}
 
-    public List<String> parentIds() {
-        return transactions.stream()
-                .map(LedgerTransaction::parentLedgerTransactionId)
-                .filter(Objects::nonNull)
-                .toList();
-    }
+    /** Holds what the sender pays. What the receiver gets is only known on the payment date. */
+    record HoldSent(String transferId, String senderAccountId, BigDecimal sentAmount, BigDecimal fee, Currency senderCurrency)
+            implements LedgerRequest {}
 
-    public Set<AccountBalanceId> accounts() {
-        return transactions.stream()
-                .flatMap(transaction -> transaction.entries().stream())
-                .map(entry -> new AccountBalanceId(entry.accountId(), entry.currency()))
-                .collect(Collectors.toSet());
-    }
+    /** Follows HoldSent, once the received amount is known and a bank will pay it. */
+    record HoldPayout(String transferId, Bank bank, BigDecimal receivedAmount, Currency receiverCurrency)
+            implements LedgerRequest {}
 
-    public boolean isSameAs(List<LedgerTransaction> recorded) {
-        return Set.copyOf(transactions).equals(Set.copyOf(recorded));
-    }
+    record Pay(String transferId, Payment payment) implements LedgerRequest {}
 
-    /** What the sender has after this request, and the receiver when that is a customer too. */
-    public List<AccountBalance> newBalances(List<AccountBalance> customers) {
-        return customers.stream().map(balance -> balance.afterAll(transactions)).toList();
-    }
+    /** Pays another customer with the money that was held for it. */
+    record PayHeld(String transferId, Payment payment) implements LedgerRequest {}
+
+    /** The bank paid the receiver. */
+    record Post(String transferId) implements LedgerRequest {}
+
+    record Cancel(String transferId) implements LedgerRequest {}
+
+    /** The bank sent the money back. The fee stays with us. */
+    record Reverse(String transferId) implements LedgerRequest {}
 }

@@ -10,7 +10,7 @@ option java_outer_classname = "LedgerProto";
 option java_package = "com.example.ledger.generated";
 
 service Ledger {
-  // Records all transactions of a request, or none. The same request again gets the first answer again.
+  // Records the whole request, or nothing. The same request again gets the first answer again.
   rpc Record(RecordRequest) returns (RecordResponse);
 
   // Says what the ledger has for each request. It moves no money, and only saves a refusal for a request that it closes.
@@ -22,12 +22,28 @@ service Ledger {
   rpc FindPosted(FindPostedRequest) returns (stream FindPostedResponse);
 }
 
-// What one transfer asks the ledger to do at one moment.
+// What one transfer asks the ledger to do at one moment. It says what happens to the payment. The ledger decides which of
+// our own accounts the money passes through.
 message RecordRequest {
   string transfer_id = 1;
-  // In the order in which they apply. There can be several in one currency: 7:CANCEL frees the money that 7:MOVE sends.
-  // At most 10.
-  repeated Transaction transactions = 2;
+  oneof request {
+    // Sets the money of the sender aside.
+    Payment hold = 2;
+    // The same, when the amount for the receiver is only known on the payment date.
+    HoldSent hold_sent = 3;
+    // Follows hold_sent, once that amount is known and a bank will pay it.
+    HoldPayout hold_payout = 4;
+    // Pays another customer at once.
+    Payment pay = 5;
+    // Pays another customer with the money that was held for it.
+    Payment pay_held = 6;
+    // The bank paid the receiver.
+    Post post = 7;
+    // The payment will not happen. Releases the money, and the fee too.
+    Cancel cancel = 8;
+    // The bank sent the money back after it had paid. The fee stays with us.
+    Reverse reverse = 9;
+  }
 }
 
 message RecordResponse {
@@ -75,24 +91,43 @@ message ConfirmedRequest {
   Answer answer = 2;
 }
 
-message Transaction {
-  // Unique for each movement of a transfer, such as 7:HOLD.
-  string id = 1;
-  Kind kind = 2;
-  // The transaction that this one finishes or takes back, such as the HOLD of a POST.
-  optional string parent_ledger_transaction_id = 3;
-  // An ISO 4217 code, such as USD. It is the currency of every entry.
-  string currency = 4;
-  // They add up to zero. At most 100.
-  repeated Entry entries = 5;
+// An amount is a decimal number as text, such as 10.50, because a floating point number cannot hold every amount. It is
+// never negative. A currency is an ISO 4217 code, such as USD.
+message Payment {
+  string sender_account_id = 1;
+  // Without the fee. The sender pays both.
+  string sent_amount = 2;
+  string fee = 3;
+  // Of the sent amount and the fee.
+  string sender_currency = 4;
+  oneof receiver {
+    string receiver_account_id = 5;
+    // The bank that pays someone outside, such as PARTNER.
+    string receiver_bank = 6;
+  }
+  // The same as the sent amount when the currency is the same.
+  string received_amount = 7;
+  string receiver_currency = 8;
 }
 
-message Entry {
-  string account_id = 1;
-  // A decimal number as text, such as -10.50, because a floating point number cannot hold every amount.
-  // Money out of the account is negative.
-  string amount = 2;
+message HoldSent {
+  string sender_account_id = 1;
+  string sent_amount = 2;
+  string fee = 3;
+  string sender_currency = 4;
 }
+
+message HoldPayout {
+  string receiver_bank = 1;
+  string received_amount = 2;
+  string receiver_currency = 3;
+}
+
+message Post {}
+
+message Cancel {}
+
+message Reverse {}
 
 message Balance {
   string currency = 1;
@@ -105,15 +140,6 @@ message Answer {
   Outcome outcome = 1;
   // Set when the outcome is REFUSED or ERROR.
   Reason reason = 2;
-}
-
-enum Kind {
-  KIND_UNSPECIFIED = 0;
-  KIND_HOLD = 1;
-  KIND_POST = 2;
-  KIND_CANCEL = 3;
-  KIND_REVERSE = 4;
-  KIND_MOVE = 5;
 }
 
 enum Outcome {
@@ -137,6 +163,7 @@ enum Reason {
   // The ledger has this request with other amounts.
   REASON_DIFFERENT_AMOUNTS = 3;
   REASON_UNKNOWN_ACCOUNT = 4;
-  // A field is missing, or has a value that the ledger does not accept, such as half a yen.
+  // A field is missing or has a value that the ledger does not accept, such as half a yen. Or there is nothing that the
+  // request can finish, such as a post without a hold.
   REASON_INVALID_REQUEST = 5;
 }

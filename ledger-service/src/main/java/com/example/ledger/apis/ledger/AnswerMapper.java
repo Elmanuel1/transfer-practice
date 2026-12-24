@@ -2,13 +2,13 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
+import com.example.ledger.exception.MissingParentException;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
 import com.example.ledger.generated.Reason;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.transfers.exception.TooManyDecimalsException;
-import com.example.transfers.exception.UnbalancedLedgerException;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 
@@ -35,7 +35,7 @@ final class AnswerMapper {
             return error(Reason.REASON_DIFFERENT_AMOUNTS, error);
         } catch (UnknownAccountException error) {
             return error(Reason.REASON_UNKNOWN_ACCOUNT, error);
-        } catch (InvalidLedgerRequestException | TooManyDecimalsException | UnbalancedLedgerException error) {
+        } catch (InvalidLedgerRequestException | MissingParentException | TooManyDecimalsException error) {
             return error(Reason.REASON_INVALID_REQUEST, error);
         }
     }

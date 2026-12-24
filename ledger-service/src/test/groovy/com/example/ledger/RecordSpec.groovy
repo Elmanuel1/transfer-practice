@@ -2,9 +2,7 @@ package com.example.ledger
 
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnknownAccountException
-import com.example.ledger.generated.Entry
-import com.example.ledger.generated.RecordRequest
-import com.example.ledger.generated.Transaction
+import com.example.ledger.generated.*
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.currency.Currency
 import io.grpc.StatusRuntimeException
@@ -22,28 +20,61 @@ class RecordSpec extends LedgerSpecification {
         booksAreRight()
     }
 
-    def "a hold sets the money aside, and #last leaves #balance"() {
+    def "a hold sets the money and the fee aside, and #steps leaves #balance"() {
         given:
         def alice = newAccount(USD: 100)
 
         expect:
-        record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
-        this.balance(alice) == [100, 40]
+        record(hold: payment(alice, BANK, 40, 1)).outcome == OUTCOME_RECORDED
+        this.balance(alice) == [100, 41]
 
         when:
-        def answers = requests.collect { kind, parent, sign ->
-            record(transaction(kind, parent, [(alice): 40 * sign, (BANK): -40 * sign])).outcome
-        }
+        def answers = steps.collect { "$it"().outcome }
 
         then:
         answers.every { it == OUTCOME_RECORDED }
         this.balance(alice) == balance
 
         where:
-        last      | requests                                              || balance
-        'POST'    | [['POST', 'HOLD', -1]]                             || [60, 0]
-        'CANCEL'  | [['CANCEL', 'HOLD', 1]]                            || [100, 0]
-        'REVERSE' | [['POST', 'HOLD', -1], ['REVERSE', 'POST', 1]]     || [100, 0]
+        steps               || balance
+        ['post']            || [59, 0]
+        ['cancel']          || [100, 0]
+        ['post', 'reverse'] || [99, 0]
+    }
+
+    def "through a bank, the money waits on the clearing account of that bank"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def held = [(alice): -41, bank_clearing_PARTNER_USD: 40, fee_income_USD: 1]
+
+        when:
+        record(hold: payment(alice, BANK, 40, 1))
+        post()
+        reverse()
+
+        then:
+        recorded() == ['HOLD', 'POST', 'REVERSE']
+        entries('HOLD') == held
+        entries('POST') == held
+        entries('REVERSE') == [(alice): 40, bank_clearing_PARTNER_USD: -40]
+    }
+
+    def "between two currencies, our exchange accounts stand between the sender and the bank"() {
+        given:
+        def alice = newAccount(USD: 100)
+
+        when:
+        record(hold: payment(alice, BANK, 40, 1, 36.8, 'EUR'))
+        post()
+        reverse()
+
+        then:
+        recorded() == ['HOLD', 'HOLD:PAYOUT', 'POST', 'POST:PAYOUT', 'REVERSE', 'REVERSE:PAYOUT']
+        entries('POST') == [(alice): -41, exchange_USD: 40, fee_income_USD: 1]
+        entries('POST:PAYOUT') == [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8]
+        entries('REVERSE') == [(alice): 40, exchange_USD: -40]
+        entries('REVERSE:PAYOUT') == [exchange_EUR: 36.8, bank_clearing_PARTNER_EUR: -36.8]
+        balance(alice) == [99, 0]
     }
 
     def "money moves between two customers at once"() {
@@ -51,103 +82,203 @@ class RecordSpec extends LedgerSpecification {
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
 
         expect:
-        record(transaction('MOVE', null, [(alice): -40, (bob): 39, fee_income_USD: 1])).outcome == OUTCOME_RECORDED
-        balance(alice) == [60, 0]
-        balance(bob) == [39, 0]
+        record(pay: payment(alice, bob, 40, 1)).outcome == OUTCOME_RECORDED
+        entries('MOVE') == [(alice): -41, (bob): 40, fee_income_USD: 1]
+        balance(alice) == [59, 0]
+        balance(bob) == [40, 0]
     }
 
-    def "a request can release a hold and spend the same money"() {
+    def "a customer can pay another one, or themselves, in another currency"() {
         given:
-        def (alice, bob) = [newAccount(USD: 40), newAccount(USD: 0)]
-        record(hold((alice): -40, in_transit_USD: 40))
+        def alice = newAccount(USD: 100, EUR: 0)
+        def receiver = toHerself ? alice : newAccount(EUR: 0)
 
         expect:
-        record(transaction('CANCEL', 'HOLD', [(alice): 40, in_transit_USD: -40]),
-                transaction('MOVE', null, [(alice): -40, (bob): 40])).outcome == OUTCOME_RECORDED
+        record(pay: payment(alice, receiver, 40, 1, 36.8, 'EUR')).outcome == OUTCOME_RECORDED
+        entries('MOVE:PAYOUT') == [exchange_EUR: -36.8, (receiver): 36.8]
+        balance(alice) == [59, 0]
+        balance(receiver, 'EUR') == [36.8, 0]
+
+        where:
+        toHerself << [false, true]
+    }
+
+    def "a scheduled payment to a customer is held in transit, and paid with exactly that money"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 41), newAccount(USD: 0)]
+
+        when:
+        record(hold: payment(alice, bob, 40, 1))
+
+        then: 'nothing of the receiver is touched yet'
+        entries('HOLD') == [(alice): -41, in_transit_USD: 40, fee_income_USD: 1]
+        balance(alice) == [41, 41]
+        balance(bob) == [0, 0]
+
+        expect: 'the held money is enough, although nothing else is left'
+        record(payHeld: payment(alice, bob, 40, 1)).outcome == OUTCOME_RECORDED
+        recorded() == ['CANCEL', 'HOLD', 'MOVE']
+        balance(alice) == [0, 0]
+        balance(bob) == [40, 0]
+
+        and: 'a repeat changes nothing'
+        record(payHeld: payment(alice, bob, 40, 1)).outcome == OUTCOME_RECORDED
+        record(hold: payment(alice, bob, 40, 1)).outcome == OUTCOME_RECORDED
         balance(alice) == [0, 0]
         balance(bob) == [40, 0]
     }
 
-    def "a request in two currencies is recorded together"() {
+    def "a scheduled payment with a fixed price holds both currencies from the start"() {
         given:
-        def alice = newAccount(USD: 100)
+        def (alice, bob) = [newAccount(USD: 41), newAccount(EUR: 0)]
+        def fixed = payment(alice, bob, 40, 1, 36.8, 'EUR')
 
         expect:
-        record(hold((alice): -40, exchange_USD: 40),
-                transaction('HOLD', null, [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8], 'EUR')).outcome == OUTCOME_RECORDED
-        recorded() == ['HOLD', 'HOLD:EUR']
-    }
-
-    def "a repeat gets the first answer and changes nothing, also with its entries in another order"() {
-        given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -40, (BANK): 40))
-
-        expect:
-        record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
-        record(hold((BANK): '40.00', (alice): '-40.00')).outcome == OUTCOME_RECORDED
-        balance(alice) == [100, 40]
-    }
-
-    def "a repeated hold is still recorded after the balance changed"() {
-        given:
-        def alice = newAccount(USD: 40)
-        record(hold((alice): -40, (BANK): 40))
-        record(transaction('POST', 'HOLD', [(alice): -40, (BANK): 40]))
-
-        expect:
-        record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
+        record(hold: fixed).outcome == OUTCOME_RECORDED
+        entries('HOLD:PAYOUT') == [exchange_EUR: -36.8, in_transit_EUR: 36.8]
+        record(payHeld: fixed).outcome == OUTCOME_RECORDED
         balance(alice) == [0, 0]
+        balance(bob, 'EUR') == [36.8, 0]
     }
 
-    def "a refusal stays, also when the money arrives later"() {
+    def "at the rate of the payment date, only the sender's money is held at first: #receiver"() {
         given:
-        def alice = newAccount(USD: 39.99)
+        def (alice, bob) = [newAccount(USD: 41), newAccount(EUR: 0)]
+
+        expect:
+        record(holdSent: sent(alice, 40, 1)).outcome == OUTCOME_RECORDED
+        recorded() == ['HOLD']
+        balance(alice) == [41, 41]
 
         when:
-        def first = record(hold((alice): -40, (BANK): 40))
-        jdbc.sql('UPDATE balances SET starting_balance = 500, posted_balance = 500 WHERE account_id = ?').param(alice).update()
-        def second = record(hold((alice): -40, (BANK): 40))
+        def answers = receiver == 'a bank'
+                ? [record(holdPayout: payout(36.8)), post()]
+                : [record(payHeld: payment(alice, bob, 40, 1, 36.8, 'EUR'))]
 
         then:
-        [first, second].every { it.outcome == OUTCOME_REFUSED && it.reason == REASON_INSUFFICIENT_FUNDS }
+        answers.every { it.outcome == OUTCOME_RECORDED }
+        balance(alice) == [0, 0]
+        entries("$last:PAYOUT") == [exchange_EUR: -36.8, (receiver == 'a bank' ? 'bank_clearing_PARTNER_EUR' : bob): 36.8]
+
+        where:
+        receiver     | last
+        'a bank'     | 'POST'
+        'a customer' | 'MOVE'
+    }
+
+    def "the held money can be released again when the rate fell too far"() {
+        given:
+        def alice = newAccount(USD: 41)
+        record(holdSent: sent(alice, 40, 1))
+
+        expect:
+        cancel().outcome == OUTCOME_RECORDED
+        balance(alice) == [41, 0]
+    }
+
+    def "a repeat gets the first answer and changes nothing, however the amount is written"() {
+        given:
+        def alice = newAccount(USD: 100)
+        record(hold: payment(alice, BANK, 40, 1))
+
+        expect:
+        record(hold: payment(alice, BANK, 40, 1)).outcome == OUTCOME_RECORDED
+        record(hold: payment(alice, BANK, '40.00', '1.0')).outcome == OUTCOME_RECORDED
+        balance(alice) == [100, 41]
+    }
+
+    def "each request can be repeated after the later ones, and changes nothing"() {
+        given:
+        def alice = newAccount(USD: 40)
+        def requests = [{ record(hold: payment(alice, BANK, 40)) }, { post() }, { reverse() }]
+        requests*.call()
+
+        expect:
+        requests*.call()*.outcome.every { it == OUTCOME_RECORDED }
+        balance(alice) == [40, 0]
+        recorded() == ['HOLD', 'POST', 'REVERSE']
+    }
+
+    def "a refusal stays, also when the money arrives later or the amounts are others"() {
+        given: 'enough for the amount, but not for the fee'
+        def alice = newAccount(USD: 40.99)
+
+        when:
+        def first = record(hold: payment(alice, BANK, 40, 1))
+        jdbc.sql('UPDATE balances SET starting_balance = 500, posted_balance = 500 WHERE account_id = ?').param(alice).update()
+
+        then:
+        [first, record(hold: payment(alice, BANK, 40, 1)), record(hold: payment(alice, BANK, 30))]
+                .every { it.outcome == OUTCOME_REFUSED && it.reason == REASON_INSUFFICIENT_FUNDS }
         recorded() == []
         balance(alice) == [500, 0]
+    }
+
+    def "a payout that is held cannot be held again in another currency"() {
+        given:
+        record(holdSent: sent(newAccount(USD: 100), 40, 1))
+        record(holdPayout: payout(36.8))
+
+        expect:
+        record(holdPayout: payout(54, 'CAD')).reason == REASON_DIFFERENT_AMOUNTS
+        recorded() == ['HOLD', 'HOLD:PAYOUT']
+    }
+
+    def "a refused payment stays refused in another currency"() {
+        given:
+        def alice = newAccount(USD: 10, EUR: 100)
+        def first = payment(alice, BANK, 40)
+        record(hold: first)
+
+        expect:
+        record(hold: first.toBuilder().setSenderCurrency('EUR').setReceiverCurrency('EUR').build()).outcome == OUTCOME_REFUSED
+        balance(alice, 'EUR') == [100, 0]
     }
 
     def "held money cannot be spent"() {
         given:
         def alice = newAccount(USD: 100)
-        record(hold((alice): -60, (BANK): 60))
+        record(hold: payment(alice, BANK, 60))
         transfer = "${transfer}b"
 
         expect:
-        record(hold((alice): -41, (BANK): 41)).reason == REASON_INSUFFICIENT_FUNDS
+        record(hold: payment(alice, BANK, 41)).reason == REASON_INSUFFICIENT_FUNDS
         balance(alice) == [100, 60]
     }
 
-    def "the same request with other amounts is an error"() {
+    def "the same hold with another #what is an error"() {
         given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -40, (BANK): 40))
+        def (alice, bob) = [newAccount(USD: 100, EUR: 100), newAccount(USD: 100)]
+        def first = payment(alice, BANK, 40, 1)
+        record(hold: first)
 
         when:
-        def answer = record(hold((alice): -41, (BANK): 41))
+        def answer = record(hold: first.toBuilder().tap(change.curry(bob)).build())
 
         then:
         answer.outcome == OUTCOME_ERROR
         answer.reason == REASON_DIFFERENT_AMOUNTS
-        balance(alice) == [100, 40]
+        balance(alice) == [100, 41]
+        balance(alice, 'EUR') == [100, 0]
+        balance(bob) == [100, 0]
+
+        where:
+        what                | change
+        'amount'            | { other, it -> it.setSentAmount('41').setReceivedAmount('41') }
+        'fee'               | { other, it -> it.setFee('2') }
+        'sender'            | { other, it -> it.setSenderAccountId(other) }
+        'bank'              | { other, it -> it.setReceiverBank('NORTH') }
+        'receiver currency' | { other, it -> it.setReceiverCurrency('EUR').setReceivedAmount('36.8') }
+        'currency'          | { other, it -> it.setSenderCurrency('EUR').setReceiverCurrency('EUR') }
     }
 
     def "#who is an unknown account"() {
         given:
-        def alice = newAccount(USD: 100)
-        def request = account ? hold((alice): -40, (account): 40)
-                : transaction('MOVE', null, [(alice): -40, (newAccount(EUR: 5)): 40])
+        def (alice, bob) = [newAccount(USD: 100), newAccount(EUR: 5)]
+        def (sender, receiver) = accounts.call(alice, bob)
 
         when:
-        def answer = record(request)
+        def answer = record(pay: payment(sender, receiver, 40))
 
         then:
         answer.outcome == OUTCOME_ERROR
@@ -156,114 +287,72 @@ class RecordSpec extends LedgerSpecification {
         recorded() == []
 
         where:
-        who                                       | account
-        'an id that nobody has'                    | 'nobody'
-        'a customer without a balance in dollars'  | null
+        who                                       | accounts
+        'a receiver that nobody has'              | { a, b -> [a, 'nobody'] }
+        'a sender that nobody has'                | { a, b -> ['nobody', a] }
+        'a receiver without a balance in dollars' | { a, b -> [a, b] }
+        'our own account as the sender'           | { a, b -> ['exchange_USD', a] }
+        'our own account as the receiver'         | { a, b -> [a, 'fee_income_USD'] }
     }
 
-    def "euros cannot be recorded on our dollar account"() {
-        when:
-        def answer = record(transaction('HOLD', null, [exchange_USD: -40, in_transit_EUR: 40], 'EUR'))
-
-        then:
-        answer.outcome == OUTCOME_ERROR
-        answer.reason == REASON_UNKNOWN_ACCOUNT
-        recorded() == []
-    }
-
-    def "a request that fails halfway leaves nothing behind"() {
+    def "a hold cannot be #second after #first, and nothing of the second is left behind"() {
         given:
         def alice = newAccount(USD: 100)
-
-        when: 'the balance is changed and the hold inserted before the tables refuse the second transaction'
-        def answer = record(hold((alice): -40, (BANK): 40),
-                transaction('REVERSE', 'HOLD', [(alice): 40, (BANK): -40]))
-
-        then:
-        answer.reason == REASON_INVALID_REQUEST
-        balance(alice) == [100, 0]
-        recorded() == []
-
-        and: 'so the right request still works'
-        record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
-    }
-
-    def "a hold cannot be #second after #first"() {
-        given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -40, (BANK): 40))
-        record(transaction(first, 'HOLD', [(alice): firstAmount, (BANK): -firstAmount]))
+        record(hold: payment(alice, BANK, 40))
+        "$first"()
         def before = balance(alice)
 
         expect:
-        record(transaction(second, 'HOLD', [(alice): -firstAmount, (BANK): firstAmount])).reason == REASON_INVALID_REQUEST
+        "$second"().reason == REASON_INVALID_REQUEST
         balance(alice) == before
 
         where:
-        first    | firstAmount | second
-        'POST'   | -40         | 'CANCEL'
-        'CANCEL' | 40          | 'POST'
+        first    | second
+        'post'   | 'cancel'
+        'cancel' | 'post'
     }
 
-    def "a #kind of #amount cannot follow a hold of 40, also when another transfer holds money"() {
+    def "#what is an error, and it is not remembered as a refusal"() {
         given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -40, (BANK): 40))
-        def first = transfer
-        transfer = "${first}b"
-        record(hold((alice): -60, (BANK): 60))
-        transfer = first
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        record(earlier.call(alice, bob))
+        def before = balance(alice)
 
-        expect:
-        record(transaction(kind, 'HOLD', [(alice): amount, (BANK): -amount])).reason == REASON_INVALID_REQUEST
-        balance(alice) == [100, 100]
+        when:
+        def answer = record(request.call(alice, bob))
+
+        then:
+        answer.outcome == OUTCOME_ERROR
+        answer.reason == REASON_INVALID_REQUEST
+        balance(alice) == before
+        jdbc.sql('SELECT COUNT(*) FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(Integer).single() == 0
 
         where:
-        kind     | amount
-        'POST'   | -41
-        'POST'   | -39
-        'POST'   | 40
-        'CANCEL' | 41
-        'CANCEL' | 30
-        'CANCEL' | -40
+        what                                        | earlier                                  | request
+        'a post without a hold'                     | { a, b -> [:] }                          | { a, b -> [post: Post.defaultInstance] }
+        'a cancel without a hold'                   | { a, b -> [:] }                          | { a, b -> [cancel: Cancel.defaultInstance] }
+        'a reversal before the post'                | { a, b -> [hold: payment(a, BANK, 40)] } | { a, b -> [reverse: Reverse.defaultInstance] }
+        'a payout without a hold of the sender'     | { a, b -> [:] }                          | { a, b -> [holdPayout: payout(36.8)] }
+        'a post of a hold for a customer'           | { a, b -> [hold: payment(a, b, 40)] }    | { a, b -> [post: Post.defaultInstance] }
+        'a post before the payout is held'          | { a, b -> [holdSent: sent(a, 40, 1)] }   | { a, b -> [post: Post.defaultInstance] }
+        'held money that was never held'            | { a, b -> [:] }                          | { a, b -> [payHeld: payment(a, b, 40)] }
+        'more than was held'                        | { a, b -> [hold: payment(a, b, 40)] }    | { a, b -> [payHeld: payment(a, b, 41)] }
+        'another fee than was held'                 | { a, b -> [hold: payment(a, b, 40)] }    | { a, b -> [payHeld: payment(a, b, 40, 1)] }
+        'money held for a bank, paid to a customer' | { a, b -> [hold: payment(a, BANK, 40)] } | { a, b -> [payHeld: payment(a, b, 40)] }
+        'a payment at once to a bank'               | { a, b -> [:] }                          | { a, b -> [pay: payment(a, BANK, 40)] }
     }
 
-    def "a hold with a plus sign cannot free money held for another transfer, whatever the balance"() {
+    def "one transfer cannot use what another one holds"() {
         given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -60, (BANK): 60))
-        def bob = newAccount(USD: 0)
-        transfer = "${transfer}b"
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        record(hold: payment(alice, bob, 40))
+        def first = transfer
+        transfer = "${first}b"
 
         expect:
-        record(hold((alice): 40, (BANK): -40)).reason == REASON_INVALID_REQUEST
-        record(hold((alice): 40, (bob): -40)).reason == REASON_INVALID_REQUEST
-        balance(alice) == [100, 60]
-    }
-
-    def "a refused request stays refused, also with other amounts"() {
-        given:
-        def alice = newAccount(USD: 39.99)
-        record(hold((alice): -40, (BANK): 40))
-
-        expect:
-        record(hold((alice): -30, (BANK): 30)).reason == REASON_INSUFFICIENT_FUNDS
-        balance(alice) == [39.99, 0]
-    }
-
-    def "a post and its reversal can come in one request, when the bank sends the money back early"() {
-        given:
-        def alice = newAccount(USD: 100)
-        def dollars = [(alice): -41, exchange_USD: 40, fee_income_USD: 1]
-        def euros = [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8]
-        record(hold(dollars), transaction('HOLD', null, euros, 'EUR'))
-
-        expect:
-        record(transaction('POST', 'HOLD', dollars),
-                transaction('POST', 'HOLD', euros, 'EUR'),
-                transaction('REVERSE', 'POST', [(alice): 40, exchange_USD: -40]),
-                transaction('REVERSE', 'POST', [exchange_EUR: 36.8, bank_clearing_PARTNER_EUR: -36.8], 'EUR')).outcome == OUTCOME_RECORDED
-        balance(alice) == [99, 0]
+        cancel().reason == REASON_INVALID_REQUEST
+        record(payHeld: payment(alice, bob, 40)).reason == REASON_INVALID_REQUEST
+        balance(alice) == [100, 40]
     }
 
     def "many unknown accounts do not fill the log"() {
@@ -272,65 +361,6 @@ class RecordSpec extends LedgerSpecification {
 
         then:
         new UnknownAccountException(ids).message.size() < 400
-    }
-
-    def "a post cannot send the held money to another account"() {
-        given:
-        def alice = newAccount(USD: 100)
-        record(hold((alice): -40, (BANK): 40))
-
-        expect:
-        record(transaction('POST', 'HOLD', [(alice): -40, fee_income_USD: 40])).reason == REASON_INVALID_REQUEST
-        balance(alice) == [100, 40]
-    }
-
-    def "a reversal can leave the fee with us, but gives back no more than was posted"() {
-        given:
-        def alice = newAccount(USD: 100)
-        def money = [(alice): -41, (BANK): 40, fee_income_USD: 1]
-        record(hold(money))
-        record(transaction('POST', 'HOLD', money))
-
-        expect:
-        record(transaction('REVERSE', 'POST', [(alice): 42, (BANK): -42])).reason == REASON_INVALID_REQUEST
-        record(transaction('REVERSE', 'POST', [(alice): -1, (BANK): 1])).reason == REASON_INVALID_REQUEST
-        record(transaction('REVERSE', 'POST', [(alice): 40, (BANK): -40])).outcome == OUTCOME_RECORDED
-        balance(alice) == [99, 0]
-    }
-
-    def "a request with #problem is not refused for too little money"() {
-        given:
-        def alice = newAccount(USD: 39.99)
-        def request = parent ? transaction('POST', parent, [(alice): -40, (BANK): 40])
-                : hold((alice): -40, (BANK): 40, fee_income_USD: 0)
-
-        expect:
-        record(parent == 'nothing' ? request.toBuilder().clearParentLedgerTransactionId().build() : request).reason == REASON_INVALID_REQUEST
-        jdbc.sql('SELECT COUNT(*) FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(Integer).single() == 0
-
-        where:
-        problem                          | parent
-        'an amount of zero'              | null
-        'a post that names no hold'      | 'nothing'
-        'a post of a hold that is not there' | 'HOLD'
-    }
-
-    def "a request has at most 10 transactions, each with at most 100 entries"() {
-        given:
-        def many = (1..entries).collectMany { [entry('exchange_EUR', '-1'), entry('in_transit_EUR', '1')] }
-        def requests = (1..transactions).collect { number ->
-            Transaction.newBuilder().setId("$transfer:$number").setKindValue(1).setCurrency('EUR').addAllEntries(many).build()
-        }
-
-        expect:
-        record(requests as Transaction[]).outcome == outcome
-
-        where:
-        transactions | entries || outcome
-        10           | 1       || OUTCOME_RECORDED
-        11           | 1       || OUTCOME_ERROR
-        1            | 50      || OUTCOME_RECORDED
-        1            | 51      || OUTCOME_ERROR
     }
 
     def "a wrong value cannot start a new log line or fill the log"() {
@@ -342,24 +372,12 @@ class RecordSpec extends LedgerSpecification {
         message.size() < 200
     }
 
-    def "a request that finishes a hold is never refused for good"() {
-        given:
-        def (alice, bob) = [newAccount(USD: 40), newAccount(USD: 0)]
-        record(hold((alice): -40, in_transit_USD: 40))
-        def cancel = transaction('CANCEL', 'HOLD', [(alice): 40, in_transit_USD: -40])
-
-        expect:
-        record(cancel, transaction('MOVE', null, [(alice): -41, (bob): 41])).reason == REASON_INVALID_REQUEST
-        record(cancel).outcome == OUTCOME_RECORDED
-    }
-
-    def "a request with #problem gets an answer, and nothing changes"() {
+    def "a payment with #problem gets an answer, and nothing changes"() {
         given:
         def alice = newAccount(USD: 100, JPY: 100)
-        def request = hold((alice): -40, (BANK): 40).toBuilder().tap(change).build()
 
         when:
-        def answer = record(request)
+        def answer = record(hold: payment(alice, BANK, 40, 1).toBuilder().tap(change).build())
 
         then:
         answer.outcome == OUTCOME_ERROR
@@ -368,22 +386,25 @@ class RecordSpec extends LedgerSpecification {
         recorded() == []
 
         where:
-        problem                             | change
-        'no id'                             | { it.clearId() }
-        'no kind'                           | { it.clearKind() }
-        'a kind that this version lacks'    | { it.setKindValue(99) }
-        'an unknown currency'               | { it.setCurrency('XXX') }
-        'no entries'                        | { it.clearEntries() }
-        'entries that do not add up'        | { it.setEntries(1, entry(BANK, '39')) }
-        'an amount that is not a number'    | { it.setEntries(1, entry(BANK, 'forty')) }
-        'an amount with a huge exponent'    | { it.setEntries(1, entry(BANK, '1E+999999999')) }
-        'more digits than the tables hold'  | { it.setEntries(1, entry(BANK, '1' * 17)) }
-        'half a cent'                       | { it.setEntries(1, entry(BANK, '40.005')) }
-        'half a yen'                        | { it.setCurrency('JPY').setEntries(0, entry(it.getEntries(0).accountId, '-0.5')).setEntries(1, entry(BANK, '0.5')) }
-        'an amount of zero'                 | { it.addEntries(entry('fee_income_USD', '0')) }
-        'an account without an id'          | { it.setEntries(1, entry('', '40')) }
-        'a zero byte in an id'              | { it.setId('a\u0000b') }
-        'a hold that has a parent'          | { it.setParentLedgerTransactionId('x') }
+        problem                               | change
+        'no sender'                           | { it.clearSenderAccountId() }
+        'no receiver'                         | { it.clearReceiver() }
+        'a receiver without an id'            | { it.setReceiverAccountId('') }
+        'the sender as the receiver'          | { it.setReceiverAccountId(it.senderAccountId) }
+        'a bank that we do not have'          | { it.setReceiverBank('OTHER') }
+        'an unknown currency'                 | { it.setSenderCurrency('XXX') }
+        'no currency for the receiver'        | { it.clearReceiverCurrency() }
+        'no amount'                           | { it.clearSentAmount() }
+        'no fee, not even zero'               | { it.clearFee() }
+        'an amount of zero'                   | { it.setSentAmount('0').setReceivedAmount('0') }
+        'a negative amount'                   | { it.setSentAmount('-40').setReceivedAmount('-40') }
+        'a negative fee'                      | { it.setFee('-1') }
+        'an amount that is not a number'      | { it.setSentAmount('forty') }
+        'an amount with a huge exponent'      | { it.setSentAmount('1E+999999999') }
+        'more digits than the tables hold'    | { it.setSentAmount('1' * 17).setReceivedAmount('1' * 17) }
+        'half a cent'                         | { it.setSentAmount('40.005').setReceivedAmount('40.005') }
+        'half a yen'                          | { it.setReceiverCurrency('JPY').setReceivedAmount('0.5') }
+        'another amount in the same currency' | { it.setReceivedAmount('39') }
     }
 
     def "a request with #problem is an invalid request"() {
@@ -391,14 +412,14 @@ class RecordSpec extends LedgerSpecification {
         transfer = id
 
         expect:
-        record(transactions as Transaction[]).reason == REASON_INVALID_REQUEST
+        record(request).reason == REASON_INVALID_REQUEST
 
         where:
-        problem                | id     | transactions
-        'no transfer id'       | ''     | [Transaction.getDefaultInstance()]
-        'no transactions'      | 'none' | []
-        'the same id twice'    | 'two'  | [exchange('two:HOLD:EUR')] * 2
-        'a transfer id of 65'  | 'x' * 65 | [exchange('long:HOLD:EUR')]
+        problem               | id         | request
+        'no transfer id'      | ''         | [post: Post.defaultInstance]
+        'a transfer id of 65' | 'x' * 65   | [post: Post.defaultInstance]
+        'a zero byte'         | 'a\u0000b' | [post: Post.defaultInstance]
+        'nothing to do'       | 'none'     | [:]
     }
 
     def "20 of the same hold at once are recorded once"() {
@@ -406,7 +427,7 @@ class RecordSpec extends LedgerSpecification {
         def alice = newAccount(USD: 1000)
 
         when:
-        def answers = atOnce(20) { record(hold((alice): -40, (BANK): 40)) }
+        def answers = atOnce(20) { record(hold: payment(alice, BANK, 40)) }
 
         then:
         answers.every { it.outcome == OUTCOME_RECORDED }
@@ -414,18 +435,31 @@ class RecordSpec extends LedgerSpecification {
         recorded() == ['HOLD']
     }
 
-    def "20 of the same request without a customer's balance at once are recorded once"() {
+    def "20 of the same payout at once, which locks no balance, are recorded once"() {
         given:
-        def payout = transaction('HOLD', null, [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8], 'EUR')
+        record(holdSent: sent(newAccount(USD: 100), 40, 1))
 
         when:
-        def answers = atOnce(20) { record(payout) }
+        def answers = atOnce(20) { record(holdPayout: payout(36.8)) }
 
         then:
         answers.every { it.outcome == OUTCOME_RECORDED }
-        recorded() == ['HOLD:EUR']
-        jdbc.sql('SELECT COUNT(*) FROM ledger_entries WHERE ledger_transaction_id = ?').param("$transfer:HOLD:EUR".toString())
-                .query(Integer).single() == 2
+        recorded() == ['HOLD', 'HOLD:PAYOUT']
+        entries('HOLD:PAYOUT') == [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8]
+    }
+
+    def "a post and a cancel at once, 10 times each: only one of the two is recorded"() {
+        given:
+        def alice = newAccount(USD: 100)
+        record(hold: payment(alice, BANK, 40))
+
+        when:
+        def answers = atOnce(20) { index -> index % 2 ? post() : cancel() }
+
+        then:
+        answers.count { it.outcome == OUTCOME_RECORDED } == 10
+        answers.count { it.reason == REASON_INVALID_REQUEST } == 10
+        balance(alice) == [60, 0] || balance(alice) == [100, 0]
     }
 
     def "of 20 different holds at once, only those that the money covers are recorded"() {
@@ -433,13 +467,11 @@ class RecordSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
         def requests = (1..20).collect { number ->
             transfer = "many_${number}"
-            request(hold((alice): -30, (BANK): 30))
+            request(hold: payment(alice, BANK, 30))
         }
 
         when:
-        def answers = atOnce(20) { index ->
-            ledger.record(requests[index]).answer.outcome
-        }
+        def answers = atOnce(20) { index -> ledger.record(requests[index]).answer.outcome }
 
         then:
         answers.count(OUTCOME_RECORDED) == 3
@@ -452,14 +484,11 @@ class RecordSpec extends LedgerSpecification {
         def (alice, bob) = [newAccount(USD: 1000), newAccount(USD: 1000)]
         def requests = (0..19).collect { number ->
             transfer = "cross_${number}"
-            def (from, to) = number % 2 ? [alice, bob] : [bob, alice]
-            request(transaction('MOVE', null, [(from): -10, (to): 10]))
+            request(pay: number % 2 ? payment(alice, bob, 10) : payment(bob, alice, 10))
         }
 
         when:
-        def answers = atOnce(20) { index ->
-            ledger.record(requests[index]).answer.outcome
-        }
+        def answers = atOnce(20) { index -> ledger.record(requests[index]).answer.outcome }
 
         then:
         answers.every { it == OUTCOME_RECORDED }
@@ -475,7 +504,7 @@ class RecordSpec extends LedgerSpecification {
         lock.createStatement().execute("SELECT * FROM balances WHERE account_id = '$alice' FOR UPDATE")
 
         when:
-        record(hold((alice): -40, (BANK): 40))
+        record(hold: payment(alice, BANK, 40))
 
         then:
         thrown(StatusRuntimeException)
@@ -484,19 +513,10 @@ class RecordSpec extends LedgerSpecification {
         lock.rollback()
 
         then:
-        record(hold((alice): -40, (BANK): 40)).outcome == OUTCOME_RECORDED
+        record(hold: payment(alice, BANK, 40)).outcome == OUTCOME_RECORDED
 
         cleanup:
         lock.close()
-    }
-
-    private static Transaction exchange(String id) {
-        Transaction.newBuilder().setId(id).setKindValue(1).setCurrency('EUR')
-                .addEntries(entry('exchange_EUR', '-1')).addEntries(entry('in_transit_EUR', '1')).build()
-    }
-
-    private static Entry entry(String account, String amount) {
-        Entry.newBuilder().setAccountId(account).setAmount(amount).build()
     }
 
     private static <T> List<T> atOnce(int copies, Closure<T> call) {

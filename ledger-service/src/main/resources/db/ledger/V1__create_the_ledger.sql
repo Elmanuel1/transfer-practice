@@ -36,9 +36,9 @@ CREATE TABLE ledger_transactions (
     CONSTRAINT known_kind CHECK (kind IN ('HOLD', 'POST', 'CANCEL', 'REVERSE', 'MOVE')),
     CONSTRAINT parent_fits_the_kind CHECK ((kind IN ('HOLD', 'MOVE')) = (parent_ledger_transaction_id IS NULL)),
     CONSTRAINT one_child_only UNIQUE (parent_ledger_transaction_id),
-    CONSTRAINT one_id_transfer_and_kind UNIQUE (id, transfer_id, kind),
+    CONSTRAINT one_transfer_kind_and_id UNIQUE (transfer_id, kind, id),
     CONSTRAINT parent_of_the_same_transfer
-        FOREIGN KEY (parent_ledger_transaction_id, transfer_id, parent_kind) REFERENCES ledger_transactions (id, transfer_id, kind)
+        FOREIGN KEY (transfer_id, parent_kind, parent_ledger_transaction_id) REFERENCES ledger_transactions (transfer_id, kind, id)
 );
 
 CREATE TABLE ledger_entries (

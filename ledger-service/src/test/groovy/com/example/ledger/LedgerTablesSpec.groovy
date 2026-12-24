@@ -1,17 +1,24 @@
 package com.example.ledger
 
+import com.example.ledger.models.ledger.LedgerAccount
+import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import org.springframework.dao.DataIntegrityViolationException
 
 // What the tables refuse, whatever the code above them does.
 class LedgerTablesSpec extends LedgerSpecification {
 
-    def "there is an account of our own for each currency"() {
+    def "every account of our own that the ledger can use is in the table, and the other way round"() {
+        given:
+        def ourOwn = Currency.values().collectMany { currency ->
+            [new LedgerAccount.InTransit(currency), new LedgerAccount.Exchange(currency), new LedgerAccount.FeeIncome(currency)] +
+                    Bank.values().collect { new LedgerAccount.BankClearing(it, currency) }
+        }
+
         expect:
-        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER'").query(String).set() ==
-                Currency.values().collectMany { currency ->
-                    ['fee_income', 'exchange', 'in_transit', 'bank_clearing_PARTNER', 'bank_clearing_NORTH'].collect { "${it}_$currency" }
-                }*.toString() as Set
+        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER'").query(String).set() == ourOwn*.id() as Set
+        ourOwn.every { LedgerAccount.of(it.id(), it.currency()) == it }
+        LedgerAccount.of('acc_1', Currency.USD) == new LedgerAccount.Customer('acc_1')
     }
 
     def "each account of our own has the currency that its name ends with"() {

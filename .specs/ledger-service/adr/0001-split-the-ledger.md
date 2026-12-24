@@ -16,6 +16,8 @@
 ## Decision
 
 - **The ledger owns entries and balances**, in its own database and one transaction.
+- **The ledger does the bookkeeping.** The transfer service says what happens to a payment. The ledger decides which of our own
+  accounts it passes through.
 - **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 200 ms.
 - **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`: 3 tries within 5 minutes.
 - **The ledger gives one answer per step, forever**, also a refusal. So a repeat is always safe.
@@ -40,6 +42,7 @@
 - Only one small app can change a balance, and it can be closed off from the internet.
 - The two sides can disagree for a moment. The transfer row shows it, and a metric reports the oldest one.
 - A refused transfer uses up its quote. A new try needs a new quote.
+- A new kind of payment changes the ledger too, because it must know how to record it.
 - There is more to run: two apps, a database, Debezium and Kafka.
 - Debezium must be restarted when it exits, and its slot must be watched. See rows 1g, 1h and 1k of
   [dependencies.md](../dependencies.md).
@@ -48,6 +51,8 @@
 
 - **Keep one database:** simplest, and right for one team and one app. It does not close off the balances.
 - **Split balances from entries:** a balance could then differ from its entries. No system we read does this.
+- **Ledger transactions made by the transfer service:** a ledger that knows nothing of payments. But both services must then
+  agree on the ids of our own accounts, and a wrong list of entries can move the wrong money.
 - **A transaction over both databases:** both must be up for every transfer, and a crash leaves locks behind.
 - **Only Kafka, without a direct call:** the customer would not hear "not enough money" in the request.
 - **An outbox table:** writes the same fact twice, for one reader that is ours.

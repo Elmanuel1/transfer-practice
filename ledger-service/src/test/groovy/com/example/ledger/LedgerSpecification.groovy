@@ -1,11 +1,6 @@
 package com.example.ledger
 
-import com.example.ledger.generated.Answer
-import com.example.ledger.generated.Entry
-import com.example.ledger.generated.Kind
-import com.example.ledger.generated.LedgerGrpc
-import com.example.ledger.generated.RecordRequest
-import com.example.ledger.generated.Transaction
+import com.example.ledger.generated.*
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import org.springframework.beans.factory.annotation.Autowired
@@ -22,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 abstract class LedgerSpecification extends Specification {
 
     static final AtomicInteger NEXT = new AtomicInteger()
-    static final String BANK = 'bank_clearing_PARTNER_USD'
+    static final String BANK = 'PARTNER'
 
     @LocalGrpcServerPort
     int port
@@ -56,28 +51,42 @@ abstract class LedgerSpecification extends Specification {
         id
     }
 
-    Answer record(Transaction... transactions) {
-        ledger.record(request(transactions)).answer
+    /** Such as record(hold: payment(alice, BANK, 40)) or record(post: Post.defaultInstance). */
+    Answer record(Map<String, Object> asked) {
+        ledger.record(request(asked)).answer
     }
 
-    RecordRequest request(Transaction... transactions) {
-        RecordRequest.newBuilder().setTransferId(transfer).addAllTransactions(transactions as List).build()
-    }
-
-    Transaction hold(Map<String, Object> amounts) {
-        transaction('HOLD', null, amounts)
-    }
-
-    Transaction transaction(String kind, String parent, Map<String, Object> amounts, String currency = 'USD') {
-        def suffix = currency == 'USD' ? '' : ":$currency"
-        def built = Transaction.newBuilder().setId("$transfer:$kind$suffix").setKind(Kind.valueOf("KIND_$kind")).setCurrency(currency)
-        if (parent) {
-            built.setParentLedgerTransactionId("$transfer:$parent$suffix")
-        }
-        amounts.each { account, amount ->
-            built.addEntries(Entry.newBuilder().setAccountId(account).setAmount(amount.toString()))
-        }
+    RecordRequest request(Map<String, Object> asked) {
+        def built = RecordRequest.newBuilder().setTransferId(transfer)
+        asked.each { name, value -> built."$name" = value }
         built.build()
+    }
+
+    Answer post() {
+        record(post: Post.defaultInstance)
+    }
+
+    Answer cancel() {
+        record(cancel: Cancel.defaultInstance)
+    }
+
+    Answer reverse() {
+        record(reverse: Reverse.defaultInstance)
+    }
+
+    /** In dollars, unless the receiver gets another currency. */
+    static Payment payment(String sender, String receiver, Object sent, Object fee = 0, Object received = sent, String currency = 'USD') {
+        def built = Payment.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
+                .setReceivedAmount("$received").setReceiverCurrency(currency)
+        (receiver == BANK ? built.setReceiverBank(BANK) : built.setReceiverAccountId(receiver)).build()
+    }
+
+    static HoldSent sent(String sender, Object amount, Object fee) {
+        HoldSent.newBuilder().setSenderAccountId(sender).setSentAmount("$amount").setFee("$fee").setSenderCurrency('USD').build()
+    }
+
+    static HoldPayout payout(Object received, String currency = 'EUR') {
+        HoldPayout.newBuilder().setReceiverBank(BANK).setReceivedAmount("$received").setReceiverCurrency(currency).build()
     }
 
     /** Posted and held. */
@@ -90,6 +99,12 @@ abstract class LedgerSpecification extends Specification {
     List<String> recorded() {
         jdbc.sql('SELECT id FROM ledger_transactions WHERE transfer_id = ? ORDER BY id').param(transfer).query(String).list()
                 .collect { it - "$transfer:" }
+    }
+
+    /** What one ledger transaction, such as HOLD, stored for each account. */
+    Map<String, BigDecimal> entries(String id) {
+        jdbc.sql('SELECT account_id, amount FROM ledger_entries WHERE ledger_transaction_id = ?').param("$transfer:$id".toString())
+                .query { row, number -> [row.getString(1), row.getBigDecimal(2)] }.list().collectEntries()
     }
 
     /** Each currency adds up to zero, and each balance is what its entries say. */

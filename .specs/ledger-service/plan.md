@@ -25,7 +25,7 @@ Points are an estimate, with 4 as the most for one pull request.
 |---|---|---|---|
 | 1 | Move the shared types to the modules `ledger-model` and `database` | 2 | none, no behaviour change |
 | 2 | Add the contract of the ledger service | 2 | none, not used yet |
-| 3 | Add the ledger service, which records a request | 4 | L12, L13, L14 |
+| 3 | Add the ledger service, which records a request | 4 | L12, L13, L14, L32 |
 | 4 | Let the ledger service say what it has for a request, and read balances and entries | 3 | L15, L16, L26 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
@@ -62,44 +62,46 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** app `ledger-service` with its own database. `V1` creates `accounts`, `balances`, `ledger_transactions`,
   `ledger_entries`, `refused_transactions`, and our own accounts
+- **Bookkeeping:** `Bookkeeping` turns a request into ledger transactions, as [decisions.md](decisions.md#bookkeeping) says.
+  `Bank` moves to `ledger-model`, because both sides name a bank
 - **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
   names until 13 and 15
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
-  `AccountBalanceRepository`, `AccountService`, `AccountRepository`. Each has at most 5 dependencies and 200 lines
-- **Checks:** what a request alone can show is checked at the edge, in the mappers. `LedgerRules` has the three rules that need
-  stored data: every account is known, a transfer touches only its own holds, and a wrong amount never refuses the end of a hold
-- **Statements:** find which accounts are our own, before the transaction, so no lock waits for that. Then lock the
-  balances in order; find the transactions and refusals of these ids; then either update the balances and insert the
-  transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when the insert finds the
-  same id, the first answer is read in a new transaction
+  `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
+- **Checks:** what a request alone can show is checked at the edge, in the mappers. `Bookkeeping` checks that there is a hold or
+  a post that the request can finish
+- **Statements:** read what is recorded for the transfer, before the transaction. Then lock the balances in order; find the
+  refusals and the ledger transactions of the same ids; then either update the balances and insert the transactions and
+  entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when the insert finds the same id, the first
+  answer is read again
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
-- **Holds stay apart:** a `POST` takes exactly what its `HOLD` holds, a `CANCEL` releases exactly that, and a `REVERSE`
-  gives back at most what its `POST` took. A `HOLD` only takes money from a customer.
-  Otherwise one transfer could spend money that is held for another
-- **One currency:** each account of our own has a currency, and an entry in another one is an unknown account. A customer
-  has a balance for each currency instead
+- **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
+  fee. `pay_held` must name the amounts and the fee that are held. Only a hold for a bank can be posted, and only one for a
+  customer can be paid with `pay_held`. Otherwise one transfer could spend money that is held for another
+- **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
+  so the same request in another currency is an error, and not a second payment
+- **Accounts:** a customer needs a balance in the currency of the payment. Our own accounts cannot send or receive one
 - **Refused stays refused:** a refused request gets the same refusal whatever its amounts, because a refusal stores none. An
   error for other amounts is for a recorded request
 - **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
   contract a `RecordRequest`
-- **Size:** a request has at most 10 transactions, each with at most 100 entries
-- **Too little money** is a refusal only for a request that takes money. A request that finishes a hold gets an error instead,
-  so a wrong amount can never block it for good
+- **Too little money** is a refusal only for `hold`, `hold_sent` and `pay`. The other requests take no new money
 - **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
-  repeated; other amounts; unknown account; a failure between two statements leaves nothing behind
+  repeated; other amounts, bank and currency; unknown account; a post without a hold; a failure between two statements leaves
+  nothing behind; each account of our own in the code is in the table
 
 ### 4. Ledger service: confirm and read
 
-- **`Confirm`:** takes up to 100 requests, each with its ledger transactions, and whether to close it when it is missing. The
+- **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
 - **Statements for a request, in its own transaction:** lock the balances; find the transactions and refusals. To close a
   missing one: insert the refusal. Anything else changes nothing
 - **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
-  the same moment; a late hold; other amounts; 101 requests; a list of entries larger than 4 MiB
+  the same moment; a late hold; other amounts; 101 requests
 
 ### 5. Columns for a waiting step
 
@@ -166,7 +168,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 12. Client of the ledger service
 
 - **Adds:** `LedgerClient` in `clients`: one channel, a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
-  refused, error, or no answer. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
+  refused, error, or no answer. It turns a transfer and its step into one of the eight requests. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
   without its Spring starter, stands before each call, also before reads. It counts all calls, errors and missing answers through the `metrics` module.
   The ledger service reports how long each call took there, because the client stops looking after 200 ms
 - **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error; the breaker opens, tests with 3
@@ -180,7 +182,8 @@ Points are an estimate, with 4 as the most for one pull request.
   from 5 to 4 dependencies. Accounts and the currencies of a quote are read from the ledger
 - **Statements of a step:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
   step. No transaction is open during a call
-- **Removed** from `core`: the services and repositories of the ledger and the account balances
+- **Removed** from `core`: the services and repositories of the ledger and the account balances, and `TransferMovement`,
+  because the ledger does the bookkeeping
 - **Tests:** all API tests with a ledger that has its own database. After each one, both sides must agree. Also no answer,
   a late answer, and an error
 
@@ -249,14 +252,14 @@ The first finds three files that the second misses, because their names join the
 | What | Where | What happens to it |
 |---|---|---|
 | Ledger and balance services and repositories | 8 files in `core` | removed in 13 |
-| Ledger and balance types | 7 files in `core` | shared ones move in 1, `TransferMovement` and `PostedEntry` stay |
+| Ledger and balance types | 7 files in `core` | shared ones move in 1. `TransferMovement` goes in 13, `PostedEntry` stays |
 | Transfer states and service | 6 files in `core` | changed in 6, 9, 11 and 13 |
 | Account API | 3 files in `transfer-service` | changed in 13 |
 | One transaction for transfer and money | create, scheduled send, bank event | split in 9, 10 and 11 |
 | Foreign keys from the ledger to `transfers` and `accounts` | `V3` lines 11 and 21, `V11` line 7, `V16` line 26 | gone in 15. The ledger has its own to its accounts |
 | Tests that need the ledger | 16 classes: the 14 that extend `ApiSpecification`, `RestartSpec`, `SchedulerApplicationSpec` | changed in 13 |
 
-**Reused:** `TransferMovement`, `Database`, `metrics`, the ISO reason codes, the test fixtures. `jobs` runs the job
+**Reused:** `TransferMovement` until 13, `Database`, `metrics`, the ISO reason codes, the test fixtures. `jobs` runs the job
 of manual confirm. It works on a timer, so it does not fit a consumer.
 
 ## Security check

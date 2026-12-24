@@ -20,6 +20,9 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
 
     @Override
     public List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
         return jdbc.sql(
                         """
                         SELECT account_id, currency, posted_balance, held_amount

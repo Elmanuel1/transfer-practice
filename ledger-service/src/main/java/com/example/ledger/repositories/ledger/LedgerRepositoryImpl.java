@@ -1,17 +1,16 @@
 package com.example.ledger.repositories.ledger;
 
 import com.example.ledger.models.ledger.RefusalReason;
-import com.example.ledger.models.ledger.LedgerRequest;
+import com.example.ledger.models.ledger.LedgerAccount;
+import com.example.ledger.models.ledger.LedgerTransaction;
+import com.example.ledger.models.ledger.LedgerTransactions;
+import com.example.ledger.models.ledger.Movement;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.currency.Currency;
-import com.example.transfers.models.ledger.LedgerEntry;
-import com.example.transfers.models.ledger.LedgerTransaction;
 import com.example.transfers.models.ledger.LedgerTransactionKind;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,46 +22,40 @@ class LedgerRepositoryImpl implements LedgerRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batch;
 
+    // The entries of a parent have the money as it was first moved or held, so they are read for every kind.
     @Override
-    public List<LedgerTransaction> findAllByIds(List<String> ids) {
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        return jdbc
-                .sql(
+    public List<LedgerTransaction> findAllByTransferId(String transferId) {
+        return jdbc.sql(
                         """
-                        SELECT t.id, t.transfer_id, t.kind, t.parent_ledger_transaction_id, e.account_id, e.amount, e.currency
+                        SELECT t.kind, source.account_id AS from_account, target.account_id AS to_account,
+                               target.amount, COALESCE(fee.amount, 0) AS fee, target.currency
                         FROM ledger_transactions t
-                        JOIN ledger_entries e ON e.ledger_transaction_id = t.id
-                        WHERE t.id IN (:ids)
+                        JOIN ledger_entries source
+                          ON source.ledger_transaction_id = COALESCE(t.parent_ledger_transaction_id, t.id)
+                         AND source.amount < 0
+                        JOIN ledger_entries target
+                          ON target.ledger_transaction_id = source.ledger_transaction_id
+                         AND target.amount > 0
+                         AND target.account_id <> 'fee_income_' || target.currency
+                        LEFT JOIN ledger_entries fee
+                          ON fee.ledger_transaction_id = source.ledger_transaction_id
+                         AND fee.account_id = 'fee_income_' || fee.currency
+                        WHERE t.transfer_id = :transferId
                         """)
-                .param("ids", ids)
+                .param("transferId", transferId)
                 .query((row, rowNumber) -> {
                     Currency currency = Currency.valueOf(row.getString("currency"));
-                    return new Row(
-                            row.getString("id"),
-                            row.getString("transfer_id"),
+                    return LedgerTransaction.of(
                             LedgerTransactionKind.valueOf(row.getString("kind")),
-                            row.getString("parent_ledger_transaction_id"),
-                            new LedgerEntry(
-                                    row.getString("account_id"), currency.exact(row.getBigDecimal("amount")), currency));
+                            transferId,
+                            new Movement(
+                                    LedgerAccount.of(row.getString("from_account"), currency),
+                                    LedgerAccount.of(row.getString("to_account"), currency),
+                                    row.getBigDecimal("amount"),
+                                    row.getBigDecimal("fee"),
+                                    currency));
                 })
-                .list()
-                .stream()
-                .collect(Collectors.groupingBy(Row::id))
-                .values()
-                .stream()
-                .map(rows -> {
-                    Row first = rows.getFirst();
-                    return new LedgerTransaction(
-                            first.id(),
-                            first.transferId(),
-                            first.kind(),
-                            first.parentId(),
-                            first.entry().currency(),
-                            rows.stream().map(Row::entry).toList());
-                })
-                .toList();
+                .list();
     }
 
     @Override
@@ -75,20 +68,20 @@ class LedgerRepositoryImpl implements LedgerRepository {
     }
 
     @Override
-    public void insertAll(DbTransaction tx, List<LedgerTransaction> transactions) {
+    public void insertAll(DbTransaction tx, LedgerTransactions transactions) {
         batch.batchUpdate(
                 "INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)",
-                transactions.stream()
+                transactions.all().stream()
                         .map(transaction -> new Object[] {
                             transaction.id(),
                             transaction.transferId(),
                             transaction.kind().name(),
-                            transaction.parentLedgerTransactionId()
+                            transaction.parent().map(LedgerTransaction::id).orElse(null)
                         })
                         .toList());
         batch.batchUpdate(
                 "INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency) VALUES (?, ?, ?, ?)",
-                transactions.stream()
+                transactions.all().stream()
                         .flatMap(transaction -> transaction.entries().stream().map(entry -> new Object[] {
                             transaction.id(), entry.accountId(), entry.amount(), entry.currency().name()
                         }))
@@ -96,14 +89,11 @@ class LedgerRepositoryImpl implements LedgerRepository {
     }
 
     @Override
-    public void insertRefusal(DbTransaction tx, LedgerRequest request, RefusalReason reason) {
+    public void insertRefusal(DbTransaction tx, LedgerTransactions refused, RefusalReason reason) {
         batch.batchUpdate(
                 "INSERT INTO refused_transactions (id, transfer_id, reason) VALUES (?, ?, ?)",
-                request.transactionIds().stream()
-                        .map(id -> new Object[] {id, request.transferId(), reason.name()})
+                refused.all().stream()
+                        .map(transaction -> new Object[] {transaction.id(), transaction.transferId(), reason.name()})
                         .toList());
     }
-
-    private record Row(
-            String id, String transferId, LedgerTransactionKind kind, @Nullable String parentId, LedgerEntry entry) {}
 }

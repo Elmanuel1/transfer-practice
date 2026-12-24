@@ -1,7 +1,8 @@
 # Decisions: the ledger as its own service
 
 The ledger entries and the balances live in `ledger-service`, an internal app with its own database. The transfer app
-says what should happen, and only the ledger changes a balance. A customer still hears "not enough money" in the same
+says what happens to a payment. Only the ledger changes a balance, and only the ledger decides which of our own accounts
+the money passes through. A customer still hears "not enough money" in the same
 request, and no crash or lost reply loses money or moves it twice.
 
 - [requirements.md](requirements.md): what the system shall do
@@ -40,6 +41,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D8 | Names of steps | The ledger movement. The status says whether the transfer is scheduled |
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
+| D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
 
 ## Steps
 
@@ -51,20 +53,57 @@ The status and the step together say what is waiting and what it becomes. Transf
 | `PENDING`, `MOVE` | it stays inside, today | `7:MOVE` | `COMPLETED` |
 | `SCHEDULED`, `HOLD` | the payment date is later | `7:HOLD` | `SCHEDULED` |
 | `SCHEDULED`, `MOVE` | the date came, and it stays inside | `7:CANCEL`, `7:MOVE` | `COMPLETED` |
-| `SCHEDULED`, `HOLD_PAYOUT` | the date came, and a bank sends it at the rate of the day | `7:HOLD:EUR` | `PENDING` |
+| `SCHEDULED`, `HOLD_PAYOUT` | the date came, and a bank sends it at the rate of the day | `7:HOLD:PAYOUT` | `PENDING` |
 | `SCHEDULED`, `CANCEL` | the rate fell too far | `7:CANCEL` | `CANCELLED` |
 | `PENDING`, `POST` | the bank settled | `7:POST` | `SETTLED`. After an early return, `REVERSE` waits next |
 | `PENDING`, `CANCEL` | the bank refused | `7:CANCEL` | `REJECTED` |
 | `SETTLED`, `REVERSE` | the bank sent the money back | `7:REVERSE` | `RETURNED` |
 
-- **Two currencies:** there is one ledger transaction for each, such as `7:POST` and `7:POST:EUR`. A step records all of
+- **Two currencies:** there is one ledger transaction for each, such as `7:POST` and `7:POST:PAYOUT`. A step records all of
   them or none. A hold at the rate of a later day has only the sender's currency at first.
 - **No step:** a scheduled bank transfer with a fixed price has both currencies held from the start. On its day it becomes
   `PENDING` without a step.
 - **First step:** the first three rows of the table. Only a first step can be refused for lack of money, or closed.
 - **History:** the id of a ledger transaction says what it was, so no column for the step is needed.
-- **Amounts:** worked out from the transfer row and its quote, by the existing `TransferMovement`. A repeat asks for the
-  same amounts, because the rate of the day is saved before the call.
+- **Amounts:** the transfer service sends the amounts of the transfer row and its quote. A repeat asks for the same amounts,
+  because the rate of the day is saved before the call.
+
+### Bookkeeping
+
+The transfer service sends one of eight requests. It names no account of ours, and sends no list of entries.
+
+| Request | Says | Sent for |
+|---|---|---|
+| `hold` | the whole payment | `HOLD` |
+| `hold_sent` | the sender's side only | `HOLD`, when the rate of the payment date counts |
+| `hold_payout` | what a bank will pay | `HOLD_PAYOUT` |
+| `pay` | the whole payment | `MOVE` today |
+| `pay_held` | the whole payment | `MOVE` of a scheduled transfer |
+| `post`, `cancel`, `reverse` | only the transfer | `POST`, `CANCEL`, `REVERSE` |
+
+A payment is the sender's account, the sent amount, the fee and the sender's currency, then the receiver, the received amount
+and the receiver's currency. The receiver is a customer's account or a bank. The ledger does not get the exchange rate: both
+amounts are final, and a third number could only disagree with them. The rate stays on the quote.
+
+Alice sends 300 USD at 0.92 to someone at the bank `PARTNER`, with a fee of 3 USD. The ledger records:
+
+| Ledger transaction | From | To |
+|---|---|---|
+| `7:HOLD` | Alice, 303 USD | our exchange account, 300 USD, and our fee account, 3 USD |
+| `7:HOLD:PAYOUT` | our exchange account, 276 EUR | the clearing account of `PARTNER`, 276 EUR |
+
+| The payment | The account in the middle |
+|---|---|
+| to someone at a bank | the clearing account of that bank |
+| to a customer, today | none |
+| to a customer, on a later date | our account for money in transit, until the date |
+| to another currency | our two exchange accounts, one for each currency |
+
+- **One sender, one receiver:** a ledger transaction takes money from one account and gives it to one other, and to our fee
+  account. The type says whether it holds, pays, releases or gives back.
+- **No amounts to get wrong:** a post, a cancel and a reversal have none. The ledger finds the hold or the post that they
+  finish, and refuses one that does not exist.
+- **The fee** is worked out by the transfer service. The ledger knows only the amount and which account it belongs to.
 
 ### A bank event while a step waits
 
@@ -82,7 +121,7 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 |---|---|---|
 | recorded | done now or before | moves on |
 | refused | too little money, or closed before | `REJECTED` |
-| error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric |
+| error | other amounts for the same step, an unknown account, or nothing that the step can finish | keeps waiting, with an `ERROR` log and a metric |
 | none | too late, or not reachable | keeps waiting, and is tried again |
 
 An error ends the message, and no other try follows. The first message of a new transfer can still make one more call after its
@@ -350,7 +389,7 @@ same answers in both places:
 
 | # | Decision | Reason |
 |---|---|---|
-| P1 | One `Record` call has all ledger transactions of a step | A scheduled inside transfer releases a hold and moves the money. Two calls could stop halfway |
+| P1 | One `Record` call does all of a step | A scheduled inside transfer releases a hold and moves the money. Two calls could stop halfway, so `pay_held` is one request |
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |

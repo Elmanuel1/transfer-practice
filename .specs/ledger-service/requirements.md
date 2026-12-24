@@ -28,6 +28,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12, 14 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
 | L12 | The ledger shall save the entries and the balances of a request in one transaction, in which each currency adds up to zero. | 3 |
+| L32 | The ledger shall decide which of our own accounts the money passes through. A request shall name none of them. | 3 |
 | L13 | When a request is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
 | L14 | If a recorded request is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
 | L15 | If a first request arrives after it was closed, then the ledger shall refuse it. | 4 |

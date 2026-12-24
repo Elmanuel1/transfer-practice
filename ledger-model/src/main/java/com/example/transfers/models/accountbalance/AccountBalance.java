@@ -23,6 +23,28 @@ public record AccountBalance(AccountBalanceId id, BigDecimal posted, BigDecimal 
         return posted.subtract(held);
     }
 
+    /** Sets money aside. It can no longer be spent, and is still here. */
+    public AccountBalance hold(BigDecimal amount) {
+        return withHeld(held.add(amount));
+    }
+
+    public AccountBalance release(BigDecimal amount) {
+        return withHeld(held.subtract(amount));
+    }
+
+    /** The money that was set aside leaves. */
+    public AccountBalance payHeld(BigDecimal amount) {
+        return withHeld(held.subtract(amount)).withPosted(posted.subtract(amount));
+    }
+
+    public AccountBalance pay(BigDecimal amount) {
+        return withPosted(posted.subtract(amount));
+    }
+
+    public AccountBalance receive(BigDecimal amount) {
+        return withPosted(posted.add(amount));
+    }
+
     /** The balance once these are recorded, overdrawn when there is too little money. Those of other balances do not count. */
     public AccountBalance afterAll(List<LedgerTransaction> transactions) {
         AccountBalance balance = this;
