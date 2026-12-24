@@ -80,9 +80,10 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
     }
 
     /**
-     * Only a step that takes money can have too little: one that finishes a hold spends what is already set aside.
+     * Whether the sender has the money. Only a step that takes money can have too little: one that finishes a hold spends
+     * what is already set aside.
      */
-    public MoneyCheck checkMoney(List<AccountBalance> balances) {
+    public boolean senderHasEnough(List<AccountBalance> balances) {
         // A hold that adds money would lower the sum of all holds, and so free the money of another transfer.
         for (LedgerTransaction transaction : transactions) {
             if (transaction.kind() == LedgerTransactionKind.HOLD
@@ -92,15 +93,19 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
             }
         }
         try {
-            return new MoneyCheck.Enough(balances.stream()
-                    .map(balance -> balance.afterAll(transactions))
-                    .toList());
+            newBalances(balances);
+            return true;
         } catch (InsufficientFundsException tooLittle) {
             if (transactions.stream().anyMatch(transaction -> transaction.resolvesId() != null)) {
                 throw new InvalidStepException(transferId, tooLittle);
             }
-            return new MoneyCheck.NotEnough();
+            return false;
         }
+    }
+
+    /** What the sender has after this step, and the receiver when that is a customer too. */
+    public List<AccountBalance> newBalances(List<AccountBalance> balances) {
+        return balances.stream().map(balance -> balance.afterAll(transactions)).toList();
     }
 
     /** The order of the entries does not count. */
