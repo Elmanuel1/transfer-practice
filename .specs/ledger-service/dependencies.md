@@ -81,6 +81,8 @@ signal that reopens it. *Probe* is the test described at the end.
 | 4m | The writer finds the server that takes writes | [Driver](https://jdbc.postgresql.org/documentation/use/): an address can list several servers, and `targetServerType=primary` picks the one that takes writes | VERIFIED in the docs, to be tested in 23 |
 | 4n | One backup has both databases at the same moment | [pg_basebackup](https://www.postgresql.org/docs/17/app-pgbasebackup.html): it always copies the whole server, not one database | VERIFIED |
 | 4l | A real PostgreSQL 17 starts in the tests without Docker | [embedded-postgres](https://github.com/zonkyio/embedded-postgres) runs the programs of PostgreSQL directly, Apache 2.0. Version 2.2.3, with PostgreSQL 17.12, is on [Maven Central](https://repo1.maven.org/maven2/io/zonky/test/postgres/) for Linux and for Macs with an Apple processor | FIRST CHECK of 17. If it does not start, CI gets a container |
+| 4o | Reading what is not on the copy yet does not wait | Tested on PostgreSQL 17 with a copy that is away: a commit that was waiting counts as saved after a restart, and a read of it answers at once. A read with `pg_logical_emit_message(true, ...)` waits. With one server it does not | VERIFIED. The [rule](decisions.md#the-database-of-the-ledger) is that a repeat waits too |
+| 4p | Many readers can use all connections | [Connections](https://www.postgresql.org/docs/17/runtime-config-connection.html): 100 by default, for all users together. Tested: with `CONNECTION LIMIT` on the user of the reader, its next connection is refused, and the writer still gets one | VERIFIED. The limit comes in 16 |
 
 H2, the database of most tests, has no logical log. Debezium is therefore tested on PostgreSQL only.
 

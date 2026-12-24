@@ -138,8 +138,7 @@ Points are an estimate, with 4 as the most for one pull request.
   4. For each refusal, lock the balance of the sender and compare it
   5. Read the transactions and refusals of the same transfers again
 - **The checks:** a difference in 2, 4 or 5 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
-- **Why the lock of a transfer stays:** the checks see another writer only through a balance that both touch. Two first requests of one transfer with
-  other senders or currencies touch none in common
+- **The lock of a transfer** stays until 19, because until then many groups are saved at the same time
 - **Order matters:** 5 comes after the balances are locked. Another writer has then saved its answer, or waits for ours. 5 looks at
   refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
 - **`AnswerMapper`** takes the answer out of `Committed`, because a controller must not use the `database` package
@@ -147,7 +146,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
   changed by hand; two writers at once for each of: pay twice, post and cancel, payout and cancel, `pay_held` and cancel, reverse
-  twice, spend twice, refuse and record, two first requests with other currencies, and with other senders
+  twice, spend twice, refuse and record
 
 ### 19. One writer
 
@@ -176,8 +175,13 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Shutdown:** take no more calls, finish the queue, free the lock
 - **Two writers in a test:** the lock has a number. The app always uses the same one, and only a test can create a second lock with another. So the two-writer
   tests of 18 go on without a switch in the app
+- **A repeat waits for the copy too:** a group that has nothing to save, but answers what was saved before, runs `pg_logical_emit_message(true, 'ledger', '')`
+  before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it does not wait
+- **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. **Accepted risk:** two writers by mistake, and at the same moment two
+  first requests of one transfer with other senders or currencies, which the transfer service never sends. The checks of 18 do not see those,
+  because they touch no balance in common. Signal: the sum of `ledger.writer.active` is over 1
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
-- **Tests:** two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
+- **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
   and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a shutdown with a full queue; two groups while one is saved
 
 ### 20. Remember the balances
@@ -225,7 +229,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 22. The app that reads
 
 - **Adds:** app `ledger-reader`, with a pool of at most 5 read-only connections for each copy, a setting, so that many reads cannot take the database from
-  the writer. It listens on port 9091. Its own database user comes in 16. It has `LedgerController`, and a service and a
+  the writer. It listens on port 9091. Its own database user comes in 16, with a limit for all copies together. It has `LedgerController`, and a service and a
   repository each for `Ledger` and `AccountBalance`. It has no migrations. It depends on
   `metrics`, with the settings of 24
 - **Contract:** `FindBalances` and `FindPosted` move from the service `Ledger` to a new one, `LedgerReader`. No app calls them yet
@@ -240,13 +244,12 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** the folder `load` with one command. It starts two PostgreSQL servers, the second a copy of the first, two copies of the writer and two of the
   reader. The callers are k6. It is not part of the build, because it takes minutes and its speeds depend on the machine
 - **After each case** it checks: every payment that a caller was told is recorded is there once, and every balance matches its entries
-- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. The lock of each transfer
-  was not part of the version that was measured, so this is its first speed with it. It reports
+- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. It reports
   the payments a second, and the share of answers later than 200 ms
 - **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
 - **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
   the setting emptied. In those 2 seconds no caller is told that a payment is recorded. None that a caller was told of may be missing, and the writer finds
-  the new server and saves again. The same case without the
+  the new server and saves again. A payment is repeated while the copy is away, and is not answered until the copy is back. The same case without the
   setting must lose some, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
 - **Not covered:** separate machines, the network between them, and which of two copies takes over
 
@@ -254,8 +257,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
-- **Statements:** the 100 requests go through the queue and are saved like any group. They lock their transfers
-  first, so a hold that comes at the same moment is seen, or waits. To close a missing one, insert the refusal, and lock the balance of its sender. Anything else changes nothing
+- **Statements:** the 100 requests go through the queue and are saved like any group. To close a missing one, insert the refusal, and lock the
+  balance of its sender, so that check 5 of 18 sees a hold that a second writer saves at the same moment. Anything else changes nothing
 - **Looks first, by one id for each request**, which its type alone gives, without `Bookkeeping`:
 
 | Request | It is saved when this is | Closing saves |
@@ -394,7 +397,8 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 16. Migrations
 
 - **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
-- **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail
+- **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
+  its connections, the writer still gets one
 
 | User | Read | Write |
 |---|---|---|
@@ -403,7 +407,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `transfer-consumer` | quotes, transfers | update the state of transfers, and the same column of quotes |
 | `exchange-rates` | exchange rates | insert exchange rates |
 | `ledger-service` | all tables of its database | insert transactions, entries, refusals; update the two amounts of a balance |
-| `ledger-reader` | accounts, balances, transactions and entries of the ledger | none |
+| `ledger-reader` | accounts, balances, transactions and entries of the ledger | none. At most 50 connections for all copies together, a setting, with `CONNECTION LIMIT` |
 | Debezium | two columns of transfers | none |
 | `migrations` | all | owns the tables |
 
