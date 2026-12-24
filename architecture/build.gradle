@@ -1,6 +1,8 @@
 // Only tests: the layering and naming rules, checked on the classes of every module together.
 
 dependencies {
+    testImplementation project(':ledger-model')
+    testImplementation project(':database')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
     testImplementation project(':scheduler')

@@ -1,0 +1,6 @@
+// The block that opens a database transaction, and the proof that one is open.
+
+dependencies {
+    implementation libs.spring.boot.starter
+    implementation libs.spring.tx
+}
