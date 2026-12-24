@@ -49,7 +49,8 @@ signal that reopens it. *Probe* is the test described at the end.
 
 | # | The design relies on | Evidence | Status |
 |---|---|---|---|
-| 6a | A payment after the cutoff counts for the next bank day | [UCC 4A-106](https://www.law.cornell.edu/ucc/4A/4A-106): the bank "may treat the payment order" as received on the next funds-transfer business day. Each bank sets its own times, so they are settings | VERIFIED |
+| 6a | A payment after the last cutoff of a day counts for the next bank day | [UCC 4A-106](https://www.law.cornell.edu/ucc/4A/4A-106): the bank "may treat the payment order" as received on the next funds-transfer business day. Each bank sets its own times, so they are settings | VERIFIED |
+| 6b | Batched and instant systems differ | Canada: [Rule F1](https://www.payments.ca/sites/default/files/f1eng.pdf) has three exchange deadlines on business days, 09:30, 16:30 and 21:00 ET. The [Real-Time Rail](https://www.payments.ca/canada-launches-real-time-rail-bringing-247-payment-infrastructure-national-economy) runs all day, every day | VERIFIED |
 
 ## PostgreSQL 17
 

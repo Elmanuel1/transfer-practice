@@ -137,11 +137,13 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 No bank is called yet. These rules are for the bank connection, and no pull request of this plan builds them.
 
 1. A payment is sent only when its hold is recorded. One in manual confirm is not sent.
-2. The cutoff is checked at the moment of sending, with the clock and the holidays of the bank, and a safety margin.
-   Example: with a cutoff at 17:00 and a margin of 5 minutes, the last one leaves before 16:55.
+2. An instant payment is sent at once, at any time. A batched one goes with the next batch of the bank. Its cutoff is
+   checked at the moment of sending, with the clock and the holidays of the bank, and a safety margin. Example: with a
+   cutoff at 16:30 and a margin of 5 minutes, the last one leaves before 16:25.
 3. "Sending" and its time are saved before the bank is called, while the transfer is locked. So "held, not sent" is
    certain, and two servers cannot send the same payment.
-4. A payment that misses the cutoff goes on the next bank day, at the price it already has. The customer sees the new date.
+4. A batched payment that misses the cutoff goes with the next batch, at the price it already has. That can be the same day
+   or the next bank day. The customer sees the date.
 5. A payment that was being sent and has no answer is not simply sent again. The bank is asked for its status, with a limit
    on the number and the time. It is sent again, with the same id, only when the bank says that it does not have it.
 
@@ -183,7 +185,7 @@ No bank is called yet. These rules are for the bank connection, and no pull requ
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
-| P7 | A held payment that misses the cutoff goes on the next bank day at its price | The customer does nothing, and the delay was ours. We carry the change of the rate until then |
+| P7 | A held payment that misses the cutoff goes with the next batch at its price | The customer does nothing, and the delay was ours. We carry the change of the rate until then |
 | P8 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
 
 ## Smaller design that was considered
