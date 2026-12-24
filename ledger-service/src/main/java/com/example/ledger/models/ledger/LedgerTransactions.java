@@ -13,10 +13,6 @@ public record LedgerTransactions(List<LedgerTransaction> all) {
         all = List.copyOf(all);
     }
 
-    public List<String> ids() {
-        return all.stream().map(LedgerTransaction::id).toList();
-    }
-
     public AccountBalance applyTo(AccountBalance before) {
         AccountBalance after = before;
         for (LedgerTransaction transaction : all) {
@@ -27,8 +23,9 @@ public record LedgerTransactions(List<LedgerTransaction> all) {
 
     /** Whether these are recorded already. The same ids with anything else in them are an error. */
     public boolean areAmong(List<LedgerTransaction> recorded) {
+        Set<String> ids = all.stream().map(LedgerTransaction::id).collect(Collectors.toSet());
         Set<LedgerTransaction> sameIds = recorded.stream()
-                .filter(transaction -> ids().contains(transaction.id()))
+                .filter(transaction -> ids.contains(transaction.id()))
                 .collect(Collectors.toSet());
         if (!sameIds.isEmpty() && !sameIds.equals(Set.copyOf(all))) {
             throw new DifferentAmountsException(all.getFirst().transferId());

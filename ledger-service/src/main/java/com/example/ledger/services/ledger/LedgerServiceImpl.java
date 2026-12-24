@@ -1,12 +1,12 @@
 package com.example.ledger.services.ledger;
 
-import com.example.ledger.exception.UnknownAccountException;
-import com.example.ledger.models.ledger.RefusalReason;
+import com.example.ledger.exception.LedgerChangedException;
+import com.example.ledger.exception.LedgerChangedException.Changed;
+import com.example.ledger.models.ledger.Batch;
+import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.LedgerRecords;
 import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.LedgerTransaction;
-import com.example.ledger.models.ledger.LedgerTransactions;
-import com.example.ledger.models.ledger.Bookkeeping;
-import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.transfers.database.Database;
@@ -14,8 +14,8 @@ import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,38 +30,37 @@ class LedgerServiceImpl implements LedgerService {
     private final AccountBalanceService balances;
 
     @Override
-    public LedgerAnswer record(LedgerRequest request) {
-        return database.inTransaction(tx -> {
-            List<LedgerTransaction> recorded = ledger.findAllByTransferIdForUpdate(tx, request.transferId());
-            LedgerTransactions transactions = Bookkeeping.transactionsOf(request, recorded);
-            if (transactions.areAmong(recorded)) {
-                return new LedgerAnswer.Recorded();
+    public List<LedgerAnswer> recordAll(List<LedgerRequest> requests) {
+        Set<String> transferIds = requests.stream().map(LedgerRequest::transferId).collect(Collectors.toSet());
+        Batch saved = database.inTransaction(tx -> {
+            LedgerRecords savedEarlier = ledger.findByTransferIdsForUpdate(tx, transferIds);
+            Set<AccountBalanceId> customers = new HashSet<>(savedEarlier.customers());
+            requests.forEach(request -> customers.addAll(request.customers()));
+            List<AccountBalance> customerBalances = balances.findAll(customers);
+
+            // Works out in memory what each request changes.
+            Batch batch = new Batch(savedEarlier, customerBalances);
+            for (LedgerRequest request : requests) {
+                batch.add(request);
             }
-            Bookkeeping.requireInOrder(request, recorded);
-            Optional<RefusalReason> refusal = ledger.findRefusalByTransferId(request.transferId());
-            if (refusal.isPresent()) {
-                return new LedgerAnswer.Refused(refusal.get());
+
+            balances.saveAll(tx, batch.balanceChanges());
+            ledger.insertTransactions(tx, batch.newTransactions());
+            ledger.insertRefusals(tx, batch.newRefusals());
+
+            balances.requireUnchanged(tx, batch.balancesWithTooLittle());
+            // Last, because the balances are locked now. Another writer has saved its answer by now, or waits for ours.
+            if (!ledger.findByTransferIds(transferIds).equals(batch.allRecords())) {
+                throw new LedgerChangedException(Changed.TRANSFERS, transferIds.size());
             }
-            // A post names no customer. The hold that it finishes does.
-            Set<AccountBalanceId> customers = new HashSet<>(request.customers());
-            recorded.forEach(transaction -> customers.addAll(transaction.customers()));
-            List<AccountBalance> before = balances.findAllForUpdate(tx, customers);
-            Set<AccountBalanceId> unknown = new HashSet<>(customers);
-            before.forEach(balance -> unknown.remove(balance.id()));
-            if (!unknown.isEmpty()) {
-                throw new UnknownAccountException(unknown);
-            }
-            List<AccountBalance> after =
-                    before.stream().map(transactions::applyTo).toList();
-            if (after.stream().anyMatch(AccountBalance::isOverdrawn)) {
-                ledger.insertRefusal(tx, transactions, RefusalReason.INSUFFICIENT_FUNDS);
-                log.info("Refused {}, there is too little money", transactions.ids());
-                return new LedgerAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS);
-            }
-            balances.saveAll(tx, after);
-            ledger.insertAll(tx, transactions);
-            log.info("Recorded {}", transactions.ids());
-            return new LedgerAnswer.Recorded();
+            return batch;
         });
+        saved.newTransactions().stream()
+                .collect(Collectors.groupingBy(
+                        LedgerTransaction::transferId, Collectors.mapping(LedgerTransaction::id, Collectors.toList())))
+                .forEach((transferId, ids) -> log.info("Recorded {}", ids));
+        saved.newRefusals().forEach(refusal ->
+                log.info("Refused {}, because of {}", refusal.transaction().id(), refusal.reason()));
+        return saved.answers();
     }
 }

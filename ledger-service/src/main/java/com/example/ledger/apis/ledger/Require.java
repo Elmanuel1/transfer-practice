@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
+import com.example.transfers.exception.TooManyDecimalsException;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
@@ -37,7 +38,11 @@ final class Require {
 
     static BigDecimal amountOrZero(String value, Currency currency) {
         that(AMOUNT.matcher(value).matches(), Field.AMOUNT, value);
-        return currency.exact(new BigDecimal(value));
+        try {
+            return currency.exact(new BigDecimal(value));
+        } catch (TooManyDecimalsException wrong) {
+            throw new InvalidLedgerRequestException(Field.AMOUNT, value);
+        }
     }
 
     static Currency currency(String value) {

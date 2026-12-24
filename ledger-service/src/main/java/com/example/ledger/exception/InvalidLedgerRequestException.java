@@ -1,6 +1,6 @@
 package com.example.ledger.exception;
 
-public class InvalidLedgerRequestException extends RuntimeException {
+public final class InvalidLedgerRequestException extends WrongRequestException {
 
     private static final int MAX_LOGGED = 100;
 
