@@ -16,7 +16,7 @@ import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import org.springframework.dao.ConcurrencyFailureException
-import org.springframework.dao.DuplicateKeyException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.ConnectionProxy
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
@@ -217,6 +217,17 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice) == [200, 140]
     }
 
+    def "a payment that does not fit in a balance that is remembered wrongly is recorded with the right one"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 9999999999999900)]
+        saved(pay('first', alice, bob, 1))
+        jdbc.sql("UPDATE balances SET starting_balance = 99, posted_balance = 100 WHERE account_id = '$bob'").update()
+
+        expect:
+        again(writers[0], [pay('second', alice, bob, 99)]) == [RECORDED]
+        balance(bob) == [199, 0]
+    }
+
     def "a balance that is remembered wrongly refuses nobody"() {
         given:
         def alice = newAccount(USD: 10)
@@ -376,7 +387,7 @@ class RecordAllSpec extends LedgerSpecification {
         for (int attempt = 1; ; attempt++) {
             try {
                 return writer.save(requests)
-            } catch (LedgerChangedException | ConcurrencyFailureException | DuplicateKeyException failed) {
+            } catch (LedgerChangedException | ConcurrencyFailureException | DataIntegrityViolationException failed) {
                 if (attempt == 100) {
                     throw failed
                 }

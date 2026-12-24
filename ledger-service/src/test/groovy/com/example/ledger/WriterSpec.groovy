@@ -245,7 +245,7 @@ class WriterSpec extends LedgerSpecification {
 
         when:
         def stop = CompletableFuture.runAsync { app.context.close() }
-        sleep(200)
+        soon.eventually { assert failure { app.status() } == Status.Code.UNAVAILABLE }
         row.close()
 
         then:
@@ -379,14 +379,17 @@ class WriterSpec extends LedgerSpecification {
                     'ledger:S3cret@localhost/ledger', 'ledger:S3/S3cret@localhost:1/ledger']
     }
 
-    def "the password of a URL that works is not in the log"() {
+    def "the password of a URL that works is not in the log, with #settings"() {
         when:
-        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret&sslpassword=S3cret')
+        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret&sslpassword=S3cret', *settings)
 
         then:
         failed == null
         log.contains('Started')
         !log.contains('S3cret')
+
+        where:
+        settings << [[], ['--logging.level.org.springframework.jdbc=debug']]
     }
 
     def "a URL that changes #setting is refused at the start"() {
