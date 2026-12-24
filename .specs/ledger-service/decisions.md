@@ -120,8 +120,8 @@ that uses the module gets its own topics, with the same delays.
 
 ## Circuit breaker
 
-When the other side is down, calling it for every transfer only makes customers wait. So a circuit breaker stands before the
-ledger, and later one before each bank.
+When the other side is down, calling it for every transfer only makes customers wait. So every call to another system
+has a circuit breaker, also between our own apps: before the ledger now, and later before the proxy and before each bank.
 
 | State | What happens | Changes when |
 |---|---|---|
