@@ -27,7 +27,7 @@ signal that reopens it. *Probe* is the test described at the end.
 | 2a | An accepted message survives the loss of one broker | [Broker settings](https://kafka.apache.org/44/configuration/broker-configs/): needs 3 copies, `acks=all` and `min.insync.replicas=2`. The default minimum is 1 | VERIFIED |
 | 2b | A retry waits without blocking other transfers | [Retry topics](https://docs.spring.io/spring-kafka/reference/retrytopic/how-the-pattern-works.html): one topic per delay. A retry is never early, and can be late | VERIFIED |
 | 2c | Losing the order is safe | The same page: the order is lost. The consumer reads the row before each try (L8) | VERIFIED |
-| 2d | The delays can be 10 s, 30 s, 1 min and 2 min | [Features](https://docs.spring.io/spring-kafka/reference/retrytopic/features.html): no list of delays, but "you can also provide a custom `BackOff` implementation" | VERIFIED |
+| 2d | The delays can be 30 s and 3 min | [Features](https://docs.spring.io/spring-kafka/reference/retrytopic/features.html): no list of delays, but "you can also provide a custom `BackOff` implementation" | VERIFIED |
 | 2e | A failure after the last try is not lost | [DLT strategies](https://docs.spring.io/spring-kafka/reference/retrytopic/dlt-strategies.html): by default "the record is forwarded back to the DLT topic" | VERIFIED |
 | 2f | A message is done only after it was handled | [Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html): `RECORD` commits "when the listener returns". The default is `BATCH` | VERIFIED |
 | 2g | Retry topics get enough copies | Features: "autocreated with one partition and a replication factor of -1". The plan sets the partitions | VERIFIED |
@@ -85,7 +85,7 @@ No traffic numbers exist. The estimate assumes 100 new transfers a second at the
 
 - **First limit:** the disk of the ledger database. Rows are never deleted, so splitting the table by month comes first.
 - **One busy customer:** the steps of one balance run one after the other. At 5 ms each, that is about 200 a second.
-- **An outage of one hour:** each of the 100 new transfers a second gets 5 tries, one of them in its request, so 500 calls a second. That
+- **An outage of one hour:** each of the 100 new transfers a second gets 3 tries, one of them in its request, so 300 calls a second. That
   does not grow with the length of the outage. The job makes one failing call in each run. Afterwards about 360,000
   transfers are in manual confirm, which is 3,600 calls of 100. At an estimated 10 ms for each transfer, to ask and to
   save, that takes about an hour. Several calls at once are the next step if that is too slow.
@@ -97,7 +97,7 @@ pull request 8 repeats each case as a test on those versions.
 
 | Case | Result |
 |---|---|
-| Insert, then an update that sets the same value, then an update of a column that is not published | 3 messages, each with only `id` and `ledger_step` |
+| Insert, then an update that sets the same value, then an update of a column that is not published | 3 messages, each with only `id` and `waiting_step` |
 | Debezium killed, a row saved, Debezium started | the row arrived once |
 | Kafka stopped for 25 seconds, a row saved | the row arrived, without a restart |
 | Kafka stopped for longer than the producer's limit, shortened to 6 seconds | Debezium exited with 1. After a restart the row arrived |

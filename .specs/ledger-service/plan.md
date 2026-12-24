@@ -84,7 +84,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 5. Columns for a waiting step
 
-- **Migration `V20`:** add `ledger_step` and `ledger_step_since`, both empty or both set. Replace the route and reason
+- **Migration `V20`:** add `waiting_step` and `waiting_since`, both empty or both set. Replace the route and reason
   constraints as [decisions.md](decisions.md#data) says: a reason is allowed with `CANCEL` too. Add an index on the waiting
   rows
 - **Tests:** `UpgradeSpec` on existing rows; `DatabaseRulesSpec` for each combination that is not allowed
@@ -100,19 +100,23 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 7. Consumer
 
-- **Adds:** app `transfer-consumer` with `TransferStepListener`, one retry topic for each
-  [delay](decisions.md#retries), and `TransferService.carryOut(id)`
+- **Adds:** module `steps` with the [retry rule](decisions.md#retries): the listener, one retry topic for each delay, and the
+  limit. An app gives it a `StepHandler`, as it gives a `Job` to the `jobs` module. Without one, there is no listener
+- **Build:** `steps` joins `architecture/build.gradle` and `gradle/coverage.gradle`, and its `config` package counts for
+  coverage, as in `jobs` and `metrics`
+- **Adds:** app `transfer-consumer`, whose only handler calls `TransferService.carryOut(id)`
 - **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
   entries, update the transfer
 - **Metrics:** the scheduler reports the age of the oldest waiting step, and the consumer the messages whose last try got no
   answer. Both use the existing `metrics` module
 - **Build rules:** `@KafkaListener` counts as an event consumer, as `@EventListener` does today
-- **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, no sixth try, and a
-  failure after the last try
+- **Tests**, with the Kafka of Spring's test library: a message twice, a step already done, each delay, no fourth try, a
+  failure after the last try, and the start of an app with and without a handler
+- **Size:** when it gets larger than 4 points, the module goes first, with a handler for tests, and the app follows
 
 ### 8. Debezium
 
-- **Migration `V21`:** a publication with only `id` and `ledger_step`. PostgreSQL only, so H2 skips it
+- **Migration `V21`:** a publication with only `id` and `waiting_step`. PostgreSQL only, so H2 skips it
 - **Adds:** the settings of Debezium Server: `column.include.list`, `snapshot.mode=no_data`, no automatic publication, a
   heartbeat. Rows without a step are sent too, and the consumer skips them
 - **CI:** a job with PostgreSQL, Kafka and Debezium that repeats the four cases of the
@@ -156,8 +160,9 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 14. Manual confirm
 
-- **Adds:** `ConfirmStepsJob` in `scheduler`, which runs through the existing `jobs` module, so one copy runs at a time. It
-  calls `TransferService.confirmWaiting`, and `LedgerClient` gets `confirm`, with its
+- **Adds:** to `steps`, the job that asks: how often, and until when. It runs through the existing `jobs` module. `scheduler`
+  gives it a handler that calls `TransferService.confirmWaiting`. Without one, there is no job. So `scheduler` does not
+  listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds. `withoutRedis` is `RUN`
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first step older than 5 minutes
@@ -165,7 +170,7 @@ Points are an estimate, with 4 as the most for one pull request.
   lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps older
   than 24 hours
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a late hold after the close; the job and the consumer
-  at the same moment; the ledger down; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
+  at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
 
 ### 15. Old tables
 
@@ -235,4 +240,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Industry practice | PASS. One departure, with its reason, in the [ADR](adr/0001-split-the-ledger.md) |
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
-| A separate reviewer, against the code | Three rounds, 34 findings, all fixed in this text |
+| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text |

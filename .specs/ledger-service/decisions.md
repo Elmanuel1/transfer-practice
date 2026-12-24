@@ -33,7 +33,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D1 | Where balances live | With the ledger entries: one database, one transaction |
 | D2 | Save or call first | Save the transfer first, then call |
 | D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
-| D4 | Retries | Debezium on the `transfers` table is the only path that carries out a step again: 5 tries within 5 minutes. No outbox table, no retry in the request, and gRPC retries are off |
+| D4 | Retries | Debezium on the `transfers` table is the only path that carries out a step again: 3 tries within 5 minutes. No outbox table, no retry in the request, and gRPC retries are off |
 | D5 | Repeats | A step has one answer, forever, also a refusal. The same step with other amounts is an error |
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
@@ -89,18 +89,29 @@ An error ends the message, and no other try follows. The customer's request answ
 
 ## Retries
 
-There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go.
+One rule holds for every call to another system: **try 3 times within 5 minutes, then only ask, then call a person.**
+
+| Phase | What happens | Ledger | Proxy | Bank |
+|---|---|---|---|---|
+| Try | the call is made, always with the same id | 3 tries | 3 tries | 3 tries |
+| Ask | a job asks every 5 minutes what the other side has | up to 24 hours | up to 24 hours | up to 1 hour |
+| Person | nothing is tried, and the money stays as it is | after that | after that | after that |
+
+The code of the rule is one module, `steps`. It has the listener, the retry topics, the limits, the job that asks, and the
+metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the ledger column. The
+proxy and the bank use the same module later.
+
+There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go. Every app
+that uses the module gets its own topics, with the same delays.
 
 | Try | Starts after | From |
 |---|---|---|
 | 1 | at once | the main topic |
-| 2 | 10 seconds more | retry topic 1 |
-| 3 | 30 seconds more | retry topic 2 |
-| 4 | 1 minute more | retry topic 3 |
-| 5 | 2 minutes more | retry topic 4 |
+| 2 | 30 seconds more | retry topic 1 |
+| 3 | 3 minutes more | retry topic 2 |
 
-- **A new transfer:** its request made try 1, so the consumer makes the other 4.
-- **Total:** 5 tries in 3 minutes and 40 seconds. That leaves time for late messages within the 5 minutes.
+- **A new transfer:** its request made try 1, so the consumer makes the other 2.
+- **Total:** 3 tries in 3 minutes and 30 seconds. That leaves time for late messages within the 5 minutes.
 - **Before each try** the consumer reads the row, and skips it when the step is done.
 - **Age:** it leaves a first step younger than 5 seconds to its request, and the message goes to retry topic 1. It skips a
   first step older than 5 minutes, because only the job settles that one.
@@ -109,7 +120,7 @@ There is one retry topic for each delay. So the topics are the limit: after the 
 ## Manual confirm
 
 A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
-It needs no column, because `ledger_step_since` says it.
+It needs no column, because `waiting_since` says it.
 
 A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these steps, up to 100 in one
 call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes half a second.
@@ -118,7 +129,7 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 |---|---|---|
 | recorded it | the transfer moves on, as with any answer | the same |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
-| does not have it | It closes the step: a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 5 new tries |
+| does not have it | It closes the step: a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
 | answers with an error: other amounts, or an unknown account | keeps waiting, with an `ERROR` log | the same |
 | does not answer | nothing changes, and the run ends | the same |
 
@@ -134,34 +145,51 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 
 ## Sending to a bank
 
-No bank is called yet. These rules are for the bank connection, and no pull request of this plan builds them.
+No bank is called yet. These rules are for later, and no pull request of this plan builds them.
 
-1. Payments go by an instant system, one at a time and at any time. Batched transfers are out of scope, so there is no
-   cutoff.
-2. A payment is sent only when its hold is recorded. One in manual confirm is not sent.
-3. "Sending" and its time are saved before the bank is called, while the transfer is locked. So "held, not sent" is
-   certain, and two servers cannot send the same payment.
-4. A payment without an answer is not simply sent again, because the bank may have paid it. The bank is asked for the
-   status after 1, 5, 15, 30 and 60 minutes.
-5. After the last question a person takes over. The customer still sees `PENDING`, the money stays held, and a late answer
-   of the bank is still accepted. A second alert comes 12 hours after sending.
-6. The person settles it by what the bank says. When the bank says nothing, its settlement report shows what was paid.
+Payments go by an instant system, one at a time and at any time. A **bank proxy**, an internal app with its own database,
+is the only one that talks to banks. A new bank changes only the proxy.
 
-| The bank says | The transfer |
+| Step on the row of the transfer | What the consumer does | Then |
+|---|---|---|
+| `HOLD` | asks the ledger to hold the money | `SEND` |
+| `SEND` | gives the payment to the proxy | `RESULT` |
+| `RESULT` | nothing. The job asks the proxy, in case the message with the result was lost | `POST`, or `CANCEL` |
+| `POST`, `CANCEL` | tells the ledger that it was paid, or that it was not | `SETTLED`, or `REJECTED` |
+
+`SEND` follows whenever a bank transfer becomes `PENDING` with its hold recorded. That is after `HOLD`, after `HOLD_PAYOUT`,
+and on the date of a scheduled transfer with a fixed price. A result that arrives while `SEND` still waits is accepted, and
+replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
+
+1. The next step is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
+   nothing writes to Kafka itself. When Kafka is down, the row is saved and the message comes later.
+2. The consumer reads the payment from the row and calls the proxy. So names and account numbers do not go through Kafka.
+3. The proxy saves the payment by the id of the transfer, and its row has steps of its own. A second call finds the row.
+4. A try at the bank first saves "sending". When the payment was sent before, the try asks for the status first, and sends
+   again only when the bank says that it does not have it.
+5. While a copy of the proxy works on a payment, it holds a claim on the row that runs out. Two copies do not send the same
+   payment, and after a crash the next one sees "sending" and asks first.
+6. The result is saved on the row of the proxy, and reaches the transfer in the same way.
+
+| After 3 tries the bank says | The proxy |
 |---|---|
-| paid | `SETTLED` |
-| refused or failed | `REJECTED`, and the hold is released |
-| it does not have the payment | sent again with the same id, or cancelled and the hold released |
+| paid, or failed | reports that |
+| it does not have the payment | asks the bank to block the id. Once blocked, it reports "failed, not paid", and the hold is released. No answer to that counts as nothing, the row below |
+| nothing | asks every 5 minutes for 1 hour, then calls a person. A second alert comes 12 hours after sending |
 
-The times are settings, and starting values. Nigeria fines a failed transfer that is not refunded within 24 hours, when
-someone complains. So both alerts come well before that. See [dependencies.md](dependencies.md#instant-payments).
+- **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The
+  settlement report of the bank shows what was paid.
+- **Needed from a bank:** it pays only once for the same id, and it can block an id. Without the first, the proxy does not
+  send again. Without the second, a person checks before the hold is released.
+- **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. So both alerts come well
+  before that. See [dependencies.md](dependencies.md#instant-payments).
 
 ## Data
 
 - **Ledger database:** `accounts(id, kind)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
   they have today, and `refused_transactions(id, transfer_id, reason)`. The primary key is the ledger transaction id.
-- **Transfer database:** two new columns on `transfers`. `ledger_step` is empty when nothing is waiting.
-  `ledger_step_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
+- **Transfer database:** two new columns on `transfers`. `waiting_step` is empty when nothing is waiting.
+  `waiting_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
   tables leave.
 - **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
   step. Both are in the ISO 20022 list that the project already ships.
@@ -195,17 +223,18 @@ someone complains. So both alerts come well before that. See [dependencies.md](d
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first step that the ledger does not have after 5 minutes is closed, not held | See [manual confirm](#manual-confirm) |
+| P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 
 ## Smaller design that was considered
 
-Moving parts added: two apps, one database, Debezium, Kafka, four retry topics, one table and two columns.
+Moving parts added: two apps, one database, Debezium, Kafka, two retry topics, one table and two columns.
 
 The smallest design with a separate ledger has no Kafka and no Debezium: the scheduler looks for waiting rows and calls
 again. It gives up quick repeats and quick bank events, because each waits for the next run. D4 chooses Debezium.
 
 ## Out of scope
 
-- Calling a real bank. Its rules are in [Sending to a bank](#sending-to-a-bank)
+- The bank proxy, and calling a real bank. The rules are in [Sending to a bank](#sending-to-a-bank)
 - Batched bank transfers, and with them cutoffs and bank holidays
 - The gateway, logins, internal tokens, and the check that a caller owns the account. Until they exist,
   `transfer-service` must not be reachable from the internet
