@@ -1,5 +1,6 @@
 package com.example.ledger.apis.ledger
 
+import com.example.ledger.config.WriterSizes
 import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
@@ -22,7 +23,7 @@ class LedgerQueueSpec extends Specification {
 
     static final LedgerRequest REQUEST = new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false)
 
-    def queue = new LedgerQueue(new HealthStatusManager())
+    def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager())
 
     def "10,000 can wait, and the next one fails at once"() {
         given:
@@ -32,22 +33,22 @@ class LedgerQueueSpec extends Specification {
         expect:
         failure(queue.add(REQUEST)) == 'Too many requests wait'
         waiting.every { !it.done }
-        queue.takeGroup(Duration.ZERO).all().size() == 500
+        queue.takeBatch(Duration.ZERO).all().size() == 500
         !queue.add(REQUEST).done
     }
 
     def "a queue that is not open takes nothing, and closing it fails all that wait"() {
         given:
         def early = queue.add(REQUEST)
-        def open = queue.open()
+        queue.open()
         def waiting = (1..3).collect { queue.add(REQUEST) }
 
         when:
-        open.close()
+        queue.close()
 
         then:
         ([early, queue.add(REQUEST)] + waiting).every { failure(it) == 'This copy is not the writer' }
-        queue.takeGroup(Duration.ZERO).empty
+        queue.takeBatch(Duration.ZERO).empty
     }
 
     def "each call that joins while the lock is lost and won again gets one answer"() {
@@ -55,9 +56,9 @@ class LedgerQueueSpec extends Specification {
         def stop = new AtomicBoolean()
         def writer = CompletableFuture.runAsync {
             while (!stop.get()) {
-                def open = queue.open()
-                queue.takeGroup(Duration.ofNanos(1000)).all().each { it.answer().complete(new LedgerAnswer.Recorded()) }
-                open.close()
+                queue.open()
+                queue.takeBatch(Duration.ofNanos(1000)).all().each { it.answer().complete(new LedgerAnswer.Recorded()) }
+                queue.close()
             }
         }
 
@@ -78,11 +79,11 @@ class LedgerQueueSpec extends Specification {
 
         expect:
         (1..3000).every {
-            def open = queue.open()
+            queue.open()
             def start = new CyclicBarrier(4)
             def joined = (1..3).collect { callers.submit({ start.await(); (1..100).collect { queue.add(REQUEST) } } as Callable) }
             start.await()
-            open.close()
+            queue.close()
             joined.every { it.get().every { it.done } }
         }
 

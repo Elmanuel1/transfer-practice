@@ -1,6 +1,5 @@
 package com.example.ledger
 
-import com.example.ledger.config.AppStop
 import com.example.ledger.database.CutSocketFactory
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
@@ -17,7 +16,6 @@ import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
-import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.jdbc.CannotGetJdbcConnectionException
@@ -31,29 +29,17 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Whole copies of the app, which start, lose their connection and stop, each test in a database of its own. */
 @Timeout(60)
 class WriterSpec extends LedgerSpecification {
 
-    static final AtomicInteger STOPS = new AtomicInteger()
-
-    @TestConfiguration
-    static class CountStops {
-        @Bean
-        @Primary
-        AppStop countStops() {
-            { -> STOPS.incrementAndGet() } as AppStop
-        }
-    }
-
-    @TestConfiguration
+    /** Without an annotation, so that Spring does not add it to the app that all the tests share. */
     static class BrokenLedger {
         @Bean
         @Primary
         LedgerService brokenLedger() {
-            { lock, remembered, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
+            { lock, cached, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
         }
     }
 
@@ -65,7 +51,6 @@ class WriterSpec extends LedgerSpecification {
         JDBC.sql("CREATE DATABASE $name").update()
         dataSource = POSTGRES.getDatabase('postgres', name)
         jdbc = JdbcClient.create(dataSource)
-        STOPS.set(0)
     }
 
     def cleanup() {
@@ -253,13 +238,12 @@ class WriterSpec extends LedgerSpecification {
         then:
         ([first] + others).every { it.get(10, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         stop.get(5, TimeUnit.SECONDS) == null
-        STOPS.get() == 0
         balance(alice) == 299
         jdbc.sql("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = '$name')")
                 .query(Integer).single() == 0
     }
 
-    def "when the thread that saves is broken, the app stops, and the spare takes over"() {
+    def "when a save ends with an error of Java, the call fails, and the spare takes over"() {
         given:
         def broken = writer(BrokenLedger)
         def spare = start()
@@ -267,11 +251,11 @@ class WriterSpec extends LedgerSpecification {
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         when:
-        broken.later(request)
+        broken.record(request)
 
         then:
-        soon.eventually { assert STOPS.get() == 1 }
-        broken.status() == ServingStatus.NOT_SERVING
+        def failed = thrown(StatusRuntimeException)
+        failed.status.code == Status.Code.UNAVAILABLE
         soon.eventually { assert spare.status() == ServingStatus.SERVING }
         spare.record(request).outcome == Outcome.OUTCOME_RECORDED
     }
@@ -442,6 +426,9 @@ class WriterSpec extends LedgerSpecification {
         'idle-timeout'      | '0s'
         'idle-timeout'      | '1s'
         'idle-timeout'      | '1h'
+        'batch-size'        | '0'
+        'queue-size'        | '0'
+        'cached-balances'   | '100'
     }
 
     def "a database that cannot save gets no writer"() {
@@ -464,7 +451,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private TestApp start(String url, Class<?>... extra) {
-        def app = new TestApp(url, [], CountStops, *extra)
+        def app = new TestApp(url, [], *extra)
         copies << app
         app
     }

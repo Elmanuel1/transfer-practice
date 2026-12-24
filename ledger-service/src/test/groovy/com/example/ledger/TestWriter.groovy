@@ -3,7 +3,7 @@ package com.example.ledger
 import com.example.ledger.config.WriterTimeLimits
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.database.WriterLock
-import com.example.ledger.models.accountbalance.RememberedBalances
+import com.example.ledger.models.accountbalance.CachedBalances
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.ledger.LedgerService
@@ -22,7 +22,7 @@ class TestWriter implements AutoCloseable {
     final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()
     final WriterConnection connection
     final WriterLock lock
-    final RememberedBalances remembered = new RememberedBalances(100_000)
+    final CachedBalances cached = new CachedBalances(100_000)
 
     TestWriter(long number, String url = LedgerSpecification.POSTGRES.getJdbcUrl('postgres', 'postgres')) {
         this.number = number
@@ -35,7 +35,7 @@ class TestWriter implements AutoCloseable {
     }
 
     List<LedgerAnswer> save(List<LedgerRequest> requests) {
-        context.getBean(LedgerService).recordAll(lock, remembered, requests)
+        context.getBean(LedgerService).recordAll(lock, cached, requests)
     }
 
     @Override

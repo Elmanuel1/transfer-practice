@@ -19,11 +19,11 @@
   in one transaction. It answers after the commit.
 - **An advisory lock of PostgreSQL** says which copy is the writer. The lock belongs to the one connection that saves, so a
   copy that loses the connection loses both. The other copy is a spare, and refuses payments.
-- **The writer remembers balances.** They change after a commit only. They are thrown away when a save fails and when the
+- **The writer caches balances.** They change after a commit only. They are thrown away when a save fails and when the
   lock is lost. A size limit drops the ones that were used longest ago.
 - **Each save checks the balances it relied on.** The checks cannot see two requests of one transfer that change no balance in common, or whose change was undone by other money, and there the lock of the writer is what protects, see [19](../plan.md#19-one-writer). See
   [the checks](../plan.md#18-save-a-group-of-requests-at-once).
-- **The compiler asks for the lock.** Saving needs the `WriterLock`. Remembering a balance and answering a caller happen
+- **The compiler asks for the lock.** Saving needs the `WriterLock`. Caching a balance and answering a caller happen
   after the transaction has returned, and it returns only once it is committed.
 
 ## Measured

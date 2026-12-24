@@ -382,7 +382,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 
 | Level | Means | Used for |
 |---|---|---|
-| `ERROR` | a person must act | a balance changed by hand; the thread that saves has ended; the ledger stops itself after an `Error`; an error of the ledger for a step; steps that only a person can settle |
+| `ERROR` | a person must act | a balance changed by hand; a save that ended with an error of Java; an error of the ledger for a step; steps that only a person can settle |
 | `WARN` | handled, but worse than normal | the lock or the connection is lost; a group is saved one request at a time; the queue becomes full; a circuit breaker opens; a request that is wrong, or that breaks the writer |
 | `INFO` | one line for each event of the business or change of state | recorded; refused; this copy is the writer, or the spare; shutdown; a circuit breaker closes |
 | `DEBUG` | the inside | size and time of a group, a try that got no answer, a caller that stopped waiting |
@@ -536,7 +536,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 | P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
-| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 remembered balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
+| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
 | P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |
 
 ## Smaller design that was considered

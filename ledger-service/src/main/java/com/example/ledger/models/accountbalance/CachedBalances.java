@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
  * because only the writer changes a balance. So each lock starts with an empty one.
  */
 @RequiredArgsConstructor
-public final class RememberedBalances {
+public final class CachedBalances {
 
     // In the order in which they were last used.
     private final LinkedHashMap<AccountBalanceId, AccountBalance> balances = new LinkedHashMap<>(16, 0.75f, true);

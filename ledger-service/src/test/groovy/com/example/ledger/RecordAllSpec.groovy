@@ -207,7 +207,7 @@ class RecordAllSpec extends LedgerSpecification {
         saved(send('first', alice, 40))
 
         expect:
-        writers[0].remembered.of([dollarsOf(alice)] as Set)*.balance() == [60.0]
+        writers[0].cached.of([dollarsOf(alice)] as Set)*.balance() == [60.0]
 
         when: 'someone changes the balance by hand'
         jdbc.sql('UPDATE balances SET starting_balance = 200, balance = 160 WHERE account_id = ?').param(alice).update()
@@ -215,14 +215,14 @@ class RecordAllSpec extends LedgerSpecification {
 
         then:
         thrown(LedgerChangedException)
-        writers[0].remembered.of([dollarsOf(alice)] as Set) == []
+        writers[0].cached.of([dollarsOf(alice)] as Set) == []
 
         expect:
         saved(send('second', alice, 100)) == [RECORDED]
         balance(alice) == 60
     }
 
-    def "a payment that does not fit in a balance that is remembered wrongly is recorded with the right one"() {
+    def "a payment that does not fit in a balance that is cached wrongly is recorded with the right one"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 9999999999999900)]
         saved(pay('first', alice, bob, 1))
@@ -233,7 +233,7 @@ class RecordAllSpec extends LedgerSpecification {
         balance(bob) == 199
     }
 
-    def "a balance that is remembered wrongly refuses nobody"() {
+    def "a balance that is cached wrongly refuses nobody"() {
         given:
         def alice = newAccount(USD: 10)
         saved(send('first', alice, 1))
