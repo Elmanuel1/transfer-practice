@@ -227,7 +227,6 @@ class RecordSpec extends LedgerSpecification {
         where:
         what       | received | currency | bank
         'amount'   | 37       | 'EUR'    | 'PARTNER'
-        'currency' | 54       | 'CAD'    | 'PARTNER'
         'bank'     | 36.8     | 'EUR'    | 'NORTH'
     }
 
@@ -281,6 +280,7 @@ class RecordSpec extends LedgerSpecification {
         'receiver'        | { other, it -> it.setReceiverAccountId(other) }
         'person outside'  | { other, it -> it.receiverOutsideBuilder.setName('Mallory') }
         'currency'        | { other, it -> it.setSenderCurrency('EUR').setReceiverCurrency('EUR') }
+        'currency for the receiver' | { other, it -> it.setReceiverCurrency('EUR') }
     }
 
     def "#who is an unknown account"() {
@@ -524,6 +524,8 @@ class RecordSpec extends LedgerSpecification {
         'no amount'                 | ''       | 'EUR'    | 'PARTNER'
         'no money'                  | 0        | 'EUR'    | 'PARTNER'
         'no currency'               | 36.8     | ''       | 'PARTNER'
+        'another currency than the send' | 54  | 'CAD'    | 'PARTNER'
+        'the currency of the sender' | 40      | 'USD'    | 'PARTNER'
     }
 
     def "a request with #problem is an invalid request"() {

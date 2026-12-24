@@ -92,6 +92,23 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice) == 100
     }
 
+    def "a payment to a customer in another currency can be sent and delivered in one group"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(EUR: 0)]
+        def sent = new LedgerRequest.Send(id('euros'), dollars(alice, 40), new Receiver.Customer(bob), Currency.EUR)
+        def inDollars = new LedgerRequest.Deliver(id('euros'), new Amount(40.0, Currency.USD), Optional.empty())
+        def inEuros = new LedgerRequest.Deliver(id('euros'), new Amount(36.8, Currency.EUR), Optional.empty())
+
+        when:
+        def answers = saved(sent, inDollars, inEuros)
+
+        then:
+        answers[0] == RECORDED
+        (answers[1] as LedgerAnswer.Wrong).cause instanceof InvalidLedgerRequestException
+        answers[2] == RECORDED
+        balance(bob, 'EUR') == 36.8
+    }
+
     def "a refusal holds for the rest of the group"() {
         given:
         def (alice, bob) = [newAccount(USD: 10), newAccount(USD: 100)]
@@ -185,8 +202,8 @@ class RecordAllSpec extends LedgerSpecification {
                 INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('outside_bob', 'OUTSIDE', '$BOB.name', '$BOB.bank', '$BOB.accountNumber')
                 ON CONFLICT DO NOTHING;
                 WITH sent AS (
-                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency)
-                    VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD') RETURNING id),
+                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
+                    VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD', 'USD') RETURNING id),
                 bob AS (SELECT id FROM accounts WHERE name = '$BOB.name' LIMIT 1)
                 INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
                 SELECT sent.id, '$alice', bob.id, 'Sent', -70, 'USD' FROM sent, bob

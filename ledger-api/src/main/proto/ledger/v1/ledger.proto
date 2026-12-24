@@ -149,6 +149,7 @@ message OutsideAccount {
 message Deliver {
   // The same as the sent amount when the currency is the same.
   string received_amount = 1;
+  // The same as in send.
   string receiver_currency = 2;
   // The bank that paid someone outside, such as PARTNER. Empty when the receiver is a customer.
   string paid_by_bank = 3;

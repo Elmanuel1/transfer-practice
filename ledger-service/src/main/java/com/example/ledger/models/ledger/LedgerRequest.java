@@ -49,7 +49,7 @@ public sealed interface LedgerRequest {
             LedgerAccount sender = new LedgerAccount.Customer(sent.accountId());
             LedgerAccount receiver = new LedgerAccount.Customer(receiverAccountId);
             LedgerTransaction whole =
-                    new LedgerTransaction(clientId, sender, receiver, sent.amount(), sender, receiver, Description.SENT);
+                    new LedgerTransaction(clientId, sender, receiver, sent.amount(), sender, receiver, received.currency(), Description.SENT);
             return Stream.concat(Bookkeeping.between(whole, received), Bookkeeping.feeOf(clientId, sent))
                     .toList();
         }
@@ -68,7 +68,7 @@ public sealed interface LedgerRequest {
                             new LedgerAccount.Outside(Objects.requireNonNull(outsideAccounts.get(account)));
                     };
             LedgerTransaction waits = new LedgerTransaction(
-                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, Description.SENT);
+                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, receiverCurrency, Description.SENT);
             return Stream.concat(Stream.of(waits), Bookkeeping.feeOf(clientId, sent))
                     .toList();
         }
@@ -83,12 +83,15 @@ public sealed interface LedgerRequest {
             if (paidBy.isPresent() != money.receiver() instanceof LedgerAccount.Outside) {
                 throw new InvalidLedgerRequestException(Field.BANK, paidBy.map(Bank::name).orElse(""));
             }
+            if (received.currency() != money.receiverCurrency()) {
+                throw new InvalidLedgerRequestException(Field.CURRENCY, received.currency().name());
+            }
             if (money.amount().currency() == received.currency() && !money.amount().equals(received)) {
                 throw new InvalidLedgerRequestException(Field.AMOUNT, received.value().toPlainString());
             }
             LedgerAccount to = paidBy.<LedgerAccount>map(LedgerAccount.BankClearing::new).orElse(money.receiver());
             LedgerTransaction whole = new LedgerTransaction(
-                    clientId, money.to(), to, money.amount(), money.sender(), money.receiver(), Description.SENT);
+                    clientId, money.to(), to, money.amount(), money.sender(), money.receiver(), received.currency(), Description.SENT);
             return Bookkeeping.between(whole, received).toList();
         }
     }
@@ -110,7 +113,7 @@ public sealed interface LedgerRequest {
                     .findFirst()
                     .orElseThrow(() -> recorded.cannotBeFollowedBy(this));
             LedgerTransaction whole = new LedgerTransaction(
-                    clientId, paid.to(), money.from(), paid.amount(), money.receiver(), money.sender(), Description.RETURNED);
+                    clientId, paid.to(), money.from(), paid.amount(), money.receiver(), money.sender(), money.amount().currency(), Description.RETURNED);
             return Bookkeeping.between(whole, money.amount()).toList();
         }
     }

@@ -103,6 +103,7 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
   The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again would open a new account with the details, and get `DIFFERENT_AMOUNTS`.
 - **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
 - **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
+  Each transaction also has the currency that the receiver gets, so a `deliver` in another one than `send` named is an error, and so is a repeat of `send` with another one.
 - **The fee** is worked out by the transfer service. It is a transaction of its own, saved together with the payment or not at all. When the payment does not
   happen, the sender gets it back. When a bank sends the money back after it was delivered, the fee stays with us.
 - **What the ledger cannot check:** the rate. It takes the received amount in another currency as the transfer service says it.

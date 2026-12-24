@@ -32,16 +32,18 @@ CREATE TABLE balances (
     CONSTRAINT only_customers_store_a_balance FOREIGN KEY (account_id, account_kind) REFERENCES accounts (id, kind)
 );
 
--- One movement of money. The client id is the id that the product gave it, such as the id of a transfer.
+-- One movement of money. The client id is the id that the product gave it, such as the id of a transfer. The receiver
+-- currency is what the receiver gets in the end, so money that waits is delivered in the currency that the sender asked for.
 CREATE TABLE ledger_transactions (
-    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    product         VARCHAR(16)    NOT NULL,
-    client_id       VARCHAR(64)    NOT NULL,
-    from_account_id VARCHAR(64)    NOT NULL REFERENCES accounts (id),
-    to_account_id   VARCHAR(64)    NOT NULL REFERENCES accounts (id),
-    amount          DECIMAL(19, 3) NOT NULL CHECK (amount > 0),
-    currency        CHAR(3)        NOT NULL,
-    created_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    product           VARCHAR(16)    NOT NULL,
+    client_id         VARCHAR(64)    NOT NULL,
+    from_account_id   VARCHAR(64)    NOT NULL REFERENCES accounts (id),
+    to_account_id     VARCHAR(64)    NOT NULL REFERENCES accounts (id),
+    amount            DECIMAL(19, 3) NOT NULL CHECK (amount > 0),
+    currency          CHAR(3)        NOT NULL,
+    receiver_currency CHAR(3)        NOT NULL,
+    created_at        TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT not_to_itself CHECK (from_account_id <> to_account_id),
     CONSTRAINT one_movement_between_two_accounts UNIQUE (product, client_id, from_account_id, to_account_id)
 );

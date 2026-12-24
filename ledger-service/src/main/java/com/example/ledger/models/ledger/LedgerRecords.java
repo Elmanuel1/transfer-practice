@@ -21,11 +21,10 @@ public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientI
             RecordedPayment recorded = payments.getOrDefault(request.clientId(), new RecordedPayment(Set.of()));
             customers.addAll(request.customers());
             customers.addAll(recorded.customers());
-            if (request instanceof LedgerRequest.Deliver deliver) {
+            if (request instanceof LedgerRequest.Deliver) {
                 recorded.sent()
-                        .map(LedgerTransaction::receiver)
-                        .filter(LedgerAccount.Customer.class::isInstance)
-                        .map(receiver -> new AccountBalanceId(receiver.id(), deliver.received().currency()))
+                        .filter(money -> money.receiver() instanceof LedgerAccount.Customer)
+                        .map(money -> new AccountBalanceId(money.receiver().id(), money.receiverCurrency()))
                         .ifPresent(customers::add);
             }
         }

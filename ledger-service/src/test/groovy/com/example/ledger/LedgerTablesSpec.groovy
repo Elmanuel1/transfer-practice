@@ -76,8 +76,8 @@ class LedgerTablesSpec extends LedgerSpecification {
 
         when:
         jdbc.sql("""
-                INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency)
-                VALUES ('TEST', :id, :alice, 'in_transit', 40, 'USD'), ('TEST', :id, :from, :to, 40, :currency)""")
+                INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
+                VALUES ('TEST', :id, :alice, 'in_transit', 40, 'USD', 'USD'), ('TEST', :id, :from, :to, 40, :currency, :currency)""")
                 .param('id', transfer).param('alice', alice).param('from', second == 'alice' ? alice : bob)
                 .param('to', to == 'bob' ? bob : to).param('currency', currency).update()
 
