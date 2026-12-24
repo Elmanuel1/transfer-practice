@@ -55,17 +55,17 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B4 | The proxy shall send a payment at most 3 times, always with the same id. |
 | B5 | The proxy shall send a payment again only when the bank says that it does not have it, and the time in which that is not trusted has passed since the last send. |
 | B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |
-| B6 | If the bank does not have the payment after the last send, then the proxy shall ask it to block the id or cancel the payment, as the setting of the bank says, and report "not paid" only once the bank confirms it. No answer to that request is handled as in B7. |
-| B25 | If the setting of a bank says that it can do neither, then the proxy shall send nothing more, go on polling, and call a person. |
-| B26 | When the transfer service asks to block an id that was not sent yet, the proxy shall save the block, and refuse a payment with that id from then on. |
-| B27 | If the transfer service asks to block an id that was sent already, then the proxy shall not block it, and answer with what it knows. |
+| B6 | If the bank does not have the payment after the last send, then the proxy shall send it a cancellation request, and report "not paid" only once the bank answers `CNCL`. Any other answer, or none, is handled as in B7. |
+| B25 | If the setting of a bank says that it takes no cancellation requests, then the proxy shall send nothing more, go on polling, and call a person. |
+| B26 | When the transfer service asks to cancel a payment that was not sent yet, the proxy shall save the cancellation, answer `CNCL`, and refuse a payment with that id from then on. |
+| B27 | If the transfer service asks to cancel a payment that was sent already, then the proxy shall answer `RJCR`, and change nothing. |
 | B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes until there is a final answer, and shall call a person 30 minutes after sending. |
 | B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
 | B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
 | B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
 | B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
-| B13 | If the proxy does not have a payment 10 minutes after `SEND` began to wait, then the scheduler shall ask it to block the id, and the hold shall be released only once it is blocked. |
+| B13 | If a payment was not sent 10 minutes after `SEND` began to wait, then the scheduler shall ask the proxy to cancel it, and the hold shall be released only on `CNCL`. |
 | B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
 | B15 | When a bank reports a result to its webhook, the proxy shall check the signature, and handle the result as it handles a reply to a call. |
 | B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report "not paid" only when that says so too. |

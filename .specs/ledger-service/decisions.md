@@ -103,7 +103,7 @@ A payment has a result, or a person has it, within about **1 hour**. Each step h
 | Step | Limit | At the limit |
 |---|---|---|
 | Hold the money: `HOLD`, `MOVE`, `HOLD_PAYOUT` | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
-| Give it to the proxy: `SEND` | 10 minutes | A payment that the proxy does not have is blocked there, and the hold is released. No answer: a person |
+| Give it to the proxy: `SEND` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the hold is released. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
 | Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person |
 
@@ -188,13 +188,21 @@ which can be in a repository of its own. It imports the library, and adds only t
 
 | The same for every bank, in the library | Different for each bank, in its project |
 |---|---|
-| the tables and their migrations | the body of a request: to send, to ask for the status, to block an id |
+| the tables and their migrations | the body of a request: to send, to ask for the status, to ask for a cancellation |
 | the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
 | the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
 | the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
-| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank can block an id, cancel a payment, or neither |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank takes a cancellation request |
 
-- **Our answers** are paid, failed, in progress, "does not have it", and blocked. The library knows only these.
+- **Our answers** have the names of ISO 20022. The library knows only these, also when a bank has its own codes:
+
+| What we do | ISO 20022 message | Answers |
+|---|---|---|
+| send the payment | `pacs.008` | `ACSC` paid, `RJCT` failed, `PDNG` in progress |
+| ask for the status | `pacs.028` | the same, or `NOOR`: the bank does not have it |
+| ask for a cancellation | `camt.056` | `CNCL` cancelled, `RJCR` refused, `PDCR` in progress |
+| get money back after "paid" | `pacs.004` | none |
+
 - **The project implements one interface,** `BankTranslator`. It calls nothing, saves nothing and decides nothing.
 - **A code that the translator does not know** is never taken as paid or failed. It counts as in progress, with an `ERROR` log,
   so the polling goes on and no money moves.
@@ -238,7 +246,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | paid | saves "paid", and that is final |
 | failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
-| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it asks the bank to [block the id](#blocking-an-id), if the bank can. Once that is confirmed, it saves "not paid". No answer to that counts as nothing |
+| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the bank takes them. Once the bank answers `CNCL`, it saves "not paid". No answer to that counts as nothing |
 
 ### When "not found" is trusted
 
@@ -253,26 +261,32 @@ Every retry is the same: **wait 3 minutes, check, then send.** With a bank that 
 | 0 | send 1 |
 | 3 minutes | checks. Not found: send 2 |
 | 6 minutes | checks. Not found: send 3 |
-| 9 minutes | checks. Not found: asks the bank to block the id |
+| 9 minutes | checks. Not found: sends a cancellation request |
 
 - **When a check says "in progress" or gets no answer,** nothing is sent. The proxy polls every 5 minutes from then on. A later
   "not found" goes on with the next row.
 - **The proxy always asks before it sends again,** so it never sends twice only because an answer was missing.
 - **A setting longer than the 30 minutes of the bank step** still holds. A person is told at 30 minutes, and the polling goes on.
 
-### Blocking an id
+### Cancelling a payment
 
-To block an id means that it can never be paid any more. There are two places for it.
+A cancellation request asks the other side never to pay an id. ISO 20022 calls it a payment cancellation request. It has the
+same answers in both places:
 
-| Where | Who has it | How |
+| From | To | Taken |
 |---|---|---|
-| Between the transfer service and the proxy | always, in the library | The transfer service asks the proxy to block an id. The proxy looks and blocks in one transaction, also when it never saw the id. A `SEND` that comes later is refused |
-| Between the proxy and the bank | a setting of each bank | `BLOCK`: the bank can refuse an id. `CANCEL`: it can cancel a payment that is not paid yet. `NONE`: neither |
+| Transfer service | Proxy | always, by the library. The proxy looks and saves the cancellation in one transaction, also when it never saw the id. A `SEND` that comes later is refused |
+| Proxy | Bank | when the setting of the bank says so |
 
-- **Our own block works only before the first send.** When the payment was sent already, the proxy does not block it. It answers
-  with what it knows, and the transfer waits for the result.
-- **At the bank,** a block or a cancel counts only when the bank confirms it. Then the proxy saves "not paid".
-- **With `NONE`,** the proxy stops sending and goes on polling, and a person checks before the hold is released.
+| Answer | From the proxy | From the bank |
+|---|---|---|
+| `CNCL` | it was not sent yet, and will not be. The hold is released | the proxy saves "not paid" |
+| `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on |
+| `PDCR`, or nothing | the job asks again | the polling goes on |
+
+- **A bank that takes no cancellation requests:** the proxy stops sending and goes on polling, and a person checks before the
+  hold is released.
+- **Not the same as the step `CANCEL`.** That step releases the hold in our ledger, after the payment is known as not paid.
 
 ### Rules for the result
 
@@ -285,7 +299,7 @@ To block an id means that it can never be paid any more. There are two places fo
 - **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today.
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
-  their holds are released. No bank has to block them, and no person has to look.
+  their holds are released. They need no cancellation at the bank, and no person has to look.
 - **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
 - **Every bank gets the same rule,** also one that does not promise to pay only once for an id. The check before each new send

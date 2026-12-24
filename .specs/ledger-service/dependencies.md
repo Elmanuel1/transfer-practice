@@ -55,6 +55,9 @@ signal that reopens it. *Probe* is the test described at the end.
 | 6b | An answer normally comes within a minute | Canada: [10 seconds](https://www.payments.ca/sites/default/files/RTR_ParticipationGuide_PaymentServiceProviders.pdf) from end to end. Nigeria: the receiver is credited [within 60 seconds](https://www.cbn.gov.ng/out/2018/bpsd/regulation%20on%20instant%20payment.pdf), section 5.3 | VERIFIED |
 | 6c | Asking for the status is normal | Canada: a receiver without an outcome "must send a Payment Status Request Message", [Rule 6](https://www.payments.ca/sites/default/files/rtr_rule6.pdf), section 17 | VERIFIED |
 | 6d | 24 hours is the limit for a refund in Nigeria | The same regulation, section 11: a fine for each failed transfer not reversed in 24 hours, based on complaints. The text is of 2018. Summaries of the update of March 2026 name no new time | ACCEPTED RISK. Signal: a check with a licensed partner before launch |
+| 6e | ISO 20022 has a request to cancel a payment, with three answers | [BNY guide](https://www.bny.com/assets/corporate/documents/pdf/iso-20022/learning-guide-module-7.pdf): `camt.056`, answered by `camt.029` with `CNCL`, `PDCR` or `RJCR` | VERIFIED |
+| 6f | It has a request for the status, and codes for the answers | [Payments Canada](https://www.payments.ca/sites/default/files/RTR_FItoFI_PaymentStatusReport_pacs.002.pdf): `ACSC`, `RJCT`, and `PDNG` in response to a `pacs.028`. [EPC](https://europeanpaymentscouncil.eu/sites/default/files/kb/file/2018-11/EPC115-06%20SCT%20Interbank%20IG%202019%20V1.0.pdf): `NOOR`, no original transaction received | VERIFIED |
+| 6g | Not each bank takes a cancellation request | No source covers every bank. Each one is asked before it is connected | ACCEPTED RISK. Signal: payments that wait for a person for this reason |
 
 ## PostgreSQL 17
 
