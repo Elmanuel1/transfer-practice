@@ -9,7 +9,6 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
-import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +32,8 @@ public class WriterConnection extends AbstractDataSource {
 
     // A commit waits for the standby, whatever its default is.
     // PostgreSQL says when a wait for the standby was cancelled, also where warnings are switched off.
-    // It ends the connection of a dead machine after about 6 seconds, and so frees the lock.
+    // It ends the connection of a dead machine after about 6 seconds, and so frees the lock. A save that takes too long ends it
+    // too, also when the connection still looks alive.
     private static final String SETTINGS =
             """
             SET synchronous_commit = on;
@@ -44,11 +44,11 @@ public class WriterConnection extends AbstractDataSource {
             SET tcp_user_timeout = '6s';
             SET lock_timeout = %d;
             SET statement_timeout = %d;
+            SET transaction_timeout = %d;
             SET idle_session_timeout = %d;
             SET idle_in_transaction_session_timeout = %d
             """;
 
-    private final Properties properties = new Properties();
     private final DriverManagerDataSource server;
     private final WriterTimeLimits limits;
     private final long lock;
@@ -61,21 +61,19 @@ public class WriterConnection extends AbstractDataSource {
 
     /** Only a test needs another lock, to have two writers at once. */
     WriterConnection(DataSourceProperties settings, WriterTimeLimits limits, long lock) {
+        Properties properties = new Properties();
         properties.setProperty("ApplicationName", "ledger-writer");
-        properties.setProperty("connectTimeout", "2");
-        // In seconds. An answer that takes longer is lost, and so is the connection.
-        properties.setProperty("socketTimeout", "5");
-        // In milliseconds. The driver uses these in place of the one above while it asks for encryption. Zero has no limit.
-        properties.setProperty("sslResponseTimeout", "5000");
-        properties.setProperty("gssResponseTimeout", "5000");
-        properties.setProperty("socketFactory", CutSocketFactory.class.getName());
+        // These two are in seconds.
+        properties.setProperty("connectTimeout", String.valueOf(limits.connectTimeout().toSeconds()));
+        properties.setProperty("socketTimeout", String.valueOf(limits.answerTimeout().toSeconds()));
+        // In milliseconds. The driver uses these in place of the one above while it asks for encryption.
+        properties.setProperty("sslResponseTimeout", String.valueOf(limits.answerTimeout().toMillis()));
+        properties.setProperty("gssResponseTimeout", String.valueOf(limits.answerTimeout().toMillis()));
         // A standby gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         properties.setProperty("readOnly", "false");
         // The detail of an error has the whole row, and so the name and account number of a person.
         properties.setProperty("logServerErrorDetail", "false");
-        // Each connection gets its own later. An empty one would not show that the URL has an empty one.
-        properties.setProperty("socketFactoryArg", UUID.randomUUID().toString());
         String url = settings.determineUrl();
         // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server, and
         // that name is in its errors.
@@ -99,24 +97,21 @@ public class WriterConnection extends AbstractDataSource {
 
     /** Opens the connection, and returns when this instance is the writer. */
     public WriterLock waitForLock() throws InterruptedException {
-        String name = UUID.randomUUID().toString();
-        properties.setProperty("socketFactoryArg", name);
         boolean taken = false;
         try {
             open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
             JdbcTemplate jdbc = new JdbcTemplate(this);
             long idle = limits.idleTimeout().toMillis();
             jdbc.execute(SETTINGS.formatted(
-                    limits.lockTimeout().toMillis(), limits.statementTimeout().toMillis(), idle, idle));
+                    limits.lockTimeout().toMillis(), limits.statementTimeout().toMillis(), limits.transactionTimeout().toMillis(), idle, idle));
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;
-            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock, name);
+            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock, limits.answerTimeout());
         } finally {
             if (!taken) {
                 close();
-                CutSocketFactory.forget(name);
             }
         }
     }

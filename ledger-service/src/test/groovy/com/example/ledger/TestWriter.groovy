@@ -18,7 +18,8 @@ import java.time.Duration
 /** A writer without a queue, next to the one of the app. Its lock has another number, so both can save at once. */
 class TestWriter implements AutoCloseable {
 
-    static final WriterTimeLimits LIMITS = new WriterTimeLimits(Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(10))
+    static final WriterTimeLimits LIMITS = new WriterTimeLimits(
+            Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10))
 
     final long number
     final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()
