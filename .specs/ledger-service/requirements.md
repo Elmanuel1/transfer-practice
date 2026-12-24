@@ -3,7 +3,7 @@
 Each one follows a pattern of [EARS](https://alistairmavin.com/ears/). Pull requests are those of [plan.md](plan.md).
 
 **Systems:** the transfer service (`transfer-service`), the scheduler, the consumer (`transfer-consumer`), the ledger
-(`ledger-service`), the migrations.
+(`ledger-service`), the reader (`ledger-reader`), the migrations.
 
 **Terms:** a *step* is the call that a transfer waits for. In this plan it always goes to the ledger. What the ledger
 gets is a *request*. A *first step* is the one that takes the customer's money: `HOLD`, or `MOVE` for a transfer that
@@ -22,7 +22,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
 | L10 | When a message arrives for a first step that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
 | L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
-| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, then the scheduler shall report the number of such steps in an `ERROR` log and a metric at the start of each run. A step to record a result counts from 10 minutes on, after the job has asked for it once. | 14 |
+| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, and the job had 6 more minutes to settle it, then the scheduler shall report the number of such steps in an `ERROR` log at the start of each run, and in a metric. | 14 |
 | L31 | While a step has no final answer, the scheduler shall go on asking, also after its limit. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12, 14 |
@@ -32,7 +32,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L13 | When a request is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
 | L14 | If a recorded request is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
 | L15 | If a first request arrives after it was closed, then the ledger shall refuse it. | 4 |
-| L16 | When the ledger is asked to close a first request that it does not have, it shall save the refusal in the same transaction as the look. | 4 |
+| L16 | When the ledger is asked to close a first request that it does not have, and the sender has a balance, it shall save the refusal in the same transaction as the look. Without a balance it shall answer with an error and save nothing. | 4 |
 | L17 | If the ledger does not answer, then the transfer service shall answer `503` to account and quote requests. | 13 |
 | L18 | The scheduler shall report the age of the oldest waiting step as a metric, so that it is there when the consumer is down. The consumer shall count the messages whose last try got no answer. | 7 |
 | L19 | The message to Kafka shall have only the id and the step of the transfer. | 8 |
@@ -43,6 +43,26 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L24 | If a bank reports an event of its own transfer before the first step or `HOLD_PAYOUT` is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
 | L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
+| L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
+| L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
+| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |
+| L36 | While a copy of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
+| L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
+| L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |
+| L39 | The ledger shall remember a balance only after a commit, and forget all when a save fails or the lock is lost. | 20 |
+| L40 | If a group cannot be saved after 3 tries, then the ledger shall save its requests one at a time. | 21 |
+| L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
+| L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
+| L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
+| L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24 |
+| L49 | No metric shall have a tag with an id of a transfer, an account or a customer. | 24 |
+| L50 | When a waiting step gets its final answer from the consumer or the job, that app shall report how long the step waited, as a metric. | 7 |
+| L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. | 21 |
+| L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4 |
+| L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12 |
+| L44 | The reader shall answer from the database, with a user that can only read. | 16, 22 |
+| L51 | When the ledger answers with something that was saved before, and the database has a copy that commits wait for, the ledger shall answer only after that copy has it. | 19 |
+| L52 | If the reader has used all its connections, then the writer shall still be able to connect. | 16 |
 
 ## For the bank connection
 
@@ -90,7 +110,7 @@ Targets to confirm with the first measurements. The project has no traffic yet.
 | New transfers without an answer in the request carried out within 1 minute, while the ledger is up | 99.9% |
 | Oldest waiting step | under 10 minutes after an outage of up to 5 minutes ends. A longer outage takes about as long again to settle at 100 transfers a second. Past the limit of its step, a person looks |
 
-The apps only report the metrics. Alarms belong to the deployment.
+The apps only report the metrics. Alarms belong to the deployment. [The dashboard](decisions.md#the-dashboard) says which metric shows each target.
 
 ## Out of scope
 

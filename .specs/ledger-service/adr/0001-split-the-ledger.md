@@ -43,7 +43,7 @@
 - The two sides can disagree for a moment. The transfer row shows it, and a metric reports the oldest one.
 - A refused transfer uses up its quote. A new try needs a new quote.
 - A new kind of payment changes the ledger too, because it must know how to record it.
-- There is more to run: two apps, a database, Debezium and Kafka.
+- There is more to run: three apps, a database, Debezium and Kafka. [ADR 0002](0002-one-writer.md) says why the ledger has two of them.
 - Debezium must be restarted when it exits, and its slot must be watched. See rows 1g, 1h and 1k of
   [dependencies.md](../dependencies.md).
 
