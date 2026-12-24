@@ -3,6 +3,7 @@
 dependencies {
     testImplementation project(':ledger-model')
     testImplementation project(':database')
+    testImplementation project(':ledger-service')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
     testImplementation project(':scheduler')
@@ -13,6 +14,21 @@ dependencies {
     testImplementation libs.archunit
 }
 
+// The rules run once for each base package. Each run names some classes that it must find, so it cannot pass on nothing.
 test {
     systemProperty 'architecture.basePackage', basePackage
+    systemProperty 'architecture.expectedClasses',
+            'models.transfer.Transfer,TransferServiceApplication,SchedulerApplication,ExchangeRatesApplication,config.Metrics'
 }
+
+tasks.register('ledgerTest', Test) {
+    group = 'verification'
+    description = 'Checks the rules on the ledger service.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'architecture.basePackage', ledgerPackage
+    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.step.Step'
+}
+
+tasks.named('check') { dependsOn 'ledgerTest' }

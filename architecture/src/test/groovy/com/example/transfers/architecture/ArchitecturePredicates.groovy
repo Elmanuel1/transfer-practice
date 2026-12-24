@@ -16,6 +16,8 @@ import java.util.function.Predicate
 class ArchitecturePredicates {
 
     static final String BASE_PACKAGE = System.getProperty('architecture.basePackage')
+    // Every app uses this one, whatever its base package.
+    static final String DATABASE_PACKAGE = 'com.example.transfers.database'
     static final List<String> LAYERS = ['apis', 'services', 'repositories', 'models']
     static final List<String> SHARED = ['exception', 'config', 'database', 'clients']
     static final String DSL_CONTEXT = 'org.jooq.DSLContext'
@@ -96,7 +98,8 @@ class ArchitecturePredicates {
     }
 
     static final List<String> CLIENT_LIBRARIES = ['java.net.http', 'okhttp3', 'retrofit2', 'org.apache.hc', 'software.amazon.awssdk',
-                                                  'com.google.cloud', 'com.azure', 'com.stripe']
+                                                  'com.google.cloud', 'com.azure', 'com.stripe', 'io.grpc', 'com.google.protobuf',
+                                                  'com.example.ledger.generated']
 
     static final DescribedPredicate<JavaClass> VENDOR_CLIENT = javaClass('HTTP or vendor client libraries') {
         CLIENT_LIBRARIES.any { library -> it.packageName.startsWith(library) }
@@ -282,7 +285,7 @@ class ArchitecturePredicates {
         new ArchCondition<JavaMethod>('take the open DbTransaction') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
-                if (!method.rawParameterTypes.any { it.name == "${BASE_PACKAGE}.database.DbTransaction" }) {
+                if (!method.rawParameterTypes.any { it.name == "${DATABASE_PACKAGE}.DbTransaction" }) {
                     events.add(SimpleConditionEvent.violated(method, "${method.fullName} takes no DbTransaction in ${method.sourceCodeLocation}"))
                 }
             }

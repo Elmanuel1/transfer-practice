@@ -1,0 +1,67 @@
+-- Who holds an account is known by the transfer service. The ledger knows the id, and whether it stores a balance.
+CREATE TABLE accounts (
+    id   VARCHAR(64) PRIMARY KEY,
+    kind VARCHAR(16) NOT NULL,
+    CONSTRAINT known_account_kind CHECK (kind IN ('CUSTOMER', 'BANK_CLEARING', 'IN_TRANSIT', 'FEE_INCOME', 'EXCHANGE')),
+    CONSTRAINT one_id_and_kind UNIQUE (id, kind)
+);
+
+-- Each currency of a customer has its own row to lock. The balance of an account of our own is the sum of its entries.
+CREATE TABLE balances (
+    account_id       VARCHAR(64)    NOT NULL,
+    currency         CHAR(3)        NOT NULL,
+    starting_balance DECIMAL(19, 3) NOT NULL,
+    posted_balance   DECIMAL(19, 3) NOT NULL,
+    held_amount      DECIMAL(19, 3) DEFAULT 0 NOT NULL,
+    account_kind     VARCHAR(16) GENERATED ALWAYS AS ('CUSTOMER') ${stored},
+    CONSTRAINT one_balance_per_account_and_currency PRIMARY KEY (account_id, currency),
+    CONSTRAINT held_is_covered CHECK (held_amount >= 0 AND held_amount <= posted_balance),
+    CONSTRAINT only_customers_store_a_balance FOREIGN KEY (account_id, account_kind) REFERENCES accounts (id, kind)
+);
+
+-- resolves_id is unique, so a hold is posted or cancelled once, and a post is reversed once. The database works out
+-- resolved_kind, and the foreign key on it checks that a transaction resolves one of the same transfer and the right kind.
+CREATE TABLE ledger_transactions (
+    id            VARCHAR(80) PRIMARY KEY,
+    transfer_id   VARCHAR(64) NOT NULL,
+    kind          VARCHAR(16) NOT NULL,
+    resolves_id   VARCHAR(80),
+    resolved_kind VARCHAR(16)
+        GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN 'HOLD' WHEN kind = 'REVERSE' THEN 'POST' END) ${stored},
+    created_at    TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT known_kind CHECK (kind IN ('HOLD', 'POST', 'CANCEL', 'REVERSE', 'MOVE')),
+    CONSTRAINT resolves_what_its_kind_says CHECK ((kind IN ('HOLD', 'MOVE')) = (resolves_id IS NULL)),
+    CONSTRAINT resolved_once UNIQUE (resolves_id),
+    CONSTRAINT one_id_transfer_and_kind UNIQUE (id, transfer_id, kind),
+    CONSTRAINT resolves_the_same_transfer
+        FOREIGN KEY (resolves_id, transfer_id, resolved_kind) REFERENCES ledger_transactions (id, transfer_id, kind)
+);
+
+CREATE TABLE ledger_entries (
+    id                    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ledger_transaction_id VARCHAR(80)    NOT NULL REFERENCES ledger_transactions (id),
+    account_id            VARCHAR(64)    NOT NULL REFERENCES accounts (id),
+    amount                DECIMAL(19, 3) NOT NULL CHECK (amount <> 0),
+    currency              CHAR(3)        NOT NULL
+);
+
+CREATE INDEX ledger_entries_by_account ON ledger_entries (account_id, id);
+CREATE INDEX ledger_entries_by_transaction ON ledger_entries (ledger_transaction_id);
+
+-- What the ledger refused for good. A repeat gets the same answer, also when the money has arrived since.
+CREATE TABLE refused_transactions (
+    id          VARCHAR(80) PRIMARY KEY,
+    transfer_id VARCHAR(64) NOT NULL,
+    reason      VARCHAR(32) NOT NULL CHECK (reason IN ('INSUFFICIENT_FUNDS', 'CLOSED')),
+    created_at  TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+-- Our own accounts, one for each currency, and for each bank its own clearing accounts.
+INSERT INTO accounts (id, kind)
+SELECT names.prefix || currencies.code, names.kind
+FROM (VALUES ('bank_clearing_PARTNER_', 'BANK_CLEARING'),
+             ('bank_clearing_NORTH_', 'BANK_CLEARING'),
+             ('in_transit_', 'IN_TRANSIT'),
+             ('fee_income_', 'FEE_INCOME'),
+             ('exchange_', 'EXCHANGE')) AS names (prefix, kind)
+CROSS JOIN (VALUES ('CAD'), ('EUR'), ('JPY'), ('KWD'), ('USD')) AS currencies (code);

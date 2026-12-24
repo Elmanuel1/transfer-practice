@@ -67,14 +67,17 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
-- **Classes:** `LedgerGrpcController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
+- **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
   `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
 - **Statements:** lock the balances in order; find the transactions and refusals of these ids; then either update the
   balances and insert the transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when
   the insert finds the same id, the first answer is read in a new transaction
 - **Build rules:** gRPC joins the list of libraries that services must not use
-- **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then repeated; other amounts;
-  unknown account; a failure between two statements leaves nothing behind
+- **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
+- **Too little money** is a refusal only for a step that takes money. A step that finishes a hold gets an error instead,
+  so a wrong amount can never block it for good
+- **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
+  repeated; other amounts; unknown account; a failure between two statements leaves nothing behind
 
 ### 4. Ledger service: confirm and read
 

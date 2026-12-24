@@ -1,0 +1,25 @@
+// The app that records money: the ledger entries and the balances, in a database of its own. Only our own apps call it.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':ledger-model')
+    implementation project(':database')
+    implementation project(':ledger-api')
+    implementation libs.spring.boot.starter.grpc.server
+    implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.flyway
+    runtimeOnly libs.flyway.database.postgresql
+    runtimeOnly libs.postgresql
+
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.grpc.server.test
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testRuntimeOnly libs.h2
+}
+
+bootRun {
+    workingDir = rootDir
+}
