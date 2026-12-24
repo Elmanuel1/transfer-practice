@@ -124,7 +124,7 @@ reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id prim
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
 `exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. An empty `bank` means that the money stays
-inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
+inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
 the same transfer, are foreign keys on columns that the database works out itself.
