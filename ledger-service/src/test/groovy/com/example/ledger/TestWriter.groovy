@@ -25,7 +25,7 @@ class TestWriter implements AutoCloseable {
     final WriterConnection connection
     final WriterLock lock
 
-    TestWriter(long number, String url = LedgerSpecification.POSTGRES.getJdbcUrl('postgres', 'postgres')) {
+    TestWriter(long number, String url = LedgerSpecification.POSTGRES.getJdbcUrl(LedgerDatabase.APP, 'postgres')) {
         this.number = number
         def settings = new DataSourceProperties(url: url)
         connection = new WriterConnection(settings, LIMITS, number)

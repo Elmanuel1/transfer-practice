@@ -13,6 +13,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew :transfer-service:bootRun   # the API, which also creates the tables
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
+./gradlew :ledger-migrations:bootRun   # creates the tables of the ledger, and exits
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
 ./gradlew test                        # tests and architecture rules
 ./gradlew spotlessApply               # fix imports and whitespace
@@ -28,6 +29,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
+| `ledger-migrations` | The app that creates and changes the tables of the ledger, and exits. It runs before `ledger-service` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
@@ -39,7 +41,26 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own, and creates its tables. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+its own, and `ledger-migrations` creates the tables, see [below](#the-database-of-the-ledger). It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+
+## The database of the ledger
+
+Nobody edits a balance by hand: each app has its own database user, and everybody else has no access.
+
+| User | Can |
+|---|---|
+| `ledger_migrations` | own the tables, so create and change them. Only `ledger-migrations` uses it |
+| `ledger_service` | read, insert what it records, and change the amount of a balance. It cannot delete, or change a table |
+
+An administrator of PostgreSQL creates both users once, in an empty database, and sets their passwords:
+
+```bash
+psql -d ledger -f ledger-migrations/setup.sql -c '\password ledger_migrations' -c '\password ledger_service'
+```
+
+Each app takes its user from `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`. No permission stops an
+administrator, or a person who has the password of an app, so keep both away from daily work. A wrong balance is corrected
+with a migration that was reviewed.
 
 ## What fails the build
 

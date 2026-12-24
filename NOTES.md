@@ -17,8 +17,8 @@ The database is PostgreSQL. Without its address no app starts. The first start o
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
 `users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
-The tests of `ledger-service` start a PostgreSQL 17 of their own, without Docker. It runs on Linux with an Intel or AMD processor and on Macs with an Apple
-processor. Another system needs its own `embedded-postgres-binaries` in `ledger-service/build.gradle`.
+The tests of `ledger-service` and `ledger-migrations` start a PostgreSQL 17 of their own, without Docker. It runs on Linux with an Intel or AMD processor and on Macs with an Apple
+processor. Another system needs its own `embedded-postgres-binaries` in the `build.gradle` of both.
 
 The tests of the other apps run on H2, which accepts almost the same SQL. The one difference is a Flyway placeholder, `stored`.
 They also run on PostgreSQL, one app at a time, each against an empty database:

@@ -15,12 +15,9 @@ dependencies {
         // The one connection of the writer has the lock, so there is no pool.
         exclude group: 'com.zaxxer'
     }
-    implementation(libs.spring.boot.starter.flyway) {
-        exclude group: 'com.zaxxer'
-    }
-    runtimeOnly libs.flyway.database.postgresql
 
     testImplementation libs.spock.spring
+    testImplementation libs.flyway.database.postgresql
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
     // Without its own list of PostgreSQL programs, which leaves out newer Macs and has systems that nobody uses here.
@@ -33,4 +30,10 @@ dependencies {
 
 bootRun {
     workingDir = rootDir
+}
+
+// The tests create the users and the tables with the files of the migrations.
+test {
+    inputs.file(rootProject.file('ledger-migrations/setup.sql'))
+    inputs.dir(rootProject.file('ledger-migrations/src/main/resources/db'))
 }

@@ -50,6 +50,7 @@ class WriterSpec extends LedgerSpecification {
 
     def setup() {
         JDBC.sql("CREATE DATABASE $name").update()
+        LedgerDatabase.createTables(POSTGRES, name)
         dataSource = POSTGRES.getDatabase('postgres', name)
         jdbc = JdbcClient.create(dataSource)
     }
@@ -459,7 +460,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private String url(int port) {
-        POSTGRES.getJdbcUrl('postgres', name).replace(":$POSTGRES.port/", ":$port/")
+        POSTGRES.getJdbcUrl(LedgerDatabase.APP, name).replace(":$POSTGRES.port/", ":$port/")
     }
 
     private TestApp start(String url, Class<?>... extra) {

@@ -3,6 +3,7 @@
 dependencies {
     testImplementation project(':ledger-model')
     testImplementation project(':database')
+    testImplementation project(':ledger-migrations')
     testImplementation project(':ledger-service')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
@@ -28,7 +29,7 @@ tasks.register('ledgerTest', Test) {
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform()
     systemProperty 'architecture.basePackage', ledgerPackage
-    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest'
+    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,LedgerMigrationsApplication,services.ledger.LedgerService,models.ledger.LedgerRequest'
 }
 
 tasks.named('test') { dependsOn 'ledgerTest' }

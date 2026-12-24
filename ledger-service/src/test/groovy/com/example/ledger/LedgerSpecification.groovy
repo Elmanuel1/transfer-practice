@@ -16,7 +16,6 @@ import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import javax.sql.DataSource
-import java.time.Duration
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -31,11 +30,11 @@ abstract class LedgerSpecification extends Specification {
             OutsideAccount.newBuilder().setName('Bob').setBank('Bobs bank').setAccountNumber('0123456789').build()
 
     // One server for all the tests of this module. It stops when the JVM ends, and a later run stops one that a killed JVM left.
-    static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start()
+    static final EmbeddedPostgres POSTGRES = LedgerDatabase.start()
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
-        settings.add('spring.datasource.url') { POSTGRES.getJdbcUrl('postgres', 'postgres') }
+        settings.add('spring.datasource.url') { POSTGRES.getJdbcUrl(LedgerDatabase.APP, 'postgres') }
     }
 
     @LocalGrpcServerPort
