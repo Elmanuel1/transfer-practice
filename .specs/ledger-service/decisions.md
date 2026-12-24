@@ -75,16 +75,21 @@ The status and the step together say what is waiting and what it becomes. Transf
 | `POST` | `RETURNED` | Saved. `POST` stays, and `REVERSE` follows it |
 | `POST`, `CANCEL`, `REVERSE` | any other | The same as today once the step is done |
 
+The check that the transfer belongs to this bank comes first. Otherwise it is `404`, as today.
+
 ### Answers of the ledger
 
 | Answer | Meaning | The transfer |
 |---|---|---|
 | recorded | done now or before | moves on |
 | refused | too little money, or withdrawn before | `REJECTED` |
-| error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric. A person must act. It is never withdrawn |
+| error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric. A person must act |
 | none | too late, or not reachable | keeps waiting, and is tried again |
 
 When a step is withdrawn that was refused before, the first reason stays.
+
+An error ends the message: no other try follows, so the step is not withdrawn. The customer's request answers as when
+there is no answer.
 
 ## Retries
 

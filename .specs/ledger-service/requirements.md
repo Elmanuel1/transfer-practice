@@ -24,16 +24,16 @@ money: `HOLD`, or `MOVE` for a transfer that was not scheduled. A *round* is one
 | L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
 | L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
 | L14 | If a step is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
-| L15 | If a first step arrives after it was withdrawn, then the ledger shall refuse it. | 4 |
+| L15 | If a first step that was never recorded arrives after it was withdrawn, then the ledger shall refuse it. | 4 |
 | L16 | When the ledger withdraws a step that it had held, it shall release the whole hold, also the fee. | 4 |
 | L17 | If the ledger does not answer, then the transfer service shall answer `503` to account and quote requests. | 13 |
-| L18 | The scheduler shall report the age of the oldest waiting step as a metric, so that it is there when the consumer is down. | 7 |
+| L18 | The scheduler shall report the age of the oldest waiting step as a metric, so that it is there when the consumer is down. The consumer shall count the rounds without an answer. | 7 |
 | L19 | The message to Kafka shall have only the id and the step of the transfer. | 8 |
 | L20 | If Kafka, Debezium or the consumer stops, then every waiting step shall be carried out after it runs again, as long as Debezium's slot exists. | 8 |
 | L21 | Each app shall use its own database user, which cannot change the schema, drop or delete. | 15 |
 | L22 | The migrations shall run as their own process, before the apps. | 15 |
-| L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, write an `ERROR` log and count it in a metric. | 13 |
-| L24 | If a bank reports an event before the first step or `HOLD_PAYOUT` is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
+| L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, not try the step again, write an `ERROR` log and count it in a metric. | 13 |
+| L24 | If a bank reports an event of its own transfer before the first step or `HOLD_PAYOUT` is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
 | L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
 | L26 | When a withdrawal is repeated, or follows a refusal, the ledger shall give the first answer again and change nothing. | 4 |
 

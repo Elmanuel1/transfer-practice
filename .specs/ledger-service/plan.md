@@ -58,12 +58,15 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `ledger-service` with its own database. `V1` creates `accounts`, `balances`, `ledger_transactions`,
   `ledger_entries`, `refused_transactions`, and our own accounts
 - **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
-  names until 13 and 14. The architecture rules run once for each base package
+  names until 13 and 14
+- **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
+  rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
+- **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerGrpcController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
   `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
 - **Statements:** lock the balances in order; find the transactions and refusals of these ids; then either update the
   balances and insert the transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when
-  the insert finds the same id, the first answer is read
+  the insert finds the same id, the first answer is read in a new transaction
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Tests:** the same step twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then repeated; other amounts;
   unknown account; a failure between two statements leaves nothing behind
@@ -217,4 +220,4 @@ timer, so it does not fit a consumer.
 | Industry practice | PASS. One departure, with its reason, in the [ADR](adr/0001-split-the-ledger.md) |
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
-| A separate reviewer, against the code | 20 findings, 4 of them serious. All are fixed in this text |
+| A separate reviewer, against the code | Two rounds, 26 findings, all fixed in this text |
