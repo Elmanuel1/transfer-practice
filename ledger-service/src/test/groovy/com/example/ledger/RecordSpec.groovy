@@ -309,7 +309,7 @@ class RecordSpec extends LedgerSpecification {
         'cancel' | 'post'
     }
 
-    def "#what is an error, and it is not remembered as a refusal"() {
+    def "#what is an error, and it is not saved as a refusal"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         record(earlier.call(alice, bob))

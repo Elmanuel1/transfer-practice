@@ -10,6 +10,6 @@ public sealed interface LedgerAnswer {
     /** Final, also when the money arrives later. */
     record Refused(RefusalReason reason) implements LedgerAnswer {}
 
-    /** Nothing changed, and nothing is remembered. */
+    /** Nothing changed, and nothing is cached. */
     record Wrong(WrongRequestException cause) implements LedgerAnswer {}
 }

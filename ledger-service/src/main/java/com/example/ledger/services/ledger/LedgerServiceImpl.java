@@ -2,7 +2,7 @@ package com.example.ledger.services.ledger;
 
 import com.example.ledger.database.WriterLock;
 import com.example.ledger.models.accountbalance.BalanceChange;
-import com.example.ledger.models.accountbalance.RememberedBalances;
+import com.example.ledger.models.accountbalance.CachedBalances;
 import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRecords;
@@ -28,21 +28,21 @@ class LedgerServiceImpl implements LedgerService {
     private final AccountBalanceService balances;
 
     @Override
-    public List<LedgerAnswer> recordAll(WriterLock lock, RememberedBalances remembered, List<LedgerRequest> requests) {
+    public List<LedgerAnswer> recordAll(WriterLock lock, CachedBalances cached, List<LedgerRequest> requests) {
         Set<String> transferIds = requests.stream().map(LedgerRequest::transferId).collect(Collectors.toSet());
         Set<AccountBalanceId> namedCustomers =
                 requests.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
         try {
             Batch saved = lock.commit(tx -> {
                 // Before the records, so that a balance which another writer changes in between makes this save fail.
-                remembered.addAll(balances.findAll(remembered.missing(namedCustomers)));
+                cached.addAll(balances.findAll(cached.missing(namedCustomers)));
                 LedgerRecords savedEarlier = ledger.findByTransferIds(transferIds);
                 Set<AccountBalanceId> customers = new HashSet<>(namedCustomers);
                 customers.addAll(savedEarlier.customers());
-                remembered.addAll(balances.findAll(remembered.missing(customers)));
+                cached.addAll(balances.findAll(cached.missing(customers)));
 
                 // Works out in memory what each request changes.
-                Batch batch = new Batch(savedEarlier, remembered.of(customers));
+                Batch batch = new Batch(savedEarlier, cached.of(customers));
                 for (LedgerRequest request : requests) {
                     batch.add(request);
                 }
@@ -57,7 +57,7 @@ class LedgerServiceImpl implements LedgerService {
                 }
                 return batch;
             });
-            remembered.addAll(
+            cached.addAll(
                     saved.balanceChanges().stream().map(BalanceChange::after).toList());
             saved.newTransactions().stream()
                     .collect(Collectors.groupingBy(
@@ -68,7 +68,7 @@ class LedgerServiceImpl implements LedgerService {
                             "Refused {}, because of {}", refusal.transaction().id(), refusal.reason()));
             return saved.answers();
         } catch (RuntimeException failed) {
-            remembered.clear();
+            cached.clear();
             throw failed;
         }
     }

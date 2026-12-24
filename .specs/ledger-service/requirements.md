@@ -44,14 +44,14 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
-| L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
+| L34 | If a balance is not what the ledger read or cached, then the ledger shall save nothing of that group. | 18 |
 | L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |
 | L36 | While a copy of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
 | L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
 | L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |
-| L39 | The ledger shall remember a balance only after a commit, and forget all when a save fails or the lock is lost. | 20 |
+| L39 | The ledger shall cache a balance only after a commit, and clear the cache when a save fails or the lock is lost. | 20 |
 | L40 | If a group cannot be saved after 3 tries, then the ledger shall save its requests one at a time. | 21 |
-| L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
+| L41 | If a save ends with an error of Java, then the app shall fail its calls and free the lock. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
 | L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
 | L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24 |

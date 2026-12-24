@@ -1,5 +1,6 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.config.WriterSizes;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRequest;
@@ -15,75 +16,59 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
-/** The requests that wait for the writer. It takes them only while this copy is the writer, and the health check says so. */
+/** The requests that wait to be saved. It is open only while this copy is the writer, and the health check says so. */
 @Component
-class LedgerQueue {
+class LedgerQueue implements AutoCloseable {
 
-    record Waiting(LedgerRequest request, CompletableFuture<LedgerAnswer> answer) {
-
-        /** Does nothing when the caller has its answer already. */
-        void fail(Status status) {
-            answer.completeExceptionally(status.asRuntimeException());
-        }
-    }
-
-    /** Closing it fails all that wait, and each new one. */
-    interface Open extends AutoCloseable {
-        @Override
-        void close();
-    }
-
-    static final int CAPACITY = 10_000;
-    private static final int GROUP = 500;
     private static final Status NOT_THE_WRITER = Status.UNAVAILABLE.withDescription("This copy is not the writer");
     private static final Status FULL = Status.UNAVAILABLE.withDescription("Too many requests wait");
 
-    private final BlockingQueue<Waiting> waiting = new ArrayBlockingQueue<>(CAPACITY);
+    private final BlockingQueue<WaitingRequest> waiting;
+    private final int batchSize;
     private final HealthStatusManager health;
-    private volatile boolean isOpen;
+    private boolean isOpen;
 
-    LedgerQueue(HealthStatusManager health) {
+    LedgerQueue(WriterSizes sizes, HealthStatusManager health) {
+        waiting = new ArrayBlockingQueue<>(sizes.queueSize());
+        batchSize = sizes.batchSize();
         this.health = health;
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
     }
 
-    CompletableFuture<LedgerAnswer> add(LedgerRequest request) {
-        Waiting added = new Waiting(request, new CompletableFuture<>());
+    synchronized LedgerQueue open() {
+        isOpen = true;
+        health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.SERVING);
+        return this;
+    }
+
+    synchronized CompletableFuture<LedgerAnswer> add(LedgerRequest request) {
         if (!isOpen) {
-            added.fail(NOT_THE_WRITER);
-            return added.answer();
+            return CompletableFuture.failedFuture(NOT_THE_WRITER.asRuntimeException());
         }
+        WaitingRequest added = new WaitingRequest(request, new CompletableFuture<>());
         if (!waiting.offer(added)) {
-            added.fail(FULL);
-        }
-        // Looks again after it has joined: the queue may have been closed and emptied just before.
-        if (!isOpen) {
-            waiting.remove(added);
-            added.fail(NOT_THE_WRITER);
+            return CompletableFuture.failedFuture(FULL.asRuntimeException());
         }
         return added.answer();
     }
 
-    Open open() {
-        isOpen = true;
-        health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.SERVING);
-        return () -> {
-            isOpen = false;
-            health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
-            List<Waiting> left = new ArrayList<>();
-            waiting.drainTo(left);
-            left.forEach(one -> one.fail(NOT_THE_WRITER));
-        };
+    /** Waits this long for the first one, and is empty when none came. */
+    WaitingBatch takeBatch(Duration patience) throws InterruptedException {
+        List<WaitingRequest> batch = new ArrayList<>();
+        WaitingRequest first = waiting.poll(patience.toNanos(), TimeUnit.NANOSECONDS);
+        if (first != null) {
+            batch.add(first);
+            waiting.drainTo(batch, batchSize - 1);
+        }
+        return new WaitingBatch(batch);
     }
 
-    /** Waits this long for the first one, and is empty when none came. */
-    WaitingGroup takeGroup(Duration patience) throws InterruptedException {
-        Waiting first = waiting.poll(patience.toNanos(), TimeUnit.NANOSECONDS);
-        if (first == null) {
-            return new WaitingGroup(List.of());
-        }
-        List<Waiting> group = new ArrayList<>(List.of(first));
-        waiting.drainTo(group, GROUP - 1);
-        return new WaitingGroup(group);
+    @Override
+    public synchronized void close() {
+        isOpen = false;
+        health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
+        List<WaitingRequest> left = new ArrayList<>();
+        waiting.drainTo(left);
+        new WaitingBatch(left).fail(NOT_THE_WRITER);
     }
 }
