@@ -192,7 +192,7 @@ which can be in a repository of its own. It imports the library, and adds only t
 | the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
 | the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
 | the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
-| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank can block an id |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank can block an id, cancel a payment, or neither |
 
 - **Our answers** are paid, failed, in progress, "does not have it", and blocked. The library knows only these.
 - **The project implements one interface,** `BankTranslator`. It calls nothing, saves nothing and decides nothing.
@@ -238,7 +238,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | paid | saves "paid", and that is final |
 | failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
-| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it asks the bank to block the id. Once blocked, it saves "not paid". No answer to that counts as nothing |
+| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it asks the bank to [block the id](#blocking-an-id), if the bank can. Once that is confirmed, it saves "not paid". No answer to that counts as nothing |
 
 ### When "not found" is trusted
 
@@ -260,6 +260,20 @@ Every retry is the same: **wait 3 minutes, check, then send.** With a bank that 
 - **The proxy always asks before it sends again,** so it never sends twice only because an answer was missing.
 - **A setting longer than the 30 minutes of the bank step** still holds. A person is told at 30 minutes, and the polling goes on.
 
+### Blocking an id
+
+To block an id means that it can never be paid any more. There are two places for it.
+
+| Where | Who has it | How |
+|---|---|---|
+| Between the transfer service and the proxy | always, in the library | The transfer service asks the proxy to block an id. The proxy looks and blocks in one transaction, also when it never saw the id. A `SEND` that comes later is refused |
+| Between the proxy and the bank | a setting of each bank | `BLOCK`: the bank can refuse an id. `CANCEL`: it can cancel a payment that is not paid yet. `NONE`: neither |
+
+- **Our own block works only before the first send.** When the payment was sent already, the proxy does not block it. It answers
+  with what it knows, and the transfer waits for the result.
+- **At the bank,** a block or a cancel counts only when the bank confirms it. Then the proxy saves "not paid".
+- **With `NONE`,** the proxy stops sending and goes on polling, and a person checks before the hold is released.
+
 ### Rules for the result
 
 - **The first final result wins.** A later answer that disagrees changes nothing. It is saved, with an `ERROR` log and a metric,
@@ -278,7 +292,6 @@ Every retry is the same: **wait 3 minutes, check, then send.** With a bank that 
   protects us there. **Accepted risk:** such a bank says "not found" after its time has passed, and is wrong. Then it can pay
   twice, and we have to get the second payment back. Signal: two payments for one id in the settlement report. The remedy is a
   longer time for that bank.
-- **A bank that cannot block an id:** a person checks before the hold is released.
 - **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. So both alerts come well
   before that. See [dependencies.md](dependencies.md#instant-payments).
 
