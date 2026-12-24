@@ -44,6 +44,7 @@ abstract class LedgerSpecification extends Specification {
     @Autowired
     DataSource dataSource
 
+    volatile boolean racing
     ManagedChannel channel
     LedgerGrpc.LedgerBlockingStub ledger
     String transfer = "tr_${NEXT.incrementAndGet()}"
@@ -72,13 +73,13 @@ abstract class LedgerSpecification extends Specification {
         send(request(asked))
     }
 
-    /** Sends a call that fails again, as a real caller does. */
+    /** Sends a call that fails again, as a real caller does, but only while several are sent at once. */
     Answer send(RecordRequest request) {
         for (int attempt = 1; ; attempt++) {
             try {
                 return ledger.record(request).answer
             } catch (StatusRuntimeException failed) {
-                if (attempt == 100) {
+                if (!racing || attempt == 100) {
                     throw failed
                 }
             }
@@ -153,9 +154,10 @@ abstract class LedgerSpecification extends Specification {
                 .query(String).list() == []
     }
 
-    static <T> List<T> atOnce(int copies, Closure<T> call) {
+    <T> List<T> atOnce(int copies, Closure<T> call) {
         def ready = new CountDownLatch(copies)
         def pool = Executors.newFixedThreadPool(copies)
+        racing = true
         try {
             def work = (0..<copies).collect { index ->
                 { ->
@@ -166,6 +168,7 @@ abstract class LedgerSpecification extends Specification {
             }
             return pool.invokeAll(work)*.get()
         } finally {
+            racing = false
             pool.shutdownNow()
         }
     }

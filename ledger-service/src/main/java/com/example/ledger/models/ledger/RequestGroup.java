@@ -1,10 +1,13 @@
 package com.example.ledger.models.ledger;
 
+import com.example.ledger.exception.InvalidLedgerRequestException;
+import com.example.ledger.exception.InvalidLedgerRequestException.Field;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.exception.WrongRequestException;
 import com.example.ledger.models.accountbalance.BalanceChange;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +21,9 @@ import java.util.stream.Collectors;
 
 /** Works out requests in memory, one after the other. Each one sees what those before it did. */
 public final class RequestGroup {
+
+    // The tables hold 16 digits before the point. One balance above that would fail the whole group.
+    private static final BigDecimal TOO_LARGE = BigDecimal.TEN.pow(16);
 
     private final Map<AccountBalanceId, AccountBalance> balancesBefore;
     private final Map<AccountBalanceId, AccountBalance> balances;
@@ -74,6 +80,12 @@ public final class RequestGroup {
                 wanted.all().forEach(transaction -> refusals.add(new RefusedTransaction(transaction, reason)));
                 answers.add(new LedgerAnswer.Refused(reason));
                 return;
+            }
+            for (AccountBalance balance : after) {
+                if (balance.posted().compareTo(TOO_LARGE) >= 0) {
+                    throw new InvalidLedgerRequestException(
+                            Field.AMOUNT, balance.posted().toPlainString());
+                }
             }
             after.forEach(balance -> balances.put(balance.id(), balance));
             customersOfRecorded.addAll(customers);

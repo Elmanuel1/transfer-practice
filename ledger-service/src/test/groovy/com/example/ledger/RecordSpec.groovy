@@ -590,7 +590,7 @@ class RecordSpec extends LedgerSpecification {
         recorded() == ['HOLD']
     }
 
-    def "20 of the same payout at once, which locks no balance, are recorded once"() {
+    def "20 of the same payout at once are recorded once"() {
         given:
         record(holdSent: sent(newAccount(USD: 100), 40, 1))
 
@@ -634,7 +634,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [100, 90]
     }
 
-    def "transfers in opposite directions at once do not block each other"() {
+    def "transfers in opposite directions at once are all recorded, when those that fail are sent again"() {
         given:
         def (alice, bob) = [newAccount(USD: 1000), newAccount(USD: 1000)]
         def requests = (0..19).collect { number ->
