@@ -1,0 +1,26 @@
+// javac has no -Werror for a single lint category, so its output is read instead: a call to an API marked for removal
+// fails the compile. settings.gradle applies this script, so an edit to build.gradle does not change the class loader
+// that is part of every compileJava cache key.
+
+gradle.beforeProject { project ->
+    project.tasks.withType(JavaCompile).configureEach {
+        def ownFiles = project.projectDir.absolutePath + File.separator
+        // javac stops printing warnings after 100 by default, which could hide a removal.
+        options.compilerArgs += ['-Xmaxwarns', '10000']
+        doFirst {
+            def removals = new File(temporaryDir, 'removal-warnings.txt')
+            removals.delete()
+            logging.addStandardErrorListener { output ->
+                output.toString().readLines()
+                        .findAll { it.startsWith(ownFiles) && it.contains('warning: [removal]') }
+                        .each { removals << it + '\n' }
+            }
+        }
+        doLast {
+            def removals = new File(temporaryDir, 'removal-warnings.txt')
+            if (removals.exists()) {
+                throw new GradleException("Calls to APIs marked for removal:\n${removals.text}")
+            }
+        }
+    }
+}

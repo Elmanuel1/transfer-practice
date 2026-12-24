@@ -1,0 +1,19 @@
+// Every configuration resolves to the versions in gradle.lockfile, and gradle/verification-metadata.xml holds the
+// SHA-256 of every artifact. README.md has the command that rewrites both after a dependency change.
+
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode = LockMode.STRICT
+}
+
+tasks.register('resolveAndLockAll') {
+    group = 'help'
+    description = 'Resolves every configuration so --write-locks records all of them.'
+    notCompatibleWithConfigurationCache('resolves the configurations at execution time')
+    doFirst {
+        assert gradle.startParameter.writeDependencyLocks : "$path only runs with --write-locks"
+    }
+    doLast {
+        configurations.findAll { it.canBeResolved }.each { it.resolve() }
+    }
+}
