@@ -16,7 +16,7 @@ CREATE TABLE balances (
     starting_balance DECIMAL(19, 3) NOT NULL,
     posted_balance   DECIMAL(19, 3) NOT NULL,
     held_amount      DECIMAL(19, 3) DEFAULT 0 NOT NULL,
-    account_kind     VARCHAR(16) GENERATED ALWAYS AS ('CUSTOMER') ${stored},
+    account_kind     VARCHAR(16) GENERATED ALWAYS AS ('CUSTOMER') STORED,
     CONSTRAINT one_balance_per_account_and_currency PRIMARY KEY (account_id, currency),
     CONSTRAINT held_is_covered CHECK (held_amount >= 0 AND held_amount <= posted_balance),
     CONSTRAINT only_customers_store_a_balance FOREIGN KEY (account_id, account_kind) REFERENCES accounts (id, kind)
@@ -31,7 +31,7 @@ CREATE TABLE ledger_transactions (
     kind                         VARCHAR(16) NOT NULL,
     parent_ledger_transaction_id VARCHAR(80),
     parent_kind                  VARCHAR(16)
-        GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN 'HOLD' WHEN kind = 'REVERSE' THEN 'POST' END) ${stored},
+        GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN 'HOLD' WHEN kind = 'REVERSE' THEN 'POST' END) STORED,
     created_at                   TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT known_kind CHECK (kind IN ('HOLD', 'POST', 'CANCEL', 'REVERSE', 'MOVE')),
     CONSTRAINT parent_fits_the_kind CHECK ((kind IN ('HOLD', 'MOVE')) = (parent_ledger_transaction_id IS NULL)),

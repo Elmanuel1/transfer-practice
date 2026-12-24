@@ -3,10 +3,13 @@ package com.example.ledger
 import com.example.ledger.generated.*
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 
 import javax.sql.DataSource
@@ -18,6 +21,14 @@ abstract class LedgerSpecification extends Specification {
 
     static final AtomicInteger NEXT = new AtomicInteger()
     static final String BANK = 'PARTNER'
+
+    // One server for all the tests of this module. It stops with the JVM.
+    static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.start()
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry settings) {
+        settings.add('spring.datasource.url') { POSTGRES.getJdbcUrl('postgres', 'postgres') }
+    }
 
     @LocalGrpcServerPort
     int port
