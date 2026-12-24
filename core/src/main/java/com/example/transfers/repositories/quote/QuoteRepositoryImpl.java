@@ -19,7 +19,7 @@ class QuoteRepositoryImpl implements QuoteRepository {
             """
             SELECT id, idempotency_key, account_id, amount, currency, receiver_account_id, receiver_name,
                    receiver_account_number, receiver_bank, received_currency, payment_date,
-                   max_rate_change_percent, message, bank, fee, exchange_rate, received_amount, expires_at
+                   max_rate_change_percent, message, omitted_fields, bank, fee, exchange_rate, received_amount, expires_at
             FROM quotes
             """;
 
@@ -54,11 +54,11 @@ class QuoteRepositoryImpl implements QuoteRepository {
                             """
                             INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id,
                                                 receiver_name, receiver_account_number, receiver_bank, received_currency,
-                                                payment_date, max_rate_change_percent, message, bank, fee,
+                                                payment_date, max_rate_change_percent, message, omitted_fields, bank, fee,
                                                 exchange_rate, received_amount, expires_at)
                             VALUES (:id, :idempotencyKey, :accountId, :amount, :currency, :receiverAccountId,
                                     :receiverName, :receiverAccountNumber, :receiverBank, :receivedCurrency,
-                                    :paymentDate, :maxRateChangePercent, :message, :bank, :fee,
+                                    :paymentDate, :maxRateChangePercent, :message, :omittedFields, :bank, :fee,
                                     :exchangeRate, :receivedAmount, :expiresAt)
                             """)
                     .paramSource(QuoteRow.from(quote))

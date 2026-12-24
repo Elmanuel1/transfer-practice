@@ -24,7 +24,7 @@ class Samples {
     }
 
     static Quote quote(TransferOrder order, Price price, Bank bank = Bank.PARTNER, Instant expiresAt = Instant.EPOCH) {
-        new Quote('qt', 'key', bank, order, price, expiresAt)
+        new Quote('qt', 'key', bank, order, order, price, expiresAt)
     }
 
     static AccountBalance balance(BigDecimal posted, BigDecimal held, Currency currency = USD) {

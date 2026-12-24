@@ -8,7 +8,7 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 `exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`,
 and `ExchangeRateJob` is in `exchange-rates`.
 
-1. `core/src/main/resources/db/migration/V1` to `V18`: the nine tables, and the constraints that hold when code is wrong.
+1. `core/src/main/resources/db/migration/V1` to `V19`: the nine tables, and the constraints that hold when code is wrong.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.
@@ -158,6 +158,11 @@ first gets the row, the second waits. When the first commits, the second reads t
 The sending account, on creating a quote. Callers choose their own references, so two of them can pick the same one,
 and both quotes are real. Amount, both currencies and counterparty are compared, not part of the key. If they were
 part of it, a retry with a changed amount would give a second quote instead of `422`.
+
+**The repeat leaves out the payment date. Is it the same request?**
+Only when the first one left it out too. No date means today, so after a first request for next week it asks for something
+else, and gets `422`. The quote stores the date we filled in, and `omitted_fields` says that the customer did not send it. So a
+repeat without a date still matches after midnight. The received currency and the limit on the rate work the same way.
 
 **Two services send for the same account with the same reference. What happens?**
 They clash: the same body looks like a retry, and another body is `422`. The key then needs the calling service in its

@@ -163,6 +163,19 @@ class InternalTransferApiSpec extends ApiSpecification {
         createQuote(order(from, 100), key).status == 422
     }
 
+    def "a repeat that leaves out the currency of the receiver is refused, because it asks for another one"() {
+        given:
+        def to = newAccount(0)
+        addBalance(to, 0, 'EUR')
+        def body = order(newAccount(1000), 100) + [counterparty: [accountId: to]]
+        def key = UUID.randomUUID().toString()
+
+        expect:
+        createQuote(body + [receivedCurrency: 'EUR'], key).body.receivedCurrency == 'EUR'
+        createQuote(body, key).status == 422
+        createQuote(body).body.receivedCurrency == 'USD'
+    }
+
     def "a bank cannot report on a quote, or on a transfer inside"() {
         given:
         def from = newAccount(1000)

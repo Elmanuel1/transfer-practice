@@ -46,8 +46,8 @@ class UpgradeSpec extends ApiSpecification {
         then:
         rows('SELECT a.id, u.street FROM "upgrade".accounts a JOIN "upgrade".users u ON u.id = a.user_id ORDER BY a.id') ==
                 [['a', '1 Street'], ['b', '2 Street']]
-        rows('SELECT id, receiver_account_id, receiver_name, receiver_account_number FROM "upgrade".quotes ORDER BY id') ==
-                [['in', 'b', null, null], ['out', null, 'Ada', 'DE1']]
+        rows('SELECT id, receiver_account_id, receiver_name, receiver_account_number, omitted_fields FROM "upgrade".quotes ORDER BY id') ==
+                [['in', 'b', null, null, ''], ['out', null, 'Ada', 'DE1', '']]
         rows('SELECT account_id FROM "upgrade".ledger_entries ORDER BY id') ==
                 [['a'], ['bank_clearing_NORTH_USD'], ['a'], ['in_transit_USD']]
     }

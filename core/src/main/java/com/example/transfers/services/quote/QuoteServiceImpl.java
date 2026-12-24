@@ -50,6 +50,7 @@ class QuoteServiceImpl implements QuoteService {
                 "qt_" + UUID.randomUUID(),
                 idempotencyKey,
                 bank,
+                order,
                 complete,
                 Price.of(complete, findExchangeRate(complete, now), rules.feeRate()),
                 rules.quoteExpiry(now));

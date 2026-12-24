@@ -28,8 +28,9 @@ It says what the sender pays and what the receiver gets.
 - `message` can be left out. It is a text for the receiver, such as `Invoice 123`, of at most 140 characters.
 - An account can send to itself in another currency: that is an exchange.
 - A key belongs to the sending account, so two accounts can use the same key. For one account, the same key with the
-  same body returns the first quote, and with another body it is `422`. A copy that arrives at the same moment can get
-  `409`: sent again, it returns the first quote.
+  same body returns the first quote, and with another body it is `422`. A body that leaves out a field which the first one
+  had, or adds one, is another body, also when the value is the one we would fill in. A copy that arrives at the same
+  moment can get `409`: sent again, it returns the first quote.
 - `400` for a missing key, an invalid body, a currency we do not have, or too many decimals for the currency. `404`
   when an account is unknown, so a mistyped account id never goes to a bank. `422` for a currency the account does not
   hold, the same account and currency twice, a currency pair without a rate, a payment date that has passed or is too

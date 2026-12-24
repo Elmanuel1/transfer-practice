@@ -253,14 +253,14 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         1.234 | 400
     }
 
-    def "the same key with another limit is refused, and without one it returns the first quote"() {
+    def "the same key with the same limit returns the first quote, and with another one or none it is refused"() {
         given:
         def body = order(newAccount(1000), 100)
         def first = createQuote(body + [maxRateChangePercent: 5], 'limit').body
 
         expect:
         createQuote(body + [maxRateChangePercent: 5.0], 'limit').body == first
-        createQuote(body, 'limit').body == first
+        createQuote(body, 'limit').status == 422
         createQuote(body + [maxRateChangePercent: 6], 'limit').status == 422
     }
 

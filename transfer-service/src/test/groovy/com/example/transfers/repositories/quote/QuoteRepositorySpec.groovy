@@ -22,8 +22,8 @@ class QuoteRepositorySpec extends ApiSpecification {
         given:
         def account = newAccount(1000)
         def order = Samples.order(account, 300, Samples.ADA, null, LocalDate.EPOCH)
-        def first = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, new Price(3, 1.0, 300, USD), Instant.EPOCH)
-        def copy = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, first.price(), Instant.EPOCH)
+        def first = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, new Price(3, 1.0, 300, USD), Instant.EPOCH)
+        def copy = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, first.price(), Instant.EPOCH)
         quotes.insert(first)
 
         when:
@@ -32,6 +32,9 @@ class QuoteRepositorySpec extends ApiSpecification {
         then:
         def refused = thrown(RequestInProgressException)
         refused.message == 'A request with idempotency key key is being handled, send it again'
-        quotes.findByAccountIdAndIdempotencyKey(account, 'key').get().id() == first.id()
+        with(quotes.findByAccountIdAndIdempotencyKey(account, 'key').get()) {
+            id() == first.id()
+            requested() == order
+        }
     }
 }

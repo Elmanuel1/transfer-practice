@@ -31,9 +31,6 @@ public record TransferOrder(
     public TransferOrder {
         amount = currency.exact(amount);
         maxRateChangePercent = maxRateChangePercent == null ? null : maxRateChangePercent.setScale(2);
-        if (receivedCurrency == null && counterparty instanceof Counterparty.Outside) {
-            receivedCurrency = currency;
-        }
     }
 
     /** One calendar for everyone: the day in UTC. */
@@ -41,14 +38,14 @@ public record TransferOrder(
         return LocalDate.ofInstant(now, ZoneOffset.UTC);
     }
 
-    /** Known at once for someone outside. For one of our accounts, {@link #receivedBy} comes first. */
+    /** Known once {@link #completed} filled it in. For one of our accounts, {@link #receivedBy} comes first. */
     public Currency payoutCurrency() {
-        return Objects.requireNonNull(receivedCurrency, "The receiving account has not set the currency yet");
+        return Objects.requireNonNull(receivedCurrency, "The received currency is not filled in yet");
     }
 
     /**
-     * Fills in what the customer left open. Without a payment date, it is today. The default limit on the rate counts
-     * only when the rate can still move.
+     * Fills in what the customer did not send. Someone outside then receives the sender's currency. Without a payment date, it
+     * is today. The default limit on the rate counts only when the rate can still move.
      */
     public TransferOrder completed(TransferRules rules, Instant now) {
         LocalDate today = dayOf(now);
@@ -57,8 +54,11 @@ public record TransferOrder(
         if (date.isBefore(today) || date.isAfter(latestAllowed)) {
             throw new PaymentDateNotAllowedException(date, today, latestAllowed);
         }
-        TransferOrder dated = withPaymentDate(date);
-        boolean rateCanMove = dated.isForLater(now) && currency != payoutCurrency();
+        TransferOrder withCurrency = receivedCurrency == null && counterparty instanceof Counterparty.Outside
+                ? withReceivedCurrency(currency)
+                : this;
+        TransferOrder dated = withCurrency.withPaymentDate(date);
+        boolean rateCanMove = dated.isForLater(now) && currency != dated.payoutCurrency();
         return rateCanMove && maxRateChangePercent == null
                 ? dated.withMaxRateChangePercent(rules.defaultMaxRateChangePercent())
                 : dated;
@@ -77,14 +77,5 @@ public record TransferOrder(
         }
         receiver.requireCurrency(received);
         return withReceivedCurrency(received);
-    }
-
-    /** A repeat that leaves open what we filled in asks for the same thing. */
-    boolean isRepeatedBy(TransferOrder repeat) {
-        return equals(repeat.withReceivedCurrency(
-                        repeat.receivedCurrency == null ? receivedCurrency : repeat.receivedCurrency)
-                .withPaymentDate(repeat.paymentDate == null ? paymentDate : repeat.paymentDate)
-                .withMaxRateChangePercent(
-                        repeat.maxRateChangePercent == null ? maxRateChangePercent : repeat.maxRateChangePercent));
     }
 }
