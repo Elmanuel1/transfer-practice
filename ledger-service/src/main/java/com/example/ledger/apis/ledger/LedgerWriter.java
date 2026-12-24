@@ -1,9 +1,8 @@
 package com.example.ledger.apis.ledger;
 
-import com.example.ledger.config.WriterSizes;
 import com.example.ledger.database.WriterConnection;
 import com.example.ledger.database.WriterLock;
-import com.example.ledger.models.accountbalance.CachedBalances;
+import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.ledger.services.ledger.LedgerService;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +23,7 @@ class LedgerWriter {
     private final WriterConnection connection;
     private final LedgerQueue queue;
     private final LedgerService ledger;
-    private final WriterSizes sizes;
+    private final AccountBalanceService balances;
 
     /** Returns when this instance is not the writer any more. Spring then calls it again, also after an error. */
     @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.SECONDS)
@@ -33,11 +32,12 @@ class LedgerWriter {
         try (WriterLock lock = connection.waitForLock();
                 LedgerQueue _ = queue.open()) {
             log.info("This instance is the writer");
-            CachedBalances cached = new CachedBalances(sizes.cachedBalances());
+            // Another instance can have changed them since this one was the writer.
+            balances.clearCache();
             while (lock.isHeld()) {
                 RequestBatch batch = queue.poll(POLL_TIMEOUT);
                 if (!batch.isEmpty()) {
-                    batch.save(ledger, lock, cached);
+                    batch.save(ledger, lock);
                 }
             }
             log.warn("This instance is not the writer any more, and connects again");
