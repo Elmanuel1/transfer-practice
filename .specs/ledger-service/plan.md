@@ -1,11 +1,11 @@
 # Plan: the ledger as its own service
 
-Twenty-two pull requests, each stacked on the one before. 17 to 22 come between 3 and 4, and the others keep their numbers. Each keeps the build green and can be deployed on its own, except 13, see below. The
+Twenty-three pull requests, each stacked on the one before. 17 to 23 come between 3 and 4, and the others keep their numbers. Each keeps the build green and can be deployed on its own, except 13, see below. The
 code they start from is `main` at `07601b4`.
 
 ## Order
 
-1. **1 to 3, 17 to 22, then 4** build the ledger: one app that writes and one that reads. Nothing calls them.
+1. **1 to 3, 17 to 23, then 4** build the ledger: one app that writes and one that reads. Nothing calls them.
 2. **5 to 8** build the waiting step, the consumer and Debezium. No row waits yet.
 3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
    database. Here the behaviour changes.
@@ -32,7 +32,8 @@ Points are an estimate, with 4 as the most for one pull request.
 | 20 | Remember the balances in the writer | 2 | L39 |
 | 21 | Handle a bad request and a slow caller, and send metrics | 3 | L40, L42, L43, L45 |
 | 22 | Add the app that reads balances and entries | 3 | L44 |
-| 4 | Let the ledger service say what it has for a request | 2 | L15, L16, L26 |
+| 23 | Test load and failures with one command | 3 | none, only tests |
+| 4 | Let the ledger service say what it has for a request | 2 | L15, L16, L26, L46 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
 | 6 | Add the waiting transfer to the model | 3 | none, not used yet |
 | 7 | Add the consumer that carries out waiting steps | 4 | L8, L9, L18 |
@@ -40,7 +41,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
 | 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
-| 12 | Add the client of the ledger service, with a circuit breaker | 3 | L30, not used yet |
+| 12 | Add the client of the ledger service, with a circuit breaker | 3 | L30, L47, not used yet |
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
 | 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L30, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
@@ -157,7 +158,8 @@ Points are an estimate, with 4 as the most for one pull request.
 | `LedgerWriter` | `apis.ledger` | the thread: get the lock, take all that wait, save, answer, repeat |
 
 - **`recordAll` takes the `WriterLock`**, so nothing can save without it
-- **Spare or full queue:** the call fails at once with `UNAVAILABLE`, and the caller repeats it
+- **Spare or full queue:** the call fails at once with `UNAVAILABLE`, which is no answer for the caller. A new transfer is then
+  `PENDING`, and the consumer tries again after 30 seconds, see [when the writer changes](decisions.md#when-the-writer-changes)
 - **Lost connection:** say "not the writer" first, then empty the queue and answer all with `UNAVAILABLE`, connect again, and ask for
   the lock as a spare. A call that joined the queue looks once more whether this copy is the writer, so none is left behind. An idle
   writer checks its connection every second. A group that was being saved is not tried one by one, because its result is not known
@@ -169,6 +171,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Health:** the app says that it runs, and separately for `ledger.v1.Ledger` whether it is the writer. A spare is healthy, so
   a rollout does not wait for it
 - **Shutdown:** take no more calls, finish the queue, free the lock
+- **Two writers in a test:** the lock has a number. The app always uses the same one, and only a test can create a second lock with another. So the two-writer
+  tests of 18 go on without a switch in the app
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
   and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a shutdown with a full queue; two groups while one is saved
@@ -189,8 +193,12 @@ Points are an estimate, with 4 as the most for one pull request.
   was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
   stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with
   `UNAVAILABLE`, and the app stops, because Java may not be sound any more
-- **Accepted risk:** when the app is killed from outside while it works one out, it cannot answer. The request comes again. The signal is
-  the number of restarts
+- **It is not repeated for ever:** the job of manual confirm asks without working the request out (L46), and closes a first step after 15
+  minutes. Until then the job sends the step again every 5 minutes. That stops the writer once each time, and up to 3 times when the app stops before its
+  error arrives. A new transfer can also stop it twice at the start, see [answers](decisions.md#answers-of-the-ledger)
+- **Accepted risks:** a later step, such as `POST`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
+  hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
+  the request comes again. The signal for both is the number of restarts
 - **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
 - **Metrics:** length of the queue, size of a group, time of a save, groups that a check refused, and whether this copy is the writer. `Metrics` gets a
   timer and a value that is read. No alarm is defined here
@@ -198,7 +206,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 22. The app that reads
 
-- **Adds:** app `ledger-reader`, with a pool of read-only connections, on port 9091. Its own database user comes in 16. It has `LedgerController`, and a service and a
+- **Adds:** app `ledger-reader`, with a pool of at most 5 read-only connections for each copy, a setting, so that many reads cannot take the database from
+  the writer. It listens on port 9091. Its own database user comes in 16. It has `LedgerController`, and a service and a
   repository each for `Ledger` and `AccountBalance`. It has no migrations
 - **Contract:** `FindBalances` and `FindPosted` move from the service `Ledger` to a new one, `LedgerReader`. No app calls them yet
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder
@@ -207,16 +216,46 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Not remembered:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Tests:** two currencies; an unknown account; an account without entries; many entries; a caller that stops reading; a write fails
 
+### 23. Test load and failures
+
+- **Adds:** the folder `load` with one command. It starts two PostgreSQL servers, the second a copy of the first, two copies of the writer and two of the
+  reader. The callers are k6. It is not part of the build, because it takes minutes and its speeds depend on the machine
+- **After each case** it checks: every payment that a caller was told is recorded is there once, and every balance matches its entries
+- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. It reports
+  the payments a second, and the share of answers later than 200 ms
+- **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
+- **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
+  the setting emptied. In those 2 seconds no caller is told that a payment is recorded. None that a caller was told of may be missing, and the writer finds
+  the new server and saves again. The same case without the
+  setting must lose some, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
+- **Not covered:** separate machines, the network between them, and which of two copies takes over
+
 ### 4. Ledger service: confirm
 
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
 - **Statements:** the 100 requests go through the queue and are saved like any group. To close a missing one, insert the refusal, and lock the
   balance of its sender, so that check 5 of 18 sees a hold that comes at the same moment. Anything else changes nothing
+- **Looks first, by one id for each request**, which its type alone gives, without `Bookkeeping`:
+
+| Request | It is saved when this is | Closing saves |
+|---|---|---|
+| `hold`, `hold_sent` | `7:HOLD` | a refusal `7:HOLD` |
+| `pay` | `7:MOVE` | a refusal `7:MOVE` |
+| `pay_held` | `7:MOVE` | cannot be closed |
+| `hold_payout` | `7:HOLD:PAYOUT` | cannot be closed |
+| `post`, `reverse` | `7:POST`, `7:REVERSE` | cannot be closed |
+| `cancel` | `7:CANCEL`, and no `7:MOVE` | cannot be closed |
+
+- **When it is saved**, the request is worked out to compare the amounts. A repeat has the same amounts, so it was worked out before without harm. **When it is not**, the answer
+  is refused if the transfer has a refusal, else missing, or closed. So a request that breaks the writer does not break it here
+- **Closing** happens only when nothing at all is saved for the transfer. Otherwise it is an error, because a refusal next to an open hold would keep
+  the money held. Asking to close one that cannot be closed is an error too, `INVALID_REQUEST`
 - **No balance for the sender:** there is no row to lock, so the answer is `UNKNOWN_ACCOUNT`, and nothing is closed
 - **Classes:** the queue takes a `LedgerQuestion`, a sealed type: record, look, or look and close. `LedgerAnswer` gets `Missing`
 - **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
-  the same moment; a late hold; other amounts; a sender without a balance; 101 requests
+  the same moment; a late hold; other amounts; a sender without a balance; closing a `pay` when a hold is saved; closing a `post`; 101 requests; a missing request that would
+  break the writer
 
 ### 5. Columns for a waiting step
 
@@ -287,7 +326,13 @@ Points are an estimate, with 4 as the most for one pull request.
   refused, error, or no answer. It turns a transfer and its step into one of the eight requests. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
   without its Spring starter, stands before each call, with one for the writer and one for the reader. It counts all calls, errors and missing answers through the `metrics` module.
   The ledger service reports how long each call took there, because the client stops looking after 200 ms
-- **Tests**, with a ledger inside the test: two copies, of which the writer changes; too slow, down, answered after the deadline, an error; the breaker opens, tests with 3
+- **A writer whose machine is gone:** the connection stays open, and calls to it get no answer. So the client sends a keepalive ping after 10 seconds
+  without data, and gives the connection up after 2 more. gRPC has this off by default. The server allows a ping every 5 seconds, because
+  its default of 5 minutes would make it close the connection. This changes the settings of `ledger-service` and `ledger-reader` too
+- **The breaker of the writer** waits 1 second when it is open, and that of the reader 10
+- **Tests**, with a ledger inside the test: two copies, of which the writer changes, after which calls are answered again within 2 seconds; a writer
+  that goes silent with its connection open; a connection with only the health
+  watch on it, which stays open for 5 pings; too slow, down, answered after the deadline, an error; the breaker opens, tests with 3
   calls and closes; a refusal does not open it
 
 ### 13. Switch
@@ -366,7 +411,7 @@ Found on `main` with two independent searches.
 
 The first finds three files that the second misses, because their names join the words. That makes 28 files to change.
 
-For 17 to 22, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change, 1 to remove,
+For 17 to 23, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change, 1 to remove,
 and 3 places in the build that list the apps. `core` has classes of the same names. They stay as they are until 13.
 
 | What | Where | What happens to it |
@@ -406,5 +451,5 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Industry practice | PASS. Two departures, with their reasons, in [ADR 0001](adr/0001-split-the-ledger.md) and [ADR 0002](adr/0002-one-writer.md) |
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
-| 17 to 22 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and a new main database |
-| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text. For 17 to 22: two rounds, 20 findings, all fixed |
+| 17 to 22 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23](#23-test-load-and-failures) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
+| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text. For 17 to 23: four rounds, 34 findings, all fixed |

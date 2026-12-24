@@ -181,7 +181,7 @@ has a circuit breaker, also between our own apps: before the writer and the read
 | State | What happens | Changes when |
 |---|---|---|
 | Closed | every call is made | half of the last 20 calls got no answer: it opens |
-| Open | no call is made, and that counts as no answer at once | 10 seconds passed: it lets a few calls through |
+| Open | no call is made, and that counts as no answer at once | the wait passed, 1 second for the writer of the ledger and 10 seconds for all others: it lets a few calls through |
 | Half open | 3 calls are made, and the rest get no answer at once | fewer than half fail: it closes. Otherwise it opens again |
 
 - **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
@@ -190,7 +190,17 @@ has a circuit breaker, also between our own apps: before the writer and the read
 - **Reads of accounts and quotes** go through it too. When it is open, they answer `503` at once.
 - **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
 - **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
-- **Settings:** the 20 calls, the half, the 10 seconds and the 3 calls. A metric shows the state.
+- **Why 1 second for the writer:** its spare takes over in about 0.3 seconds. A wait of 10 seconds would hold back payments long after that.
+- **Settings:** the 20 calls, the half, the two waits and the 3 calls. A metric shows the state.
+
+### When the writer changes
+
+| What happened | The spare saves after | A payment sent in that time |
+|---|---|---|
+| The writer stopped, or a new version is rolled out | about 0.3 seconds, and up to 1 second more for the breaker | `PENDING`, and done by the consumer about 30 seconds later |
+| Its machine is gone | about 6 seconds. The apps stop calling it after about 12 | the same. A call that still goes to the lost machine gets no answer |
+
+A new payment gets one try in its request, because D4 leaves every other try to the consumer. No payment is lost or done twice.
 
 ## Manual confirm
 
@@ -205,7 +215,7 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 | recorded it | the transfer moves on, as with any answer | the same |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
 | does not have it | Up to 15 minutes old: the same as a later step. Older: it closes the step, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
-| answers with an error: other amounts, or an unknown account | keeps waiting, with an `ERROR` log | the same |
+| answers with an error | other amounts, or, when it should close the step, an unknown account or another saved step of the transfer: keeps waiting, with an `ERROR` log | other amounts: the same |
 | does not answer | nothing changes, and the run ends | the same |
 
 - **Why close it:** only looking is not enough. The first call can still arrive after the look, and hold money for a
@@ -223,6 +233,8 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
   again, and an answer is saved only if the transfer still waits for that step.
 - **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, and the
   time between runs.
+- **A look does not work the step out.** When the ledger has nothing for it, it says so, also when the step could not follow what is recorded. So a
+  step that breaks the writer cannot break it through the look. The consumer then gets the error when it repeats the step.
 
 ## Sending to a bank
 
@@ -376,6 +388,27 @@ same answers in both places:
   accounts today, so the migrations and the test data fill both.
 - **No data is copied**, because nothing is deployed. The switch must not go to an environment that has transfers.
 
+## The database of the ledger
+
+| Servers | Rule |
+|---|---|
+| One, as now | A backup of the whole server every day, kept away from it. When its disk is lost, so are the payments since the last backup. `synchronous_standby_names` stays empty, because with no copy to wait for every payment would hang |
+| Two or more | A commit waits for a copy, with `synchronous_standby_names`. Without it, at least 5,600 payments that callers were told are recorded were gone in a test, when a copy that was behind took over. With it, and one copy, none were |
+
+- **With only one copy,** payments stop while that copy is down. With two, `ANY 1` waits for whichever answers first.
+- **Which copy takes over:** the one that is furthest ahead. With `ANY 1` the other may miss a confirmed payment. When one of the two copies cannot be
+  reached, nobody knows which is ahead, so a person decides.
+- **The old server is stopped first.** The lock and the checks work inside one server. Two servers that both save are two ledgers, and the same money
+  could be spent in each.
+- **When no copy is left after that,** `synchronous_standby_names` is emptied on the new server, or every payment hangs. Until there is a new copy, the
+  payments are on one disk only.
+- **Accepted risk:** the first server restarts while no copy is up. A commit that was still waiting then counts as saved, and a repeat is told so. When
+  that server is lost before a copy has caught up, the payment is gone. It takes three failures in a row. Signal: a restart while no copy is connected.
+- **How the writer finds the new server:** its address lists all servers, and the driver picks the one that takes writes.
+- **Restoring a backup:** the ledger and the transfers go back to the same moment, so both databases are in one backup. With only the ledger back, a
+  completed transfer would have no entries, and its money could be spent again. What banks paid since then is compared by hand.
+- **Who does it:** whoever deploys the database, before real customers. No pull request here covers it, and the code is the same.
+
 ## What changes for the API
 
 | Today | With this change | Why |
@@ -401,7 +434,7 @@ same answers in both places:
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 | P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
-| P11 | At most 500 requests in a group, 10,000 in the queue and 100,000 remembered balances | The first is the tested value. All are settings |
+| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 remembered balances, and 5 connections for each reader | The first is the tested value. All are settings |
 
 ## Smaller design that was considered
 

@@ -37,6 +37,16 @@ promise a speed in production.
 | One writer, no memory, one statement for each change | 4,125 | 4,786 |
 | One writer, with memory and one statement for each table | 5,370 | 5,384 |
 
+All of these are payments between customers in one currency. A payment in two currencies writes five entries and not three. An earlier version, with no memory
+and one statement for each change, saved with 200 callers:
+
+| Payments a second in two currencies | Many customers | One busy merchant |
+|---|---|---|
+| Row locks | 1,518 | 304 |
+| One writer | 2,959 | 3,508 |
+
+Not measured: payments to a bank, and reads at the same time. [23](../plan.md#23-test-load-and-failures) adds both.
+
 | Two writers without the lock, stopped and started again | Result |
 |---|---|
 | 11,099 pairs of requests of which both must not win, one to each writer, with 4 kills | no wrong answer, no wrong balance |
@@ -47,6 +57,14 @@ promise a speed in production.
 | The app is killed | 0.3 s |
 | The connection is cut | 0.3 s |
 | The database is off for 10 s | 11.4 s |
+
+The callers of this test sent a request again after 0.05 s. A real transfer waits about 30 seconds for its second try, see
+[when the writer changes](../decisions.md#when-the-writer-changes).
+
+| The database is lost while its copy is behind | Confirmed payments that were gone |
+|---|---|
+| A commit does not wait for the copy | at least 5,600 |
+| A commit waits for the copy | 0 |
 
 ## Industry practice
 
@@ -59,7 +77,7 @@ promise a speed in production.
 
 ## Consequences
 
-- A payment stops for a moment when the writer changes. The caller repeats it, as for any missing answer.
+- A payment that is sent while the writer changes stays `PENDING` for about 30 seconds. Then the consumer repeats it.
 - More copies do not make saving faster. One writer is far above the planned peak of 200 calls a second.
 - A balance that is changed by hand is noticed, and never overwritten.
 - The writer connects to PostgreSQL directly. PgBouncer in transaction mode never supports this lock.
