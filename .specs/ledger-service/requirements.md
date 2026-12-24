@@ -54,7 +54,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
 | L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
-| L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. No log line, also not one for an error, shall have a name, an account number at a bank, an amount or a balance. | 24 |
+| L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24 |
 | L49 | No metric shall have a tag with an id of a transfer, an account or a customer. | 24 |
 | L50 | When a waiting step gets its final answer from the consumer or the job, that app shall report how long the step waited, as a metric. | 7 |
 | L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. | 21 |

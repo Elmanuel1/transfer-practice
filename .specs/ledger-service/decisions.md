@@ -388,13 +388,17 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 - **A change is logged once, and not each request that it hits.** While the ledger is down, there is one `WARN` when the breaker opens. The
   metrics count the calls.
 - **One problem, one `ERROR`.** The app that knows what to do writes it. For a request that is wrong or breaks the writer that is the caller, so the
-  ledger writes `WARN`, with the stack trace when it breaks.
+  ledger writes `WARN`.
 - **The thread that saves writes no line for a payment.** The thread of the call does, after the answer. So a slow console does not slow the saving.
   It also waits for the answer and writes the line when the caller has gone. A repeat writes the line again.
 - **The same id everywhere:** each line about a payment has the field `transfer_id`, in every app. One search shows its whole way.
-- **Never in a log:** names, addresses, account numbers at a bank, amounts, balances, passwords, and the text of a request. The text of
-  an exception can hold them, so the line for a wrong request has the reason and the name of the field, not the message. PostgreSQL adds the whole row
-  to the error of a failed check. The driver leaves that out with `logServerErrorDetail=false`, which every app sets.
+- **An error is logged in full:** its message, the errors that caused it, and the stack trace. It can have amounts, balances and ids. In the ledger it also
+  has the row that a check of the database refused.
+- **Never in a log:** names, addresses, account numbers at a bank, passwords and tokens. The ledger has none of them. The other database has names, addresses and
+  account numbers, and PostgreSQL adds the whole row to the error of a failed check. So the apps on that database set `logServerErrorDetail=false`
+  for the driver, which leaves out only that row. The message of the error stays.
+- **Who may read them:** an amount alone says nothing about a person. Next to the id of a transfer it can be traced to one, so it is personal data there. Only the
+  people who run the apps read the logs, and the deployment deletes them after a set time.
 - **Format:** JSON in a deployment, from the setting `logging.structured.format.console=ecs` of Spring Boot, and plain text on a developer's machine. JSON
   also keeps a line break in a value from looking like a new line of the log.
 

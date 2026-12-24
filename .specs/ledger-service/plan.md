@@ -212,14 +212,13 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Settings**, in one file of the `metrics` module that each app imports: the histogram for `grpc.server` and `grpc.client`, seconds as the unit, and the id
   of the copy. How often they are sent is a setting of each app. The metrics of today, such as `exchange.rates.age`, change to seconds too. Nothing reads them yet
 - **`ledger-service`** depends on `metrics`, and imports `Metrics` by name, as it does `Database`. Spring then times each gRPC call by itself
-- **No amounts:** every app with a database sets `logServerErrorDetail=false` for the driver
-- **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` writes the reason of a wrong request and the name of
-  the field, without the message of the exception or the stack trace.
+- **No names:** `core.properties` sets `logServerErrorDetail=false` for the driver. `ledger-service` keeps the default, because its database has no names
+- **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` keeps writing the whole error.
   The lines of `LedgerServiceImpl` for recorded and refused move to the thread of the call. The existing lines of the other apps get the field too
 - **Documents:** `README.md` says how to turn on JSON, and links to the dashboard table
 - **Tests:** each metric after the event that it counts, with its tags; every counter is there at zero after the start; no tag has an id; two copies, of which
-  the sum of `ledger.writer.active` is 1; a line is valid JSON with `transfer_id`; a payment, a request with a wrong amount, and a save that a check
-  refuses, each with known amounts, leave none of them in the log; a lost connection with 100 callers writes one `WARN`; the histogram has the limit of 200 ms
+  the sum of `ledger.writer.active` is 1; a line is valid JSON with `transfer_id`; a request with a wrong amount, and a save that a check
+  refuses, are in the log with their message and stack trace; a quote that a check refuses leaves no name or account number there; a lost connection with 100 callers writes one `WARN`; the histogram has the limit of 200 ms
 
 ### 22. The app that reads
 
