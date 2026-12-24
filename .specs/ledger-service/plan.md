@@ -185,14 +185,14 @@ Points are an estimate, with 4 as the most for one pull request.
   two first requests of one transfer with other senders or currencies. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
   mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
   transfers, and two writers whose own lock was switched off in 149 of 8,466
-- **Each save asks for the lock again,** first of all, with `pg_try_advisory_xact_lock`. It gets it only on the connection that has it already. If not, this copy is not the writer,
+- **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this copy is not the writer,
   and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the copy, and PostgreSQL gives no warning
 - **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save on a connection without the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved
 
 ### 20. Remember the balances
 
