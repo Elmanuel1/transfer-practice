@@ -35,7 +35,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
 | 12 | Add the client of the ledger service, with a circuit breaker | 3 | L30, not used yet |
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
-| 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29 |
+| 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
 | 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
 
@@ -167,12 +167,12 @@ Points are an estimate, with 4 as the most for one pull request.
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds and no circuit breaker. `withoutRedis` is `RUN`
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
-- **Changes:** the consumer skips a first step older than 3 hours
+- **Changes:** the consumer skips a first step older than 15 minutes
 - **Statements:** read the steps that have waited between 5 minutes and 24 hours, 100 at a time by id; call; for each answer
-  lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps older
-  than 24 hours
+  lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps past
+  their limit
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
-  just over 3 hours; a late hold after the close; the job and the consumer
+  just over 15 minutes; the limit of each step; a late hold after the close; the job and the consumer
   at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
 
 ### 15. Old tables

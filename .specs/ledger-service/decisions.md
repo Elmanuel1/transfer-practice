@@ -92,15 +92,28 @@ An error ends the message, and no other try follows. The customer's request answ
 One rule holds for every call to another system: **try 3 times within 5 minutes, then ask before each new try, then
 call a person.**
 
-| Phase | What happens | Ledger | Proxy | Bank |
-|---|---|---|---|---|
-| Try | the call is made, always with the same id | 3 tries | 3 tries | 3 tries |
-| Ask | a job asks every 5 minutes what the other side has | up to 24 hours | up to 24 hours | up to 1 hour |
-| Person | nothing is tried, and the money stays as it is | after that | after that | after that |
+| Phase | What happens |
+|---|---|
+| Try | the call is made up to 3 times, always with the same id |
+| Ask | a job asks what the other side has: every minute for our own apps, every 5 minutes for a bank |
+| Person | at the limit of the step, a person is called. The job goes on asking, so a late answer still settles the transfer |
+
+A payment has a result, or a person has it, within about **1 hour**. Each step has its part of that:
+
+| Step | Limit | At the limit |
+|---|---|---|
+| Hold the money: `HOLD`, `MOVE`, `HOLD_PAYOUT` | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
+| Give it to the proxy: `SEND` | 10 minutes | A payment that the proxy does not have is blocked there, and the hold is released. No answer: a person |
+| Wait for the bank: `RESULT` | 30 minutes | A person |
+| Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person |
+
+- **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
+- **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to a minute later.
+- **A scheduled transfer** begins at its payment date.
 
 The code of the rule is one module, `steps`. It has the listener, the retry topics, the limits, the job that asks, and the
-metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the ledger column. The
-proxy and the bank use the same module later.
+metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the steps that go to
+the ledger. The proxy and the bank use the same module later.
 
 There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go. Every app
 that uses the module gets its own topics, with the same delays.
@@ -115,7 +128,7 @@ that uses the module gets its own topics, with the same delays.
 - **Total:** 3 tries in 3 minutes and 30 seconds. That leaves time for late messages within the 5 minutes.
 - **Before each try** the consumer reads the row, and skips it when the step is done.
 - **Age:** it leaves a first step younger than 5 seconds to its request, and the message goes to retry topic 1. It skips a
-  first step older than 3 hours, because only the job settles that one.
+  first step older than 15 minutes, because only the job settles that one.
 - **A message** has only the id and the step. Order does not matter, because the row says what to do.
 
 ## Circuit breaker
@@ -132,7 +145,7 @@ has a circuit breaker, also between our own apps: before the ledger now, and lat
 - **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
 - **An open breaker never rejects a transfer.** The customer sees `PENDING` at once, and not after 200 ms. The tries and the
   job go on as in [retries](#retries).
-- **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
+- **The job has no breaker.** It makes one call every minute while the ledger is down, and must see when it is back.
 - **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
 - **Settings:** the 20 calls, the half, the 10 seconds and the 3 calls. A metric shows the state.
 
@@ -141,29 +154,29 @@ has a circuit breaker, also between our own apps: before the ledger now, and lat
 A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
 It needs no column, because `waiting_since` says it.
 
-A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these steps, up to 100 in one
+A job in `scheduler` runs every minute. It asks the ledger what it has for these steps, up to 100 in one
 call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes half a second.
 
 | The ledger | First step | Later step |
 |---|---|---|
 | recorded it | the transfer moves on, as with any answer | the same |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
-| does not have it | Up to 3 hours old: the same as a later step. Older: it closes the step, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
+| does not have it | Up to 15 minutes old: the same as a later step. Older: it closes the step, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
 | answers with an error: other amounts, or an unknown account | keeps waiting, with an `ERROR` log | the same |
 | does not answer | nothing changes, and the run ends | the same |
 
 - **Why close it:** only looking is not enough. The first call can still arrive after the look, and hold money for a
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
-- **Why 3 hours:** an outage of the ledger of 2 hours must not cost any transfers. Afterwards the job settles the oldest
-  first, and each one has then waited a little longer than the outage. The third hour is for that.
-- **What it costs:** a customer can hear "not enough money" hours later, and the transfer keeps the price of its quote.
-- **Only for our own ledger:** when a bank does not answer, the limits of [sending to a bank](#sending-to-a-bank) hold.
-- **Limit:** the job asks for up to 24 hours after the step began to wait. That is at most 288 runs. After that a person
-  must act: each run counts the older ones, and reports the number in one `ERROR` log and a metric. To let the job settle older ones, the person raises the limit.
+- **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
+  transfers whose hold never arrived are `REJECTED`, and their customers can send again. No money was held.
+- **The person:** each run counts the steps that are past their limit after its answers are saved. It reports the number in
+  one `ERROR` log and a metric.
+- **End:** the job asks for up to 24 hours after the step began to wait. That is at most 1,440 runs. To let it settle older
+  ones, the person raises that number.
 - **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
   again, and an answer is saved only if the transfer still waits for that step.
-- **Settings:** the delays, the 5 minutes, the 3 hours, the size and the deadline of a call, the time between runs and
-  the 24 hours.
+- **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, the time
+  between runs and the 24 hours.
 
 ## Sending to a bank
 
@@ -197,7 +210,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 |---|---|
 | paid, or failed | reports that |
 | it does not have the payment | asks the bank to block the id. Once blocked, it reports "failed, not paid", and the hold is released. No answer to that counts as nothing, the row below |
-| nothing | asks every 5 minutes for 1 hour, then calls a person. A second alert comes 12 hours after sending |
+| nothing | asks every 5 minutes until 30 minutes after sending, then calls a person. A second alert comes 12 hours after sending |
 
 - **When a bank is down,** its circuit breaker opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
@@ -247,7 +260,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
 | P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
-| P7 | A first step that the ledger does not have is tried again for 3 hours, and then closed | See [manual confirm](#manual-confirm) |
+| P7 | A first step that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 
 ## Smaller design that was considered

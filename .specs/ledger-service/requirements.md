@@ -20,9 +20,10 @@ transfer whose step has waited for 5 minutes.
 | L7 | While a transfer waits for a step, the scheduler shall skip it. | 11 |
 | L8 | When a message arrives for a waiting transfer, the consumer shall carry out the step that the row has at that moment. | 7 |
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
-| L10 | When a message arrives for a first step that has waited for more than 3 hours, the consumer shall skip it. | 14 |
-| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 3 hours. | 14 |
-| L28 | If a step has waited for 24 hours, then the scheduler shall stop asking and keep the transfer waiting. In each run it shall report the number of such steps in an `ERROR` log and a metric. | 14 |
+| L10 | When a message arrives for a first step that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
+| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every minute what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
+| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, then the scheduler shall report the number of such steps in an `ERROR` log and a metric in each run. | 14 |
+| L31 | If a step has waited for 24 hours, then the scheduler shall stop asking and keep the transfer waiting. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
@@ -54,12 +55,14 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B4 | The proxy shall send a payment at most 3 times within 5 minutes, always with the same id. |
 | B5 | The proxy shall send a payment again only when the bank says that it does not have it. |
 | B6 | If the bank does not have the payment after the last try, then the proxy shall ask it to block the id, and report "not paid" only once it is blocked. No answer to that request is handled as in B7. |
-| B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes for 1 hour, and then call a person. |
+| B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes until 30 minutes after sending, and then call a person. |
 | B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
 | B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
-| B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
+| B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every minute. |
 | B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
+| B13 | If the proxy does not have a payment 10 minutes after `SEND` began to wait, then the scheduler shall ask it to block the id, and the hold shall be released only once it is blocked. |
+| B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
 
 ## Service levels
 
@@ -70,7 +73,7 @@ Targets to confirm with the first measurements. The project has no traffic yet.
 | New transfers that get the ledger's answer in the request | 99.9% |
 | Bank events and payment dates carried out within 10 seconds, while the ledger is up | 99.9% |
 | New transfers without an answer in the request carried out within 1 minute, while the ledger is up | 99.9% |
-| Oldest waiting step | under 10 minutes after an outage of up to 5 minutes ends. A longer outage takes about as long again to settle at 100 transfers a second. Over 15 minutes, a person looks |
+| Oldest waiting step | under 10 minutes after an outage of up to 5 minutes ends. A longer outage takes about as long again to settle at 100 transfers a second. Past the limit of its step, a person looks |
 
 The apps only report the metrics. Alarms belong to the deployment.
 
