@@ -450,14 +450,8 @@ class RecordSpec extends LedgerSpecification {
         given:
         def alice = newAccount(USD: 100)
 
-        when: 'a call can fail, when the hold is recorded just before the locks'
-        def reasons = atOnce(20) { index ->
-            try {
-                (index % 2 ? record(hold: payment(alice, BANK, 40)) : cancel()).reason
-            } catch (StatusRuntimeException ignored) {
-                null
-            }
-        }
+        when:
+        def reasons = atOnce(20) { index -> (index % 2 ? record(hold: payment(alice, BANK, 40)) : cancel()).reason }
 
         then:
         !(REASON_UNKNOWN_ACCOUNT in reasons)
@@ -475,6 +469,35 @@ class RecordSpec extends LedgerSpecification {
         then:
         recorded() in [['HOLD'], ['MOVE']]
         balance(alice)[0] - balance(alice)[1] == 60
+    }
+
+    def "a hold and a payment of one transfer at once, in two currencies: only one of them takes money"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 1000, EUR: 1000), newAccount(EUR: 0)]
+
+        expect:
+        (1..20).every { number ->
+            transfer = "currencies_${alice}_$number"
+            def requests = [
+                    request(hold: payment(alice, BANK, 10)),
+                    request(pay: payment(alice, bob, 10, 0, 10, 'EUR').toBuilder().setSenderCurrency('EUR').build())]
+            def answers = atOnce(2) { index -> ledger.record(requests[index]).answer }
+            answers*.outcome.toSet() == [OUTCOME_RECORDED, OUTCOME_ERROR].toSet() && recorded().size() == 1
+        }
+    }
+
+    def "two senders for one transfer at once, one without money: it is recorded or refused, and never both"() {
+        given:
+        def (rich, poor) = [newAccount(USD: 1000), newAccount(USD: 0)]
+
+        expect:
+        (1..20).every { number ->
+            transfer = "senders_${rich}_$number"
+            def requests = [request(hold: payment(rich, BANK, 10)), request(hold: payment(poor, BANK, 10))]
+            atOnce(2) { index -> ledger.record(requests[index]).answer }
+            def refused = jdbc.sql('SELECT id FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(String).list()
+            recorded().size() + refused.size() == 1
+        }
     }
 
     def "one transfer cannot use what another one holds"() {

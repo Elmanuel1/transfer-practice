@@ -81,10 +81,11 @@ Points are an estimate, with 4 as the most for one pull request.
   `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
 - **Checks:** what a request alone can show is checked at the edge, in the mappers. `Bookkeeping` checks, under the locks, that
   the request can follow what is recorded for the transfer
-- **Statements:** read what is recorded for the transfer, to know its customers. Then, in one transaction: lock their balances in
-  order; read the transfer again; read its refusal; then either update the balances and insert the transactions and
-  entries, or insert the refusals. Every request locks the sender, so two requests with the same sender never decide at once. When
-  a hold was recorded just before the locks, the call fails, and its repeat locks the right customers
+- **Statements**, in one transaction: lock the transfer; read what is recorded for it; read its refusal; lock the balances of its
+  customers in order; then either update the balances and insert the transactions and entries, or insert the refusals
+- **The lock of a transfer** is `pg_advisory_xact_lock` on a hash of its id, because a transfer that is new has no row to lock. It ends with
+  the transaction. So the requests of one transfer take turns, whatever sender or currency they name. Two transfers with the same hash only
+  wait for each other. H2 has no such lock, so the tests give it one that is made of a row
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Order:** `hold`, `hold_sent` and `pay` must be the first request of a transfer. `hold_payout`, `pay_held`, `post` and `cancel`
@@ -93,8 +94,6 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
   fee. `pay_held` must name everything that is held. Only a hold for a bank can be posted, and only one for a customer can be
   paid with `pay_held`
-- **Not checked:** two first requests of one transfer at the same moment, with different senders or currencies. They lock
-  different balances. The transfer service cannot send them, because a transfer has one sender that never changes
 - **Not checked:** a hold for a customer does not store who that is, so the ledger cannot tell when `pay_held` names another one
 - **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
   so the same request in another currency is an error, and not a second payment
@@ -104,7 +103,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
   contract a `RecordRequest`
 - **Too little money** is a refusal only for `hold`, `hold_sent` and `pay`. The other requests take no new money
-- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
+- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; two first requests at the same moment, with
+  other currencies and with other senders; refused, then money arrives, then
   repeated; other amounts, bank and currency; unknown account; each request in the wrong order; a cancel at the
   same moment as a payout or a payment; a failure between two statements leaves
   nothing behind; each account of our own in the code is in the table
@@ -130,22 +130,24 @@ Points are an estimate, with 4 as the most for one pull request.
 | `Committed` | `database` | wraps a result. Only `Database` creates one, after the commit, in a new method next to `inTransaction` |
 
 - **Statements for a group, in one transaction:**
-  1. Read the transactions, the refusals and the balances of all its transfers: one statement each
+  1. Lock all its transfers in one statement, in the order of their hashes, as in 3. Then read their transactions, refusals and balances: one
+     statement each
   2. Update the balances of the customers of all requests that it records, in one statement, each only if it is still what was read. A sender whose balance stays
      the same is in it too, so its row is locked
   3. Insert the transactions, the entries and the refusals: one statement each
   4. For each refusal, lock the balance of the sender and compare it
   5. Read the transactions and refusals of the same transfers again
 - **The checks:** a difference in 2, 4 or 5 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
+- **Why the lock of a transfer stays:** the checks see another writer only through a balance that both touch. Two first requests of one transfer with
+  other senders or currencies touch none in common
 - **Order matters:** 5 comes after the balances are locked. Another writer has then saved its answer, or waits for ours. 5 looks at
   refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
 - **`AnswerMapper`** takes the answer out of `Committed`, because a controller must not use the `database` package
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved
 - **Keeps** `findAllForUpdate` for 4 only
-- **Removes:** `TransferChangedException`
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
   changed by hand; two writers at once for each of: pay twice, post and cancel, payout and cancel, `pay_held` and cancel, reverse
-  twice, spend twice, refuse and record
+  twice, spend twice, refuse and record, two first requests with other currencies, and with other senders
 
 ### 19. One writer
 
@@ -238,7 +240,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** the folder `load` with one command. It starts two PostgreSQL servers, the second a copy of the first, two copies of the writer and two of the
   reader. The callers are k6. It is not part of the build, because it takes minutes and its speeds depend on the machine
 - **After each case** it checks: every payment that a caller was told is recorded is there once, and every balance matches its entries
-- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. It reports
+- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. The lock of each transfer
+  was not part of the version that was measured, so this is its first speed with it. It reports
   the payments a second, and the share of answers later than 200 ms
 - **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
 - **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
@@ -251,8 +254,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
-- **Statements:** the 100 requests go through the queue and are saved like any group. To close a missing one, insert the refusal, and lock the
-  balance of its sender, so that check 5 of 18 sees a hold that comes at the same moment. Anything else changes nothing
+- **Statements:** the 100 requests go through the queue and are saved like any group. They lock their transfers
+  first, so a hold that comes at the same moment is seen, or waits. To close a missing one, insert the refusal, and lock the balance of its sender. Anything else changes nothing
 - **Looks first, by one id for each request**, which its type alone gives, without `Bookkeeping`:
 
 | Request | It is saved when this is | Closing saves |
@@ -431,7 +434,7 @@ Found on `main` with two independent searches.
 
 The first finds three files that the second misses, because their names join the words. That makes 28 files to change.
 
-For 17 to 24, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change, 1 to remove,
+For 17 to 24, two searches of `ledger-service`, the build and the documents found 9 classes of the ledger to change,
 and 3 places in the build that list the apps. `core` has classes of the same names. They stay as they are until 13.
 
 | What | Where | What happens to it |
