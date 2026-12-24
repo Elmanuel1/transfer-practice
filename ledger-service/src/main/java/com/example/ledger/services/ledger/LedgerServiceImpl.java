@@ -1,6 +1,5 @@
 package com.example.ledger.services.ledger;
 
-import com.example.ledger.exception.TransferChangedException;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.models.ledger.RefusalReason;
 import com.example.ledger.models.ledger.LedgerRequest;
@@ -32,25 +31,21 @@ class LedgerServiceImpl implements LedgerService {
 
     @Override
     public LedgerAnswer record(LedgerRequest request) {
-        String transferId = request.transferId();
-        // A post names no customer. The hold that it finishes does, and never changes, so it is read before the locks.
-        Set<AccountBalanceId> customers = customersOf(request, ledger.findAllByTransferId(transferId));
         return database.inTransaction(tx -> {
-            List<AccountBalance> before = balances.findAllForUpdate(tx, customers);
-            // Requests of one transfer lock the same sender, so nothing else is recorded for it after this look.
-            List<LedgerTransaction> recorded = ledger.findAllByTransferId(transferId);
+            List<LedgerTransaction> recorded = ledger.findAllByTransferIdForUpdate(tx, request.transferId());
             LedgerTransactions transactions = Bookkeeping.transactionsOf(request, recorded);
             if (transactions.areAmong(recorded)) {
                 return new LedgerAnswer.Recorded();
             }
             Bookkeeping.requireInOrder(request, recorded);
-            if (!customers.containsAll(customersOf(request, recorded))) {
-                throw new TransferChangedException(transferId);
-            }
-            Optional<RefusalReason> refusal = ledger.findRefusalByTransferId(transferId);
+            Optional<RefusalReason> refusal = ledger.findRefusalByTransferId(request.transferId());
             if (refusal.isPresent()) {
                 return new LedgerAnswer.Refused(refusal.get());
             }
+            // A post names no customer. The hold that it finishes does.
+            Set<AccountBalanceId> customers = new HashSet<>(request.customers());
+            recorded.forEach(transaction -> customers.addAll(transaction.customers()));
+            List<AccountBalance> before = balances.findAllForUpdate(tx, customers);
             Set<AccountBalanceId> unknown = new HashSet<>(customers);
             before.forEach(balance -> unknown.remove(balance.id()));
             if (!unknown.isEmpty()) {
@@ -68,11 +63,5 @@ class LedgerServiceImpl implements LedgerService {
             log.info("Recorded {}", transactions.ids());
             return new LedgerAnswer.Recorded();
         });
-    }
-
-    private static Set<AccountBalanceId> customersOf(LedgerRequest request, List<LedgerTransaction> recorded) {
-        Set<AccountBalanceId> customers = new HashSet<>(request.customers());
-        recorded.forEach(transaction -> customers.addAll(transaction.customers()));
-        return customers;
     }
 }

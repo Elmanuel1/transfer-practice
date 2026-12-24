@@ -9,7 +9,8 @@ import java.util.Optional;
 
 public interface LedgerRepository {
 
-    List<LedgerTransaction> findAllByTransferId(String transferId);
+    /** Also locks a transfer that has nothing yet, so the requests of one transfer take turns until each commits. */
+    List<LedgerTransaction> findAllByTransferIdForUpdate(DbTransaction tx, String transferId);
 
     /** Only the first request of a transfer can be refused, and then the whole transfer is. */
     Optional<RefusalReason> findRefusalByTransferId(String transferId);

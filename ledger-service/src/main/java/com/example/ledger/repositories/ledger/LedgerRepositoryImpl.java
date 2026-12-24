@@ -24,7 +24,11 @@ class LedgerRepositoryImpl implements LedgerRepository {
 
     // The entries of a parent have the money as it was first moved or held, so they are read for every kind.
     @Override
-    public List<LedgerTransaction> findAllByTransferId(String transferId) {
+    public List<LedgerTransaction> findAllByTransferIdForUpdate(DbTransaction tx, String transferId) {
+        // A statement of its own: a statement does not see what was committed while it waited.
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:transferId, 0))")
+                .param("transferId", transferId)
+                .query(row -> {});
         return jdbc.sql(
                         """
                         SELECT t.kind, source.account_id AS from_account, target.account_id AS to_account,

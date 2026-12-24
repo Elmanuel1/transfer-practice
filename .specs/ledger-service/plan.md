@@ -73,10 +73,11 @@ Points are an estimate, with 4 as the most for one pull request.
   `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
 - **Checks:** what a request alone can show is checked at the edge, in the mappers. `Bookkeeping` checks, under the locks, that
   the request can follow what is recorded for the transfer
-- **Statements:** read what is recorded for the transfer, to know its customers. Then, in one transaction: lock their balances in
-  order; read the transfer again; read its refusal; then either update the balances and insert the transactions and
-  entries, or insert the refusals. Every request locks the sender, so two requests with the same sender never decide at once. When
-  a hold was recorded just before the locks, the call fails, and its repeat locks the right customers
+- **Statements**, in one transaction: lock the transfer; read what is recorded for it; read its refusal; lock the balances of its
+  customers in order; then either update the balances and insert the transactions and entries, or insert the refusals
+- **The lock of a transfer** is `pg_advisory_xact_lock` on a hash of its id, because a transfer that is new has no row to lock. It ends with
+  the transaction. So the requests of one transfer take turns, whatever sender or currency they name. Two transfers with the same hash only
+  wait for each other. H2 has no such lock, so the tests give it one that is made of a row
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Order:** `hold`, `hold_sent` and `pay` must be the first request of a transfer. `hold_payout`, `pay_held`, `post` and `cancel`
@@ -85,8 +86,6 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
   fee. `pay_held` must name everything that is held. Only a hold for a bank can be posted, and only one for a customer can be
   paid with `pay_held`
-- **Not checked:** two first requests of one transfer at the same moment, with different senders or currencies. They lock
-  different balances. The transfer service cannot send them, because a transfer has one sender that never changes
 - **Not checked:** a hold for a customer does not store who that is, so the ledger cannot tell when `pay_held` names another one
 - **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
   so the same request in another currency is an error, and not a second payment
@@ -96,7 +95,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
   contract a `RecordRequest`
 - **Too little money** is a refusal only for `hold`, `hold_sent` and `pay`. The other requests take no new money
-- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
+- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; two first requests at the same moment, with
+  other currencies and with other senders; refused, then money arrives, then
   repeated; other amounts, bank and currency; unknown account; each request in the wrong order; a cancel at the
   same moment as a payout or a payment; a failure between two statements leaves
   nothing behind; each account of our own in the code is in the table
