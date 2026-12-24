@@ -495,9 +495,15 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
   could be spent in each.
 - **When no copy is left after that,** `synchronous_standby_names` is emptied on the new server, or every payment hangs. Until there is a new copy, the
   payments are on one disk only.
-- **A repeat waits too.** When the writer loses its connection, or the server restarts, a commit that was still waiting for the copy counts as saved.
-  Reading it does not wait. So a group that only answers what was saved before writes a small mark to the log of the database, and its commit waits for the copy.
-  A caller is never told of a payment that only one server has.
+- **A repeat waits too.** When the server restarts, a commit that was still waiting for the copy counts as saved. Reading it does not wait. So a group that only
+  answers what was saved before writes a small mark to the log of the database, and its commit waits for the copy. `Record` and `Confirm` never tell a caller of a
+  payment that only one server has.
+- **A writer that is cut off while it waits** keeps its lock until the copy answers, because PostgreSQL does not look for its client in that time. So no other copy can write
+  until then. No payment could be saved anyway.
+- **Accepted risk:** the reader shows a payment that only one server has, after such a restart. No step of a transfer uses what the reader shows.
+- **When someone cancels the wait,** PostgreSQL gives a warning with the commit. The writer then answers `UNAVAILABLE`, and the repeat waits.
+- **Never while a commit waits:** an empty `synchronous_standby_names`. It ends the wait without a warning, and the caller is told that the payment is
+  recorded. The setting is emptied only on a server that has just taken over.
 - **How the writer finds the new server:** its address lists all servers, and the driver picks the one that takes writes.
 - **Restoring a backup:** the ledger and the transfers go back to the same moment, so both databases are in one backup. With only the ledger back, a
   completed transfer would have no entries, and its money could be spent again. What banks paid since then is compared by hand.
@@ -528,7 +534,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
 | P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
-| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 remembered balances, 5 connections for each reader, and 50 for all readers | The first is the tested value. All are settings |
+| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 remembered balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. All are settings |
 | P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |
 
 ## Smaller design that was considered

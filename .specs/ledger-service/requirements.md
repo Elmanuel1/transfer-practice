@@ -61,6 +61,8 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4 |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12 |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22 |
+| L51 | When the ledger answers with something that was saved before, and the database has a copy that commits wait for, the ledger shall answer only after that copy has it. | 19 |
+| L52 | If the reader has used all its connections, then the writer shall still be able to connect. | 16 |
 
 ## For the bank connection
 

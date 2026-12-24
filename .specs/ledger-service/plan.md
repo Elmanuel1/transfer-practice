@@ -28,7 +28,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 3 | Add the ledger service, which records a request | 4 | L12, L13, L14, L32 |
 | 17 | Test the ledger on a real PostgreSQL | 2 | none, only tests |
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
-| 19 | Let one copy write, with a lock and a queue | 4 | L36, L37, L38, L41 |
+| 19 | Let one copy write, with a lock and a queue | 4 | L36, L37, L38, L41, L51 |
 | 20 | Remember the balances in the writer | 2 | L39 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
 | 24 | Add the logs and metrics of the ledger | 3 | L43, L48, L49 |
@@ -46,7 +46,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
 | 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L30, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
-| 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22, L44 |
+| 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22, L44, L52 |
 
 ### 1. Shared types
 
@@ -140,7 +140,8 @@ Points are an estimate, with 4 as the most for one pull request.
   4. For each refusal, lock the balance of the sender and compare it
   5. Read the transactions and refusals of the same transfers again
 - **The checks:** a difference in 2, 4 or 5 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
-- **The lock of a transfer** stays until 19, because until then many groups are saved at the same time
+- **The lock of a transfer** stays until 19, because until then many groups are saved at the same time. With it, two requests of one transfer take turns before
+  they reach the checks, so 19 is where the tests prove check 5
 - **Order matters:** 5 comes after the balances are locked. Another writer has then saved its answer, or waits for ours. 5 looks at
   refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
 - **`AnswerMapper`** takes the answer out of `Committed`, because a controller must not use the `database` package
@@ -178,14 +179,16 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Two writers in a test:** the lock has a number. The app always uses the same one, and only a test can create a second lock with another. So the two-writer
   tests of 18 go on without a switch in the app
 - **A repeat waits for the copy too:** a group that has nothing to save, but answers what was saved before, runs `pg_logical_emit_message(true, 'ledger', '')`
-  before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it does not wait
-- **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. **Accepted risk:** two writers by mistake, and at the same moment two
-  first requests of one transfer with other senders or currencies, which the transfer service never sends. The checks of 18 do not see those,
-  because they touch no balance in common. Tested without this lock, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
-  transfers, and two writers in 149 of 8,466. Signal: the sum of `ledger.writer.active` is over 1
+  before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
+  An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
+- **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
+  two first requests of one transfer with other senders or currencies. PostgreSQL gives it to one connection only, and that same connection saves. So a second copy, started by
+  mistake, cannot save. The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  transfers, and two writers whose own lock was switched off in 149 of 8,466
+- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a shutdown with a full queue; two groups while one is saved
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled; a shutdown with a full queue; two groups while one is saved
 
 ### 20. Remember the balances
 
@@ -252,8 +255,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
 - **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
   the setting emptied. In those 2 seconds no caller is told that a payment is recorded. None that a caller was told of may be missing, and the writer finds
-  the new server and saves again. A payment is repeated while the copy is away, and is not answered until the copy is back. The same case without the
-  setting must lose some, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
+  the new server and saves again. The same case without the
+  setting must lose some, or the test proves nothing. Another case: a payment waits while the copy is away, the first server restarts, and the payment is repeated. It is
+  not answered until the copy is back. Without the mark it is answered at once, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
 - **Not covered:** separate machines, the network between them, and which of two copies takes over
 
 ### 4. Ledger service: confirm
@@ -261,7 +265,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
 - **Statements:** the 100 requests go through the queue and are saved like any group. To close a missing one, insert the refusal, and lock the
-  balance of its sender, so that check 5 of 18 sees a hold that a second writer saves at the same moment. Anything else changes nothing
+  balance of its sender, so that check 5 of 18 sees a hold that a second writer saves at the same moment. Anything else changes nothing, but an answer that is
+  recorded or refused waits for the copy, as a repeat does in 19
 - **Looks first, by one id for each request**, which its type alone gives, without `Bookkeeping`:
 
 | Request | It is saved when this is | Closing saves |
@@ -402,6 +407,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
 - **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
   its connections, the writer still gets one
+- **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the writer
+  has room for two copies, a rollout, and a connection that is still waiting for the copy. That of the reader is 50, which is enough for 10 copies. More copies need a higher one, or the new copy is refused
 
 | User | Read | Write |
 |---|---|---|
@@ -410,7 +417,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `transfer-consumer` | quotes, transfers | update the state of transfers, and the same column of quotes |
 | `exchange-rates` | exchange rates | insert exchange rates |
 | `ledger-service` | all tables of its database | insert transactions, entries, refusals; update the two amounts of a balance |
-| `ledger-reader` | accounts, balances, transactions and entries of the ledger | none. At most 50 connections for all copies together, a setting, with `CONNECTION LIMIT` |
+| `ledger-reader` | accounts, balances, transactions and entries of the ledger | none |
 | Debezium | two columns of transfers | none |
 | `migrations` | all | owns the tables |
 
