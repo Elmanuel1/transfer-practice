@@ -77,6 +77,14 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
      * have too little: one that finishes a hold spends what is already set aside.
      */
     public Optional<List<AccountBalance>> applyTo(List<AccountBalance> balances) {
+        // A hold that adds money would lower the sum of all holds, and so free the money of another transfer.
+        for (LedgerTransaction transaction : transactions) {
+            if (transaction.kind() == LedgerTransactionKind.HOLD
+                    && balances.stream().anyMatch(balance ->
+                            transaction.amountFor(balance.id()).signum() > 0)) {
+                throw new InvalidStepException(Field.AMOUNT, transaction.id());
+            }
+        }
         try {
             return Optional.of(balances.stream()
                     .map(balance -> balance.afterAll(transactions))

@@ -1,9 +1,12 @@
 package com.example.ledger
 
 import com.example.ledger.exception.InvalidStepException
+import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.generated.Entry
 import com.example.ledger.generated.RecordRequest
 import com.example.ledger.generated.Transaction
+import com.example.transfers.models.accountbalance.AccountBalanceId
+import com.example.transfers.models.currency.Currency
 import io.grpc.StatusRuntimeException
 
 import java.util.concurrent.Callable
@@ -223,6 +226,52 @@ class RecordSpec extends LedgerSpecification {
         'CANCEL' | 41
         'CANCEL' | 30
         'CANCEL' | -40
+    }
+
+    def "a hold with a plus sign cannot free money held for another transfer, whatever the balance"() {
+        given:
+        def alice = newAccount(USD: 100)
+        record(hold((alice): -60, (BANK): 60))
+        def bob = newAccount(USD: 0)
+        transfer = "${transfer}b"
+
+        expect:
+        record(hold((alice): 40, (BANK): -40)).reason == REASON_INVALID_REQUEST
+        record(hold((alice): 40, (bob): -40)).reason == REASON_INVALID_REQUEST
+        balance(alice) == [100, 60]
+    }
+
+    def "a refused step stays refused, also with other amounts"() {
+        given:
+        def alice = newAccount(USD: 39.99)
+        record(hold((alice): -40, (BANK): 40))
+
+        expect:
+        record(hold((alice): -30, (BANK): 30)).reason == REASON_INSUFFICIENT_FUNDS
+        balance(alice) == [39.99, 0]
+    }
+
+    def "a post and its reversal can come in one step, when the bank sends the money back early"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def dollars = [(alice): -41, exchange_USD: 40, fee_income_USD: 1]
+        def euros = [exchange_EUR: -36.8, bank_clearing_PARTNER_EUR: 36.8]
+        record(hold(dollars), transaction('HOLD', null, euros, 'EUR'))
+
+        expect:
+        record(transaction('POST', 'HOLD', dollars),
+                transaction('POST', 'HOLD', euros, 'EUR'),
+                transaction('REVERSE', 'POST', [(alice): 40, exchange_USD: -40]),
+                transaction('REVERSE', 'POST', [exchange_EUR: 36.8, bank_clearing_PARTNER_EUR: -36.8], 'EUR')).outcome == OUTCOME_RECORDED
+        balance(alice) == [99, 0]
+    }
+
+    def "many unknown accounts do not fill the log"() {
+        when:
+        def ids = (1..1000).collect { new AccountBalanceId("account_$it", Currency.USD) } as Set
+
+        then:
+        new UnknownAccountException(ids).message.size() < 400
     }
 
     def "a post cannot send the held money to another account"() {

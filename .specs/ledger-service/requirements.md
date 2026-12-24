@@ -29,7 +29,7 @@ transfer whose step has waited for 5 minutes.
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
 | L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
 | L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
-| L14 | If a step is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
+| L14 | If a recorded step is repeated with other amounts, then the ledger shall answer with an error and change nothing. | 3 |
 | L15 | If a first step arrives after it was closed, then the ledger shall refuse it. | 4 |
 | L16 | When the ledger is asked to close a first step that it does not have, it shall save the refusal in the same transaction as the look. | 4 |
 | L17 | If the ledger does not answer, then the transfer service shall answer `503` to account and quote requests. | 13 |
