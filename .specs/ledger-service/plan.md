@@ -202,8 +202,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 20. Cache the balances
 
-- **Class:** `CachedBalances` in `models.accountbalance`. It lives in the block that has the lock, so a new lock starts with none. What a save
-  changes is cached only after the transaction has returned
+- **Class:** `CachedBalances` in `models.accountbalance`. `AccountBalanceService` has it, so whoever needs balances asks the service, and it reads only those that
+  are not cached. A new writer clears it first, because another instance can have changed balances since. What a save changes is cached only after the transaction has returned
 - **Reads:** a group reads only the balances that are not cached
 - **Limit:** 100,000 balances. The one used longest ago goes first. There is no time limit, because only the writer changes a balance
 - **A failed save** throws all of them away. A balance that was changed by hand is an `ERROR` in the log, and the next try reads the new one

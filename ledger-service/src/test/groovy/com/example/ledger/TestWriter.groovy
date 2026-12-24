@@ -1,11 +1,13 @@
 package com.example.ledger
 
+import com.example.ledger.config.WriterSizes
 import com.example.ledger.config.WriterTimeLimits
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.database.WriterLock
 import com.example.ledger.models.accountbalance.CachedBalances
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.services.accountbalance.AccountBalanceService
 import com.example.ledger.services.ledger.LedgerService
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
@@ -22,7 +24,6 @@ class TestWriter implements AutoCloseable {
     final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()
     final WriterConnection connection
     final WriterLock lock
-    final CachedBalances cached = new CachedBalances(100_000)
 
     TestWriter(long number, String url = LedgerSpecification.POSTGRES.getJdbcUrl('postgres', 'postgres')) {
         this.number = number
@@ -30,12 +31,17 @@ class TestWriter implements AutoCloseable {
         connection = new WriterConnection(settings, LIMITS, number)
         lock = connection.waitForLock()
         context.registerBean(JdbcClient, { JdbcClient.create(connection) })
+        context.registerBean(WriterSizes, { new WriterSizes(500, 10_000, 100_000) })
         context.scan('com.example.ledger.services', 'com.example.ledger.repositories')
         context.refresh()
     }
 
     List<LedgerAnswer> save(List<LedgerRequest> requests) {
-        context.getBean(LedgerService).recordAll(lock, cached, requests)
+        context.getBean(LedgerService).recordAll(lock, requests)
+    }
+
+    CachedBalances getCached() {
+        context.getBean(AccountBalanceService).@cached
     }
 
     @Override

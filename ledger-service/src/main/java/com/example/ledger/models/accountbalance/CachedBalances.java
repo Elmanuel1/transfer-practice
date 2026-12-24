@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * The balances of the customers who paid or got money lately, so that the writer does not read them again. They stay true
- * because only the writer changes a balance. So each lock starts with an empty one.
+ * because only the writer changes a balance. A new writer clears them first.
  */
 @RequiredArgsConstructor
 public final class CachedBalances {

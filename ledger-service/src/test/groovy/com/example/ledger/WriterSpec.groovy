@@ -40,7 +40,7 @@ class WriterSpec extends LedgerSpecification {
         @Bean
         @Primary
         LedgerService brokenLedger() {
-            { lock, cached, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
+            { lock, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
         }
     }
 
@@ -81,19 +81,22 @@ class WriterSpec extends LedgerSpecification {
         booksAreRight()
     }
 
-    def "a writer that loses its connection while it is idle notices, and writes again"() {
+    def "a writer that loses its connection while it is idle notices, and writes again with the balances of now"() {
         given:
         def app = writer()
         def alice = newAccount(USD: 100)
         def before = writerProcess()
+        app.record(named('earlier', alice))
 
-        when:
+        when: 'someone else changes a balance that it has cached'
+        jdbc.sql('UPDATE balances SET starting_balance = 200, balance = 200 WHERE account_id = ?').param(alice).update()
         jdbc.sql("SELECT pg_terminate_backend($before)").query(Boolean).single()
 
         then:
         soon.eventually { assert app.status() == ServingStatus.NOT_SERVING }
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         app.record(request(send: money(alice, BOB_OUTSIDE, 40))).outcome == Outcome.OUTCOME_RECORDED
+        balance(alice) == 160
         writerProcess() != before
     }
 

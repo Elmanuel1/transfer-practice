@@ -1,7 +1,6 @@
 package com.example.ledger.apis.ledger;
 
 import com.example.ledger.database.WriterLock;
-import com.example.ledger.models.accountbalance.CachedBalances;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.services.ledger.LedgerService;
 import io.grpc.Status;
@@ -19,10 +18,10 @@ record RequestBatch(List<PendingRequest> all) {
     }
 
     /** Each caller gets its answer, or a failed call. */
-    void save(LedgerService ledger, WriterLock lock, CachedBalances cached) {
+    void save(LedgerService ledger, WriterLock lock) {
         try {
             List<LedgerAnswer> answers = ledger.recordAll(
-                            lock, cached, all.stream().map(PendingRequest::request).toList());
+                            lock, all.stream().map(PendingRequest::request).toList());
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             for (int i = 0; i < all.size(); i++) {
                 all.get(i).answer().complete(answers.get(i));
