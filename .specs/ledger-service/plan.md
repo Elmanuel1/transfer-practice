@@ -162,18 +162,18 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 14. Manual confirm
 
-- **Adds:** to `steps`, the job that asks: how often, and until when. It runs through the existing `jobs` module. `scheduler`
+- **Adds:** to `steps`, the job that asks: how often, and the limit of each step. It runs through the existing `jobs` module. `scheduler`
   gives it a handler that calls `TransferService.confirmWaiting`. Without one, there is no job. So `scheduler` does not
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds and no circuit breaker. `withoutRedis` is `RUN`
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first step older than 15 minutes
-- **Statements:** read the steps that have waited between 5 minutes and 24 hours, 100 at a time by id; call; for each answer
+- **Statements:** read the steps that have waited for more than 5 minutes, 100 at a time by id; call; for each answer
   lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps past
   their limit
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
   just over 15 minutes; the limit of each step; a late hold after the close; the job and the consumer
-  at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step older than 24 hours; a lost message
+  at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step long past its limit is still asked for; a lost message
 
 ### 15. Old tables
 

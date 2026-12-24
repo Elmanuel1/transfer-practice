@@ -21,9 +21,9 @@ transfer whose step has waited for 5 minutes.
 | L8 | When a message arrives for a waiting transfer, the consumer shall carry out the step that the row has at that moment. | 7 |
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
 | L10 | When a message arrives for a first step that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
-| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every minute what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
+| L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
 | L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, then the scheduler shall report the number of such steps in an `ERROR` log and a metric in each run. | 14 |
-| L31 | If a step has waited for 24 hours, then the scheduler shall stop asking and keep the transfer waiting. | 14 |
+| L31 | While a step has no final answer, the scheduler shall go on asking, also after its limit. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
@@ -55,14 +55,18 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B4 | The proxy shall send a payment at most 3 times within 5 minutes, always with the same id. |
 | B5 | The proxy shall send a payment again only when the bank says that it does not have it. |
 | B6 | If the bank does not have the payment after the last try, then the proxy shall ask it to block the id, and report "not paid" only once it is blocked. No answer to that request is handled as in B7. |
-| B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes until 30 minutes after sending, and then call a person. |
+| B7 | If the bank does not answer the last try, then the proxy shall ask for the status every 5 minutes until there is a final answer, and shall call a person 30 minutes after sending. |
 | B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
 | B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
-| B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every minute. |
+| B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
 | B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
 | B13 | If the proxy does not have a payment 10 minutes after `SEND` began to wait, then the scheduler shall ask it to block the id, and the hold shall be released only once it is blocked. |
 | B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
+| B15 | When a bank reports a result to its webhook, the proxy shall check the signature, and handle the result as it handles a reply to a call. |
+| B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report "not paid" only when that says so too. |
+| B17 | If an answer disagrees with the final result that is saved, then the proxy shall keep that result, save the answer, and call a person. |
+| B18 | While a bank says that a payment is in progress, the proxy shall not send it again. |
 
 ## Service levels
 

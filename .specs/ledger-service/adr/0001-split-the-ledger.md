@@ -19,7 +19,7 @@
 - **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 200 ms.
 - **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`: 3 tries within 5 minutes.
 - **The ledger gives one answer per step, forever**, also a refusal. So a repeat is always safe.
-- **After 5 minutes the transfer is in manual confirm.** A job asks the ledger what it has. A step that the ledger does not
+- **After 5 minutes the transfer is in manual confirm.** A job asks the ledger every 5 minutes what it has. A step that the ledger does not
   have is tried again. A first step is closed there after 15 minutes, and a late call is then refused.
 - **A payment has a result, or a person has it, within about 1 hour.** Each step has its part of that hour.
 

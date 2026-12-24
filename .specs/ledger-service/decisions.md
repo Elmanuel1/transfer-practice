@@ -89,14 +89,14 @@ An error ends the message, and no other try follows. The customer's request answ
 
 ## Retries
 
-One rule holds for every call to another system: **try 3 times within 5 minutes, then ask before each new try, then
-call a person.**
+One rule holds for every call to another system: **try 3 times within 5 minutes, then poll every 5 minutes until there is
+a final answer.**
 
 | Phase | What happens |
 |---|---|
 | Try | the call is made up to 3 times, always with the same id |
-| Ask | a job asks what the other side has: every minute for our own apps, every 5 minutes for a bank |
-| Person | at the limit of the step, a person is called. The job goes on asking, so a late answer still settles the transfer |
+| Poll | a job asks every 5 minutes what the other side has. "In progress" and no answer mean the same: keep polling, and do not send again |
+| Person | at the limit of the step, a person is told. The polling never stops because of it, so a late answer still settles the transfer |
 
 A payment has a result, or a person has it, within about **1 hour**. Each step has its part of that:
 
@@ -108,7 +108,7 @@ A payment has a result, or a person has it, within about **1 hour**. Each step h
 | Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person |
 
 - **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
-- **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to a minute later.
+- **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to 5 minutes later.
 - **A scheduled transfer** begins at its payment date.
 
 The code of the rule is one module, `steps`. It has the listener, the retry topics, the limits, the job that asks, and the
@@ -145,7 +145,7 @@ has a circuit breaker, also between our own apps: before the ledger now, and lat
 - **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
 - **An open breaker never rejects a transfer.** The customer sees `PENDING` at once, and not after 200 ms. The tries and the
   job go on as in [retries](#retries).
-- **The job has no breaker.** It makes one call every minute while the ledger is down, and must see when it is back.
+- **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
 - **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
 - **Settings:** the 20 calls, the half, the 10 seconds and the 3 calls. A metric shows the state.
 
@@ -154,7 +154,7 @@ has a circuit breaker, also between our own apps: before the ledger now, and lat
 A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
 It needs no column, because `waiting_since` says it.
 
-A job in `scheduler` runs every minute. It asks the ledger what it has for these steps, up to 100 in one
+A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these steps, up to 100 in one
 call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes half a second.
 
 | The ledger | First step | Later step |
@@ -171,12 +171,11 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
   transfers whose hold never arrived are `REJECTED`, and their customers can send again. No money was held.
 - **The person:** each run counts the steps that are past their limit after its answers are saved. It reports the number in
   one `ERROR` log and a metric.
-- **End:** the job asks for up to 24 hours after the step began to wait. That is at most 1,440 runs. To let it settle older
-  ones, the person raises that number.
+- **No end:** the job polls until there is a final answer. A step that waits long costs one more entry in a call of 100.
 - **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
   again, and an answer is saved only if the transfer still waits for that step.
-- **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, the time
-  between runs and the 24 hours.
+- **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, and the
+  time between runs.
 
 ## Sending to a bank
 
@@ -204,14 +203,25 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
    again only when the bank says that it does not have it.
 5. While a copy of the proxy works on a payment, it holds a claim on the row that runs out. Two copies do not send the same
    payment, and after a crash the next one sees "sending" and asks first.
-6. The result is saved on the row of the proxy, and reaches the transfer in the same way.
+6. The answer of the bank can come in three ways: at once in the reply to the call, later through its webhook, or in the
+   reply to a poll. The webhook of each bank is on the proxy, which checks its signature. All three go through the same rules.
+7. The final result is saved on the row of the proxy, and Debezium and Kafka bring it to the transfer. That is the normal
+   way. The polling of the transfer service is only for a message that was lost.
 
-| After 3 tries the bank says | The proxy |
+| The bank says | The proxy |
 |---|---|
-| paid, or failed | reports that |
-| it does not have the payment | asks the bank to block the id. Once blocked, it reports "failed, not paid", and the hold is released. No answer to that counts as nothing, the row below |
-| nothing | asks every 5 minutes until 30 minutes after sending, then calls a person. A second alert comes 12 hours after sending |
+| paid | saves "paid", and that is final |
+| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released |
+| in progress, or nothing | polls every 5 minutes, and does not send again |
+| it does not have the payment | sends it again with the same id, up to 3 tries in all. After that it asks the bank to block the id. Once blocked, it saves "not paid". No answer to that counts as nothing |
 
+- **The first final result wins.** A later answer that disagrees changes nothing. It is saved, with an `ERROR` log and a metric,
+  and a person checks it with the bank. "In progress" never replaces a final result.
+- **Why "failed" is confirmed:** if we release the money and the bank paid after all, the money is lost. "Paid" needs no
+  second look, because the money is then still with us.
+- **When the bank does not confirm "failed":** nothing is final. The money stays held, the polling goes on, and a person is told
+  30 minutes after sending. A second alert comes 12 hours after sending.
+- **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today.
 - **When a bank is down,** its circuit breaker opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
   their holds are released. No bank has to block them, and no person has to look.
