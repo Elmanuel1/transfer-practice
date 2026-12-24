@@ -4,7 +4,6 @@ import com.example.transfers.ApiSpecification
 import com.example.transfers.Samples
 import com.example.transfers.exception.RequestInProgressException
 import com.example.transfers.models.bank.Bank
-import com.example.transfers.models.quote.OptionalField
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.quote.Quote
 import org.springframework.beans.factory.annotation.Autowired
@@ -23,8 +22,8 @@ class QuoteRepositorySpec extends ApiSpecification {
         given:
         def account = newAccount(1000)
         def order = Samples.order(account, 300, Samples.ADA, null, LocalDate.EPOCH)
-        def first = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order.omittedFields(), new Price(3, 1.0, 300, USD), Instant.EPOCH)
-        def copy = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order.omittedFields(), first.price(), Instant.EPOCH)
+        def first = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, new Price(3, 1.0, 300, USD), Instant.EPOCH)
+        def copy = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, first.price(), Instant.EPOCH)
         quotes.insert(first)
 
         when:
@@ -35,7 +34,7 @@ class QuoteRepositorySpec extends ApiSpecification {
         refused.message == 'A request with idempotency key key is being handled, send it again'
         with(quotes.findByAccountIdAndIdempotencyKey(account, 'key').get()) {
             id() == first.id()
-            omittedFields() == [OptionalField.RECEIVED_CURRENCY, OptionalField.MAX_RATE_CHANGE_PERCENT] as Set
+            requested() == order
         }
     }
 }

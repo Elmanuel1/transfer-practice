@@ -8,10 +8,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.Objects;
-import java.util.Set;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
 
@@ -80,26 +77,5 @@ public record TransferOrder(
         }
         receiver.requireCurrency(received);
         return withReceivedCurrency(received);
-    }
-
-    public Set<OptionalField> omittedFields() {
-        Set<OptionalField> omitted = EnumSet.noneOf(OptionalField.class);
-        if (receivedCurrency == null) {
-            omitted.add(OptionalField.RECEIVED_CURRENCY);
-        }
-        if (paymentDate == null) {
-            omitted.add(OptionalField.PAYMENT_DATE);
-        }
-        if (maxRateChangePercent == null) {
-            omitted.add(OptionalField.MAX_RATE_CHANGE_PERCENT);
-        }
-        return Collections.unmodifiableSet(omitted);
-    }
-
-    TransferOrder without(Set<OptionalField> fields) {
-        return withReceivedCurrency(fields.contains(OptionalField.RECEIVED_CURRENCY) ? null : receivedCurrency)
-                .withPaymentDate(fields.contains(OptionalField.PAYMENT_DATE) ? null : paymentDate)
-                .withMaxRateChangePercent(
-                        fields.contains(OptionalField.MAX_RATE_CHANGE_PERCENT) ? null : maxRateChangePercent);
     }
 }

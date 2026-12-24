@@ -67,7 +67,7 @@ class QuoteSpec extends Specification {
         EUR           | '2026-01-04' | EUR      | '2026-01-04' | 5.0   | [EUR, '2026-01-04', 5.0]
     }
 
-    def "a quote restored from its row knows what was omitted: #received, #date, #limit"() {
+    def "a quote restored from its row knows what was requested: #received, #date, #limit"() {
         given:
         def quote = quote(order(received, date, limit))
 
@@ -98,7 +98,7 @@ class QuoteSpec extends Specification {
 
     private static Quote quote(TransferOrder asked) {
         def complete = asked.completed(RULES, NOW)
-        new Quote('qt', 'key', Bank.PARTNER, complete, asked.omittedFields(), Price.of(complete, 1.0, RULES.feeRate()), NOW)
+        new Quote('qt', 'key', Bank.PARTNER, asked, complete, Price.of(complete, 1.0, RULES.feeRate()), NOW)
     }
 
     private static TransferOrder order(received, String date, BigDecimal limit) {
