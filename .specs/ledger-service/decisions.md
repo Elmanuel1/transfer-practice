@@ -501,6 +501,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 - **A writer that is cut off while it waits** keeps its lock until the copy answers, because PostgreSQL does not look for its client in that time. So no other copy can write
   until then. No payment could be saved anyway.
 - **Accepted risk:** the reader shows a payment that only one server has, after such a restart. No step of a transfer uses what the reader shows.
+- **The wait does not depend on a default.** The writer sets `synchronous_commit` to `on` for its own connection.
 - **When someone cancels the wait,** PostgreSQL gives a warning with the commit. The writer then answers `UNAVAILABLE`, and the repeat waits.
 - **Never while a commit waits:** an empty `synchronous_standby_names`. It ends the wait without a warning, and the caller is told that the payment is
   recorded. The setting is emptied only on a server that has just taken over.
