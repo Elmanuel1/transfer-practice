@@ -28,8 +28,8 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, applied to its transfer once.
 11. `models/ledger/TransferMovement.java`: the ledger entries of every step.
 12. `repositories/`: one interface per entity, with its SQL in the `Impl`; a ledger transaction is saved with its
-    entries. `ForUpdate` in a name means that it locks a row. A unique constraint accepts a key once, and
-    `ON CONFLICT DO NOTHING` a bank event.
+    entries. `ForUpdate` in a name means that it locks a row. A unique constraint accepts an idempotency
+    key once, and the id of a bank event.
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.
 15. `src/test/groovy/.../TransferMovementSpec.groovy`, `BankTransferSpec.groovy`, `LedgerSpec.groovy`, the `cleanup()`
@@ -201,6 +201,11 @@ Listening to banks is another job than making transfers. `BankEventService` deci
 **Why is the event id saved in the same transaction as its effect?**
 Saved before, a crash loses the money change, and the bank's retry is skipped. Saved after, a crash applies it twice.
 
+**Why look for the event id first, when the constraint refuses it anyway?**
+A repeat must answer `200`, and after a failed insert PostgreSQL refuses every other statement of the transaction. The
+lock on the transfer makes the look safe: two copies of one event run one after the other. Only the same id for two
+transfers at one moment gets past it. The constraint then stops the second one, with `409`.
+
 **A `RETURNED` comes first. Where does it wait?**
 The transfer becomes `ReturnedEarly`, stored as `PENDING` with `return_received`. The hold stays. `SETTLED` then
 records a `POST` and a `REVERSE`, so the ledger shows the money going out and coming back.
@@ -217,8 +222,8 @@ such as clearing.
 A quote is four statements: look up the key, read the account and its balances, insert the quote. Between our accounts
 it also reads the receiver, which is two more. A transfer through a bank is seven: lock the quote, look for an earlier
 transfer, insert the transfer, lock the balance, then three for the hold (update the balance, insert the ledger
-transactions, insert their entries). Inside, the second balance adds a lock and an update. An event is seven too. Two
-currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
+transactions, insert their entries). Inside, the second balance adds a lock and an update. An event is eight: it looks for
+its id before it is saved. Two currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
 the account), holds included. Transfers from one balance run one at a time; other balances are not affected.
 
 **Why two inserts for the ledger and not one?**

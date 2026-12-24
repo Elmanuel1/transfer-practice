@@ -77,6 +77,20 @@ class SimultaneousRequestsSpec extends ApiSpecification {
         get("/accounts/$account/ledger").body*.amount == [-303]
     }
 
+    def "one event id used for many transfers at the same moment counts for one of them"() {
+        given:
+        def account = newAccount(10_000)
+        def pending = (1..REQUESTS).collect { pendingTransfer(account, 100) }
+        def eventId = UUID.randomUUID().toString()
+
+        when:
+        def replies = atTheSameMoment { bankEvent(pending[it], 'SETTLED', eventId) }
+
+        then:
+        replies*.status.countBy { it } == [200: 1, 409: REQUESTS - 1]
+        get("/accounts/$account/ledger").body*.amount == [-101]
+    }
+
     def "a settlement and a rejection at the same moment: one wins and the other is refused"() {
         given:
         def account = newAccount(1000)
