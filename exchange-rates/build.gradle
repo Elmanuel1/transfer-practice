@@ -7,8 +7,8 @@ plugins {
 dependencies {
     implementation project(':core')
     implementation project(':metrics')
+    implementation project(':jobs')
     implementation libs.spring.boot.starter
-    implementation libs.spring.boot.starter.data.redis
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.tx
 

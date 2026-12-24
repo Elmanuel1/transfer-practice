@@ -3,7 +3,7 @@ package com.example.transfers.apis.exchangerate
 import com.example.transfers.clients.CacheResult
 import com.example.transfers.clients.ExchangeRateCache
 import com.example.transfers.clients.ExchangeRateProvider
-import com.example.transfers.clients.FetchLease
+import com.example.transfers.config.JobLease
 import com.example.transfers.config.Metrics
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
@@ -18,8 +18,8 @@ import static com.example.transfers.models.currency.Currency.*
 class ExchangeRateJobSpec extends Specification {
 
     def registry = new SimpleMeterRegistry()
-    def lease = Mock(FetchLease) {
-        take() >> new FetchLease.Result.Taken()
+    def lease = Mock(JobLease) {
+        take() >> new JobLease.Result.Taken()
     }
     def provider = Mock(ExchangeRateProvider)
     def rates = Mock(ExchangeRateService)
@@ -50,7 +50,7 @@ class ExchangeRateJobSpec extends Specification {
         job.fetch()
 
         then:
-        1 * lease.take() >> new FetchLease.Result.HeldByAnotherCopy()
+        1 * lease.take() >> new JobLease.Result.HeldByAnotherCopy()
         0 * provider._
         0 * rates._
         0 * cache._
@@ -62,7 +62,7 @@ class ExchangeRateJobSpec extends Specification {
         job.fetch()
 
         then:
-        1 * lease.take() >> new FetchLease.Result.Unavailable(new IllegalStateException('down'))
+        1 * lease.take() >> new JobLease.Result.Unavailable(new IllegalStateException('down'))
         1 * provider.fetchAll(_) >> [toEuro]
         1 * rates.save([toEuro])
     }

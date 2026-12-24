@@ -1,8 +1,5 @@
 package com.example.transfers.apis.exchangerate
 
-import com.example.transfers.clients.FetchLease
-import com.example.transfers.clients.RedisFetchLease
-import com.example.transfers.config.RateSourceProperties
 import com.example.transfers.exception.ExchangeRatesUnavailableException
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
@@ -15,7 +12,6 @@ import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Requires
 import spock.lang.Specification
 
-import java.time.Duration
 import java.time.Instant
 
 import static com.example.transfers.models.currency.Currency.*
@@ -43,9 +39,6 @@ class RedisSpec extends Specification {
 
     @Autowired
     ExchangeRateJob job
-
-    @Autowired
-    FetchLease lease
 
     @Autowired
     StringRedisTemplate redis
@@ -94,24 +87,8 @@ class RedisSpec extends Specification {
         thrown(ExchangeRatesUnavailableException)
     }
 
-    def "of two copies one gets the lease, and it ends before the next fetch"() {
-        given:
-        redis.delete('exchange-rates:fetch-lease')
-        def otherCopy = new RedisFetchLease(redis, new RateSourceProperties(RATES.toPath(), Duration.ofHours(1)))
-
-        when: "both ask at the same moment, many times"
-        def answers = (1..40).toList().parallelStream()
-                .map { (it % 2 ? lease : otherCopy).take() }
-                .toList()
-
-        then:
-        answers.count { it instanceof FetchLease.Result.Taken } == 1
-        answers.count { it instanceof FetchLease.Result.HeldByAnotherCopy } == 39
-        redis.getExpire('exchange-rates:fetch-lease') in 3200L..3240L
-    }
-
     private void fetchInTheNextTurn() {
-        redis.delete('exchange-rates:fetch-lease')
+        redis.delete('job-lease:exchange-rates')
         job.fetch()
     }
 }

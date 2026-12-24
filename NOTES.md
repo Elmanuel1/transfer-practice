@@ -30,8 +30,8 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
-where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` runs only with the address of a
-Redis in `TEST_REDIS_URL`, as in CI.
+where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` and two tests of
+`RedisJobLeaseSpec` run only with the address of a Redis in `TEST_REDIS_URL`, as in CI.
 
 ## Plan
 
@@ -202,6 +202,9 @@ Of several copies of the app, one fetches: before each fetch a copy takes a leas
 `exchange-rates.fetch-every`. It does not give it back, so another copy whose timer runs a few seconds later skips its
 turn too. When the copy that has it stops, another one fetches once the lease ends. Without Redis every copy fetches, because two
 fetches do no harm and none would stop the quotes.
+
+The lease is in the `jobs` module, so another app can use it: it makes a `JobLease` with the name of the job and the time between two
+runs. A job whose rows are locked one by one, such as the one for scheduled transfers, does not need it: its copies share the work.
 
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
 between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged

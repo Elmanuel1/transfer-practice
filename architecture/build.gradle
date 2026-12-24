@@ -6,6 +6,7 @@ dependencies {
     testImplementation project(':scheduler')
     testImplementation project(':exchange-rates')
     testImplementation project(':metrics')
+    testImplementation project(':jobs')
     testImplementation libs.archunit
 }
 
