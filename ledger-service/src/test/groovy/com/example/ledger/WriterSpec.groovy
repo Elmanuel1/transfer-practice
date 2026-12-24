@@ -380,7 +380,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "the password of a URL that works is not in the log"() {
         when:
-        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret')
+        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret&sslpassword=S3cret')
 
         then:
         failed == null

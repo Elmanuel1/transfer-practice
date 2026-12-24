@@ -20,8 +20,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Requests that are saved together. It decides about them one after the other, in memory, so each one sees what those before
- * it did. Nothing is saved here.
+ * Requests that are saved together. They are added one after the other, and each one sees what those before it did. All of it
+ * is in memory: the service saves the result.
  */
 public final class Batch {
 
@@ -49,18 +49,18 @@ public final class Batch {
         refusalOfTransfer = new HashMap<>(recorded.refusals());
     }
 
-    /** Adds the answer to this request. A wrong request changes nothing for the others. */
-    public void record(LedgerRequest request) {
+    /** Works out the answer to the request and what it changes. A wrong request changes nothing for the others. */
+    public void add(LedgerRequest request) {
         String transferId = request.transferId();
-        List<LedgerTransaction> alreadyRecorded =
+        List<LedgerTransaction> transactionsSoFar =
                 transactionsOfTransfer.computeIfAbsent(transferId, id -> new ArrayList<>());
         try {
-            LedgerTransactions wanted = Bookkeeping.transactionsOf(request, alreadyRecorded);
-            if (wanted.areAmong(alreadyRecorded)) {
+            LedgerTransactions wanted = Bookkeeping.transactionsOf(request, transactionsSoFar);
+            if (wanted.areAmong(transactionsSoFar)) {
                 answers.add(new LedgerAnswer.Recorded());
                 return;
             }
-            Bookkeeping.requireInOrder(request, alreadyRecorded);
+            Bookkeeping.requireInOrder(request, transactionsSoFar);
             RefusalReason earlierRefusal = refusalOfTransfer.get(transferId);
             if (earlierRefusal != null) {
                 answers.add(new LedgerAnswer.Refused(earlierRefusal));
@@ -68,7 +68,7 @@ public final class Batch {
             }
 
             Set<AccountBalanceId> customers = new HashSet<>(request.customers());
-            alreadyRecorded.forEach(transaction -> customers.addAll(transaction.customers()));
+            transactionsSoFar.forEach(transaction -> customers.addAll(transaction.customers()));
             Set<AccountBalanceId> unknown = new HashSet<>(customers);
             unknown.removeAll(balancesNow.keySet());
             if (!unknown.isEmpty()) {
@@ -98,7 +98,7 @@ public final class Batch {
 
             balancesAfter.forEach(balance -> balancesNow.put(balance.id(), balance));
             changedCustomers.addAll(customers);
-            alreadyRecorded.addAll(wanted.all());
+            transactionsSoFar.addAll(wanted.all());
             newTransactions.addAll(wanted.all());
             answers.add(new LedgerAnswer.Recorded());
         } catch (WrongRequestException wrong) {

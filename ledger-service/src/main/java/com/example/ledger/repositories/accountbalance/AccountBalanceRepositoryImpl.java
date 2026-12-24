@@ -5,12 +5,10 @@ import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.currency.Currency;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,7 +30,6 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
             row.getBigDecimal("held_amount"));
 
     private final JdbcClient jdbc;
-    private final JdbcTemplate batches;
 
     @Override
     public List<AccountBalance> findAllByIds(Set<AccountBalanceId> ids) {
@@ -58,28 +55,30 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
 
     @Override
     public int updateAll(DbTransaction tx, List<BalanceChange> changes) {
-        // In one order, so two batches that change the same balances take turns, and do not block each other.
+        // In one order, so that two batches take turns on the balances they share.
         List<BalanceChange> inOrder = changes.stream()
                 .sorted(Comparator.comparing((BalanceChange change) -> change.after().id().accountId())
                         .thenComparing(change -> change.after().currency().name()))
                 .toList();
-        int[][] updated = batches.batchUpdate(
-                """
-                UPDATE balances
-                SET posted_balance = ?, held_amount = ?
-                WHERE account_id = ? AND currency = ? AND posted_balance = ? AND held_amount = ?
-                """,
-                inOrder,
-                inOrder.size(),
-                (row, change) -> {
-                    row.setBigDecimal(1, change.after().posted());
-                    row.setBigDecimal(2, change.after().held());
-                    row.setString(3, change.after().id().accountId());
-                    row.setString(4, change.after().currency().name());
-                    row.setBigDecimal(5, change.before().posted());
-                    row.setBigDecimal(6, change.before().held());
-                });
-        return Arrays.stream(updated).flatMapToInt(Arrays::stream).sum();
+        return jdbc.sql(
+                        """
+                        UPDATE balances
+                        SET posted_balance = change.posted, held_amount = change.held
+                        FROM unnest(:accountIds, :currencies::char(3)[], :posted::numeric[], :held::numeric[],
+                                    :postedBefore::numeric[], :heldBefore::numeric[])
+                          AS change (account_id, currency, posted, held, posted_before, held_before)
+                        WHERE balances.account_id = change.account_id
+                          AND balances.currency = change.currency
+                          AND balances.posted_balance = change.posted_before
+                          AND balances.held_amount = change.held_before
+                        """)
+                .param("accountIds", inOrder.stream().map(change -> change.after().id().accountId()).toArray(String[]::new))
+                .param("currencies", inOrder.stream().map(change -> change.after().currency().name()).toArray(String[]::new))
+                .param("posted", inOrder.stream().map(change -> change.after().posted().toPlainString()).toArray(String[]::new))
+                .param("held", inOrder.stream().map(change -> change.after().held().toPlainString()).toArray(String[]::new))
+                .param("postedBefore", inOrder.stream().map(change -> change.before().posted().toPlainString()).toArray(String[]::new))
+                .param("heldBefore", inOrder.stream().map(change -> change.before().held().toPlainString()).toArray(String[]::new))
+                .update();
     }
 
     private static List<Object[]> pairs(Set<AccountBalanceId> ids) {

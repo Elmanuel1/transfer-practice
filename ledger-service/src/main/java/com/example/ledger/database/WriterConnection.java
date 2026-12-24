@@ -65,8 +65,6 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
         properties.setProperty("socketTimeout", "5");
-        // Sends the inserts of a batch as one statement with many rows.
-        properties.setProperty("reWriteBatchedInserts", "true");
         // In milliseconds. The driver uses these in place of the one above while it asks for encryption. Zero has no limit.
         properties.setProperty("sslResponseTimeout", "5000");
         properties.setProperty("gssResponseTimeout", "5000");
