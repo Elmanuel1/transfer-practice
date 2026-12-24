@@ -155,9 +155,11 @@ abstract class LedgerSpecification extends Specification {
     void booksAreRight() {
         assert jdbc.sql('''
                 SELECT t.id FROM ledger_transactions t
-                LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id AND e.currency = t.currency
-                 AND (e.account_id, e.amount) IN ((t.from_account_id, -t.amount), (t.to_account_id, t.amount))
-                GROUP BY t.id HAVING count(e.id) <> 2''')
+                LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id
+                GROUP BY t.id
+                HAVING count(e.id) <> 2
+                    OR count(e.id) FILTER (WHERE e.currency = t.currency AND (e.account_id, e.amount)
+                                           IN ((t.from_account_id, -t.amount), (t.to_account_id, t.amount))) <> 2''')
                 .query(Long).list() == []
         assert jdbc.sql('''
                 SELECT b.account_id FROM balances b

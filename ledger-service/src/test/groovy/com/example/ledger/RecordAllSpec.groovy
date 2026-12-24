@@ -204,7 +204,7 @@ class RecordAllSpec extends LedgerSpecification {
                 WITH sent AS (
                     INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
                     VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD', 'USD') RETURNING id),
-                bob AS (SELECT id FROM accounts WHERE name = '$BOB.name' LIMIT 1)
+                bob AS (SELECT id FROM accounts WHERE name = '$BOB.name' AND bank = '$BOB.bank' AND account_number = '$BOB.accountNumber')
                 INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
                 SELECT sent.id, '$alice', bob.id, 'Sent', -70, 'USD' FROM sent, bob
                 UNION ALL SELECT sent.id, 'in_transit', '$alice', 'Received', 70, 'USD' FROM sent""")

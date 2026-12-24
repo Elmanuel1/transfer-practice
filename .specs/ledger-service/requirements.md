@@ -88,7 +88,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
 | B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
 | B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
-| B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
+| B11 | If a result arrives while the transfer still waits for `SEND_TO_BANK`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
 | B13 | If a payment was not sent 10 minutes after `SEND_TO_BANK` began to wait, then the scheduler shall ask the proxy to cancel it, and the money shall be returned only on `CNCL`. |
 | B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
