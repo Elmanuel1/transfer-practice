@@ -24,6 +24,7 @@ transfer whose step has waited for 5 minutes.
 | L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 3 hours. | 14 |
 | L28 | If a step has waited for 24 hours, then the scheduler shall stop asking and keep the transfer waiting. In each run it shall report the number of such steps in an `ERROR` log and a metric. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
+| L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12 |
 | L11 | If the ledger does not answer, then no app shall save a final status for that step. | 9, 13 |
 | L12 | The ledger shall save the entries and the balances of a step in one transaction, in which each currency adds up to zero. | 3 |
 | L13 | When a step is repeated, the ledger shall give the first answer again and change nothing, also when the balance has changed since. | 3 |
@@ -58,6 +59,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
 | B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
 | B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
+| B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
 
 ## Service levels
 

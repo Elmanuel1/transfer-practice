@@ -118,6 +118,24 @@ that uses the module gets its own topics, with the same delays.
   first step older than 3 hours, because only the job settles that one.
 - **A message** has only the id and the step. Order does not matter, because the row says what to do.
 
+## Circuit breaker
+
+When the other side is down, calling it for every transfer only makes customers wait. So a circuit breaker stands before the
+ledger, and later one before each bank.
+
+| State | What happens | Changes when |
+|---|---|---|
+| Closed | every call is made | half of the last 20 calls got no answer: it opens |
+| Open | no call is made, and that counts as no answer at once | 10 seconds passed: it lets a few calls through |
+| Half open | 3 calls are made, and the rest get no answer at once | fewer than half fail: it closes. Otherwise it opens again |
+
+- **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
+- **An open breaker never rejects a transfer.** The customer sees `PENDING` at once, and not after 200 ms. The tries and the
+  job go on as in [retries](#retries).
+- **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
+- **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
+- **Settings:** the 20 calls, the half, the 10 seconds and the 3 calls. A metric shows the state.
+
 ## Manual confirm
 
 A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
@@ -181,6 +199,9 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | it does not have the payment | asks the bank to block the id. Once blocked, it reports "failed, not paid", and the hold is released. No answer to that counts as nothing, the row below |
 | nothing | asks every 5 minutes for 1 hour, then calls a person. A second alert comes 12 hours after sending |
 
+- **When a bank is down,** its circuit breaker opens, and payments to other banks go on. The proxy asks the breaker before it
+  saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
+  their holds are released. No bank has to block them, and no person has to look.
 - **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
 - **Needed from a bank:** it pays only once for the same id, and it can block an id. Without the first, the proxy does not

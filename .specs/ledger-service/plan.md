@@ -33,7 +33,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 9 | Save a new transfer first, then move its money | 4 | L1, L2, L4, L11 |
 | 10 | Carry out bank events through the consumer | 3 | L5, L24, L25 |
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
-| 12 | Add the client of the ledger service | 3 | none, not used yet |
+| 12 | Add the client of the ledger service, with a circuit breaker | 3 | L30, not used yet |
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
 | 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29 |
 | 15 | Drop the old ledger tables | 1 | none |
@@ -145,8 +145,10 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 12. Client of the ledger service
 
 - **Adds:** `LedgerClient` in `clients`: one channel, a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
-  refused, error, or no answer. It counts errors and missing answers through the `metrics` module
-- **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error
+  refused, error, or no answer. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
+  without its Spring starter, stands before each call for a step. It counts errors and missing answers through the `metrics` module
+- **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error; the breaker opens, tests with 3
+  calls and closes; a refusal does not open it
 
 ### 13. Switch
 
@@ -163,7 +165,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** to `steps`, the job that asks: how often, and until when. It runs through the existing `jobs` module. `scheduler`
   gives it a handler that calls `TransferService.confirmWaiting`. Without one, there is no job. So `scheduler` does not
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
-  own deadline of 5 seconds. `withoutRedis` is `RUN`
+  own deadline of 5 seconds and no circuit breaker. `withoutRedis` is `RUN`
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first step older than 3 hours
 - **Statements:** read the steps that have waited between 5 minutes and 24 hours, 100 at a time by id; call; for each answer

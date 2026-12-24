@@ -44,6 +44,8 @@ signal that reopens it. *Probe* is the test described at the end.
 | 3f | A stopping server can cut off a call | Not documented on the Spring Boot and Spring gRPC pages. To the caller it is a missing answer, which L3 and L9 handle | VERIFIED |
 | 3g | Fields can be added later | [Protobuf](https://protobuf.dev/best-practices/dos-donts/): never reuse a field number, and start each enum with an unspecified value | VERIFIED |
 | 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. Nothing is measured yet. At an estimated 5 ms per step, 200 ms leaves room for about 40 steps in a row on one balance. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
+| 3i | A circuit breaker stops calls to a server that is down, and tests it with a few | [Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker) 2.4.0: opens at a failure rate, then permits a set number of calls. When it is open, a call fails with `CallNotPermittedException`. It is safe with many threads | VERIFIED |
+| 3j | The breaker opens only after enough calls | Same page: below `minimumNumberOfCalls` it stays closed "even if all" fail. With little traffic each call waits its 200 ms, as without a breaker | VERIFIED |
 
 ## Instant payments
 
