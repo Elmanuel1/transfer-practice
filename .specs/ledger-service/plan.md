@@ -134,7 +134,8 @@ Points are an estimate, with 4 as the most for one pull request.
   4. For each refusal, lock the balance of the sender and compare it
 - **The checks:** a difference in 2 or 4 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
 - **Order matters:** the balances are read before the transactions. A payment that another writer records in between is then either among the
-  transactions, or it has changed a balance and the check fails. In the other order, one writer could refuse what the other has recorded
+  transactions, or it has changed a balance and the check fails. In the other order, one writer could refuse what the other has recorded.
+  A later request, such as a return, names no customer, so its balance is read after the transactions. When two of them are saved at once, a rule of the tables stops the second one
 - **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
   such an error

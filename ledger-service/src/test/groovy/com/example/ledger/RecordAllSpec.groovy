@@ -14,7 +14,6 @@ import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import org.springframework.dao.ConcurrencyFailureException
 import org.springframework.dao.DataIntegrityViolationException
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.ConnectionProxy
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
@@ -435,7 +434,7 @@ class RecordAllSpec extends LedgerSpecification {
         for (int attempt = 1; ; attempt++) {
             try {
                 return writer.save(requests)
-            } catch (LedgerChangedException | ConcurrencyFailureException | DuplicateKeyException failed) {
+            } catch (LedgerChangedException | ConcurrencyFailureException | DataIntegrityViolationException failed) {
                 if (attempt == 100) {
                     throw failed
                 }
