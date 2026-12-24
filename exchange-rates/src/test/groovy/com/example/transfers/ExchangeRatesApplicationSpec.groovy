@@ -67,7 +67,7 @@ class ExchangeRatesApplicationSpec extends Specification {
         expect:
         eventually {
             RECEIVED.any { it.contains('exchange.rates.age') && it.contains('exchange.rates.invalidation.failures')
-                    && it.contains('exchange.rates.fetch.failures')
+                    && it.contains('job.failures')
                     && it.contains('job.turns') }
         }
     }

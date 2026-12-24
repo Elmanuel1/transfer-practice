@@ -1,4 +1,4 @@
-// For a job that only one copy of an app may run at a time. The app makes a JobLease for each such job.
+// Runs the jobs of an app, each on one copy of the app at a time. The app only writes classes that implement Job.
 
 dependencies {
     api project(':metrics')

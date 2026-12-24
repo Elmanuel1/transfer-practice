@@ -29,7 +29,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
-| `jobs` | `JobLease`, for a job that only one copy of an app may run at a time. It uses Redis |
+| `jobs` | Runs every class that implements `Job` on a timer, on one copy of the app at a time. It uses Redis |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.

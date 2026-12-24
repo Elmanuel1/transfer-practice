@@ -48,7 +48,7 @@ class RedisSpec extends Specification {
 
     def "a rate is cached for a minute, and a changed one counts at once"() {
         given:
-        fetchInTheNextTurn()
+        job.run()
 
         expect:
         rates.find(USD, EUR, Instant.now()) == 0.92
@@ -62,7 +62,7 @@ class RedisSpec extends Specification {
 
         when:
         RATES.text = 'USD.EUR=0.95'
-        fetchInTheNextTurn()
+        job.run()
 
         then:
         !redis.hasKey('exchange-rate:USD:EUR')
@@ -85,10 +85,5 @@ class RedisSpec extends Specification {
 
         then:
         thrown(ExchangeRatesUnavailableException)
-    }
-
-    private void fetchInTheNextTurn() {
-        redis.delete('job-lease:exchange-rates')
-        job.fetch()
     }
 }

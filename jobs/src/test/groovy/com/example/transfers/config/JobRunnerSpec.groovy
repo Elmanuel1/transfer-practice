@@ -1,9 +1,11 @@
 package com.example.transfers.config
 
-import com.example.transfers.config.JobLease.WithoutRedis
+import com.example.transfers.config.Job.WithoutRedis
+import com.example.transfers.exception.DuplicateJobNameException
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.scheduling.config.ScheduledTaskRegistrar
 import spock.lang.AutoCleanup
 import spock.lang.Requires
 import spock.lang.Specification
@@ -11,10 +13,10 @@ import spock.lang.Specification
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 
-class RedisJobLeaseSpec extends Specification {
+class JobRunnerSpec extends Specification {
 
     def registry = new SimpleMeterRegistry()
-    def job = UUID.randomUUID().toString()
+    def name = UUID.randomUUID().toString()
     def runs = new AtomicInteger()
 
     // Nothing listens on port 1.
@@ -23,10 +25,10 @@ class RedisJobLeaseSpec extends Specification {
 
     def "without Redis a job that has to #choice runs #times times, and each turn is counted"() {
         given:
-        def lease = copy(connected(connections), job, Duration.ofMinutes(1), choice)
+        def runner = copy(connected(connections), name, Duration.ofMinutes(1), choice)
 
         when:
-        2.times { lease.run { runs.incrementAndGet() } }
+        2.times { runner.run() }
 
         then:
         runs.get() == times
@@ -40,24 +42,24 @@ class RedisJobLeaseSpec extends Specification {
         WithoutRedis.SKIP | 0
     }
 
-    // The next three run in CI, and here when TEST_REDIS_URL has the address of a Redis.
+    // The next two run in CI, and here when TEST_REDIS_URL has the address of a Redis.
     @Requires({ env.TEST_REDIS_URL })
     def "of two copies one runs the job, and the lease ends before the next run"() {
         given:
         def redis = connected(realRedis())
-        def copies = (1..2).collect { copy(redis, job, Duration.ofHours(1)) }
+        def copies = (1..2).collect { copy(redis, name, Duration.ofHours(1)) }
 
         when: "both ask at the same moment, many times"
-        (1..40).toList().parallelStream().forEach { copies[it % 2].run { runs.incrementAndGet() } }
+        (1..40).toList().parallelStream().forEach { copies[it % 2].run() }
 
         then:
         runs.get() == 1
         turns('taken') == 1
         turns('held-by-another-copy') == 39
-        redis.getExpire("job-lease:$job" as String) in 3200L..3240L
+        redis.getExpire("job-lease:$name" as String) in 3200L..3240L
 
         cleanup:
-        redis.delete("job-lease:$job" as String)
+        redis.delete("job-lease:$name" as String)
     }
 
     @Requires({ env.TEST_REDIS_URL })
@@ -65,47 +67,62 @@ class RedisJobLeaseSpec extends Specification {
         given:
         def redis = connected(realRedis())
         def every = Duration.ofMillis(500)
-        def stopped = copy(redis, job, every)
-        def other = copy(redis, job, every)
+        def stopped = copy(redis, name, every)
+        def other = copy(redis, name, every)
 
         when:
-        [stopped, other, copy(redis, "$job-2", every)].each { it.run { runs.incrementAndGet() } }
+        [stopped, other, copy(redis, "$name-2", every)].each { it.run() }
 
         then:
         runs.get() == 2
 
         when: "the time between two runs passes"
         sleep(500)
-        other.run { runs.incrementAndGet() }
+        other.run()
 
         then:
         runs.get() == 3
     }
 
-    @Requires({ env.TEST_REDIS_URL })
-    def "a job that fails keeps its lease, and its error is not hidden"() {
+    def "a job that fails is counted, and the next run tries again"() {
         given:
-        def lease = copy(connected(realRedis()), job, Duration.ofSeconds(2))
+        def runner = new JobRunner(connected(connections), new Metrics(registry),
+                job(name, Duration.ofMinutes(1), WithoutRedis.RUN) { throw new IllegalStateException('the job failed') })
 
         when:
-        lease.run { throw new IllegalStateException('the job failed') }
+        2.times { runner.run() }
 
         then:
-        thrown(IllegalStateException)
-
-        when:
-        lease.run { runs.incrementAndGet() }
-
-        then:
-        runs.get() == 0
+        noExceptionThrown()
+        registry.get('job.failures').tag('job', name).counter().count() == 2
     }
 
-    private RedisJobLease copy(StringRedisTemplate redis, String job, Duration every, WithoutRedis choice = WithoutRedis.SKIP) {
-        new RedisJobLease(redis, new Metrics(registry), job, every, choice)
+    def "two jobs with the same name stop the app"() {
+        given:
+        def jobs = (1..2).collect { job(name, Duration.ofMinutes(1), WithoutRedis.RUN) {} }
+
+        when:
+        new JobsConfig(jobs, connected(connections), new Metrics(registry)).configureTasks(new ScheduledTaskRegistrar())
+
+        then:
+        thrown(DuplicateJobNameException)
+    }
+
+    private JobRunner copy(StringRedisTemplate redis, String name, Duration every, WithoutRedis choice = WithoutRedis.SKIP) {
+        new JobRunner(redis, new Metrics(registry), job(name, every, choice) { runs.incrementAndGet() })
+    }
+
+    private static Job job(String jobName, Duration time, WithoutRedis choice, Closure work) {
+        new Job() {
+            String name() { jobName }
+            Duration every() { time }
+            WithoutRedis withoutRedis() { choice }
+            void run() { work() }
+        }
     }
 
     private double turns(String result) {
-        registry.get('job.turns').tags('job', job, 'result', result).counter().count()
+        registry.get('job.turns').tags('job', name, 'result', result).counter().count()
     }
 
     private LettuceConnectionFactory realRedis() {
