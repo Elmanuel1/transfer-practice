@@ -342,6 +342,110 @@ class RecordSpec extends LedgerSpecification {
         'a payment at once to a bank'               | { a, b -> [:] }                          | { a, b -> [pay: payment(a, BANK, 40)] }
     }
 
+    def "after #earlier, a #request cannot follow, and nothing changes"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100, EUR: 0), newAccount(USD: 100, EUR: 0)]
+        def requests = [
+                'hold for a bank'    : [hold: payment(alice, BANK, 40, 1)],
+                'hold for a customer': [hold: payment(alice, bob, 40, 1)],
+                'sent hold'          : [holdSent: sent(alice, 40, 1)],
+                'payout'             : [holdPayout: payout(36.8)],
+                'payout in dollars'  : [holdPayout: payout(500, 'USD')],
+                'payment'            : [pay: payment(alice, bob, 40, 1)],
+                'payment by another' : [pay: payment(bob, alice, 40, 1)],
+                'held payment'       : [payHeld: payment(alice, bob, 40, 1)],
+                'paid at the new rate': [payHeld: payment(alice, bob, 40, 1, 36.8, 'EUR')],
+                'held euro payment'  : [payHeld: payment(alice, bob, 40, 1, 1000, 'EUR')],
+                'post'               : [post: Post.defaultInstance],
+                'cancel'             : [cancel: Cancel.defaultInstance],
+                'reversal'           : [reverse: Reverse.defaultInstance]]
+        assert earlier.every { record(requests[it]).outcome == OUTCOME_RECORDED }
+        def before = [balance(alice), balance(bob), balance(bob, 'EUR'), recorded()]
+
+        when:
+        def answer = record(requests[request])
+
+        then:
+        answer.outcome == OUTCOME_ERROR
+        [balance(alice), balance(bob), balance(bob, 'EUR'), recorded()] == before
+
+        and: 'each earlier one still gets its first answer'
+        earlier.every { record(requests[it]).outcome == OUTCOME_RECORDED }
+
+        where:
+        earlier                                  | request
+        ['sent hold', 'cancel']                  | 'payout'
+        ['sent hold', 'paid at the new rate']     | 'payout'
+        ['sent hold', 'paid at the new rate']     | 'cancel'
+        ['sent hold']                            | 'payout in dollars'
+        ['sent hold', 'payout']                  | 'held payment'
+        ['hold for a bank']                      | 'payment'
+        ['hold for a bank']                      | 'payment by another'
+        ['hold for a bank', 'post']              | 'payment'
+        ['hold for a bank', 'cancel']            | 'payment'
+        ['hold for a bank']                      | 'payout'
+        ['hold for a bank', 'cancel']            | 'reversal'
+        ['hold for a bank', 'post', 'reversal']  | 'cancel'
+        ['payment']                              | 'hold for a bank'
+        ['payment']                              | 'sent hold'
+        ['payment']                              | 'cancel'
+        ['hold for a customer', 'held payment']  | 'cancel'
+        ['hold for a customer', 'cancel']        | 'held payment'
+        ['hold for a customer']                  | 'held euro payment'
+    }
+
+    def "a refused transfer stays refused for every way to pay, and has nothing to post"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 40), newAccount(USD: 0)]
+        record(pay: payment(alice, bob, 40, 1))
+
+        expect:
+        [[hold: payment(alice, BANK, 10)], [holdSent: sent(alice, 10, 0)], [pay: payment(alice, bob, 10)]]
+                .every { record(it).reason == REASON_INSUFFICIENT_FUNDS }
+        post().outcome == OUTCOME_ERROR
+        recorded() == []
+    }
+
+    def "a hold for a customer that nobody knows is found at once"() {
+        given:
+        def alice = newAccount(USD: 100)
+
+        expect:
+        record(hold: payment(alice, 'nobody', 40)).reason == REASON_UNKNOWN_ACCOUNT
+        balance(alice) == [100, 0]
+    }
+
+    def "a #what and a cancel at once, 10 times each: only one of the two is recorded"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(EUR: 0)]
+        record(holdSent: sent(alice, 40, 1))
+        def other = what == 'payout' ? [holdPayout: payout(36.8)] : [payHeld: payment(alice, bob, 40, 1, 36.8, 'EUR')]
+
+        when:
+        atOnce(20) { index -> index % 2 ? record(other) : cancel() }
+
+        then:
+        recorded() in results
+        balance(alice)[1] == 0 as BigDecimal
+
+        where:
+        what           || results
+        'held payment' || [['CANCEL', 'HOLD'], ['CANCEL', 'HOLD', 'MOVE', 'MOVE:PAYOUT']]
+        'payout'       || [['CANCEL', 'HOLD'], ['CANCEL', 'CANCEL:PAYOUT', 'HOLD', 'HOLD:PAYOUT']]
+    }
+
+    def "a hold and a payment at once, 10 times each: the money is taken once"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+
+        when:
+        atOnce(20) { index -> index % 2 ? record(hold: payment(alice, BANK, 40)) : record(pay: payment(alice, bob, 40)) }
+
+        then:
+        recorded() in [['HOLD'], ['MOVE']]
+        balance(alice)[0] - balance(alice)[1] == 60
+    }
+
     def "one transfer cannot use what another one holds"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]

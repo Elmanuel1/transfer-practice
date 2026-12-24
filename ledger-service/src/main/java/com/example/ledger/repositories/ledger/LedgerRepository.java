@@ -11,7 +11,8 @@ public interface LedgerRepository {
 
     List<LedgerTransaction> findAllByTransferId(String transferId);
 
-    Optional<RefusalReason> findRefusalByIds(List<String> ids);
+    /** Only the first request of a transfer can be refused, and then the whole transfer is. */
+    Optional<RefusalReason> findRefusalByTransferId(String transferId);
 
     void insertAll(DbTransaction tx, LedgerTransactions transactions);
 

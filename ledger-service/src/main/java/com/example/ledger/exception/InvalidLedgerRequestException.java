@@ -18,8 +18,4 @@ public class InvalidLedgerRequestException extends RuntimeException {
     public InvalidLedgerRequestException(Field field, String value) {
         super("The ledger does not accept the %s '%s'".formatted(field, value.substring(0, Math.min(value.length(), MAX_LOGGED)).replaceAll("[^ -~]", "?")));
     }
-
-    public InvalidLedgerRequestException(String transferId, Throwable cause) {
-        super("The ledger tables refuse this request of transfer %s".formatted(transferId), cause);
-    }
 }

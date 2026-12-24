@@ -2,7 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
-import com.example.ledger.exception.MissingParentException;
+import com.example.ledger.exception.RequestOutOfOrderException;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
@@ -35,7 +35,7 @@ final class AnswerMapper {
             return error(Reason.REASON_DIFFERENT_AMOUNTS, error);
         } catch (UnknownAccountException error) {
             return error(Reason.REASON_UNKNOWN_ACCOUNT, error);
-        } catch (InvalidLedgerRequestException | MissingParentException | TooManyDecimalsException error) {
+        } catch (InvalidLedgerRequestException | RequestOutOfOrderException | TooManyDecimalsException error) {
             return error(Reason.REASON_INVALID_REQUEST, error);
         }
     }

@@ -71,17 +71,20 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
   `AccountBalanceRepository`. Each has at most 5 dependencies and 200 lines
-- **Checks:** what a request alone can show is checked at the edge, in the mappers. `Bookkeeping` checks that there is a hold or
-  a post that the request can finish
-- **Statements:** read what is recorded for the transfer, before the transaction. Then lock the balances in order; find the
-  refusals and the ledger transactions of the same ids; then either update the balances and insert the transactions and
-  entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when the insert finds the same id, the first
-  answer is read again
+- **Checks:** what a request alone can show is checked at the edge, in the mappers. `Bookkeeping` checks, under the locks, that
+  the request can follow what is recorded for the transfer
+- **Statements:** read what is recorded for the transfer, to know its customers. Then, in one transaction: lock their balances in
+  order; read the transfer again; read its refusal; then either update the balances and insert the transactions and
+  entries, or insert the refusals. Every request locks the sender, so two requests of one transfer never decide at once
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
+- **Order:** `hold`, `hold_sent` and `pay` must be the first request of a transfer. `hold_payout`, `pay_held`, `post` and `cancel`
+  need a hold that is still open. `reverse` needs a post. Anything else is an error, so one transfer cannot take its money
+  twice, and a bank is never paid from a hold that was released
 - **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
-  fee. `pay_held` must name the amounts and the fee that are held. Only a hold for a bank can be posted, and only one for a
-  customer can be paid with `pay_held`. Otherwise one transfer could spend money that is held for another
+  fee. `pay_held` must name everything that is held. Only a hold for a bank can be posted, and only one for a customer can be
+  paid with `pay_held`
+- **Not checked:** a hold for a customer does not store who that is, so the ledger cannot tell when `pay_held` names another one
 - **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
   so the same request in another currency is an error, and not a second payment
 - **Accounts:** a customer needs a balance in the currency of the payment. Our own accounts cannot send or receive one
@@ -91,7 +94,8 @@ Points are an estimate, with 4 as the most for one pull request.
   contract a `RecordRequest`
 - **Too little money** is a refusal only for `hold`, `hold_sent` and `pay`. The other requests take no new money
 - **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; refused, then money arrives, then
-  repeated; other amounts, bank and currency; unknown account; a post without a hold; a failure between two statements leaves
+  repeated; other amounts, bank and currency; unknown account; each request in the wrong order; a cancel at the
+  same moment as a payout or a payment; a failure between two statements leaves
   nothing behind; each account of our own in the code is in the table
 
 ### 4. Ledger service: confirm and read

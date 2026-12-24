@@ -102,7 +102,7 @@ Alice sends 300 USD at 0.92 to someone at the bank `PARTNER`, with a fee of 3 US
 - **One sender, one receiver:** a ledger transaction takes money from one account and gives it to one other, and to our fee
   account. The type says whether it holds, pays, releases or gives back.
 - **No amounts to get wrong:** a post, a cancel and a reversal have none. The ledger finds the hold or the post that they
-  finish, and refuses one that does not exist.
+  finish, and it is an error when that does not exist or is finished already.
 - **The fee** is worked out by the transfer service. The ledger knows only the amount and which account it belongs to.
 
 ### A bank event while a step waits
@@ -121,7 +121,7 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 |---|---|---|
 | recorded | done now or before | moves on |
 | refused | too little money, or closed before | `REJECTED` |
-| error | other amounts for the same step, an unknown account, or nothing that the step can finish | keeps waiting, with an `ERROR` log and a metric |
+| error | other amounts for the same step, an unknown account, or a step that cannot follow what is recorded | keeps waiting, with an `ERROR` log and a metric |
 | none | too late, or not reachable | keeps waiting, and is tried again |
 
 An error ends the message, and no other try follows. The first message of a new transfer can still make one more call after its
