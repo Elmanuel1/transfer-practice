@@ -69,9 +69,10 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
   `AccountBalanceRepository`, `AccountService`, `AccountRepository`. Each has at most 5 dependencies and 200 lines
-- **Statements:** lock the balances in order; find the transactions and refusals of these ids; then either update the
-  balances and insert the transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when
-  the insert finds the same id, the first answer is read in a new transaction
+- **Statements:** find which accounts are our own, before the transaction, so no lock waits for that. Then lock the
+  balances in order; find the transactions and refusals of these ids; then either update the balances and insert the
+  transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when the insert finds the
+  same id, the first answer is read in a new transaction
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Holds stay apart:** a `POST` takes exactly what its `HOLD` holds, a `CANCEL` releases exactly that, and a `REVERSE`
@@ -228,8 +229,8 @@ its own plan, and no pull request above depends on it.
 | Transfer service | the transfer: quote, state and steps. It keeps only account ids |
 
 - **The transfer service** asks the account service for a name and address when a bank needs them
-- **The ledger** never calls the account service: it checks an account while a balance is locked. The account service tells the
-  ledger once, when an account is opened
+- **The ledger** never calls the account service, so money can move while that is down. The account service tells the ledger
+  once, when an account is opened
 
 ## Existing code
 

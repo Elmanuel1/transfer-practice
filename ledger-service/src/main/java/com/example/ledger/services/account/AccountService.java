@@ -5,6 +5,6 @@ import java.util.Set;
 
 public interface AccountService {
 
-    /** Throws when one of these is not an account of our own, or is in another currency. */
-    void requireOurOwn(Set<AccountBalanceId> ids);
+    /** Which of these are accounts of our own, in their own currency. */
+    Set<AccountBalanceId> findOurOwn(Set<AccountBalanceId> ids);
 }

@@ -10,9 +10,11 @@ import com.example.ledger.services.account.AccountService;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.transfers.database.Database;
 import com.example.transfers.models.accountbalance.AccountBalance;
+import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.ledger.LedgerTransaction;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,10 +32,12 @@ class LedgerServiceImpl implements LedgerService {
 
     @Override
     public LedgerAnswer record(LedgerRequest request) {
+        // Read before the transaction, so no lock waits for it. Our own accounts do not change during a payment.
+        Set<AccountBalanceId> ourOwn = accounts.findOurOwn(request.balanceIds());
         try {
             return database.inTransaction(tx -> {
                 List<AccountBalance> locked = balances.findAllForUpdate(tx, request.balanceIds());
-                accounts.requireOurOwn(request.accountsWithout(locked));
+                request.requireKnownAccounts(locked, ourOwn);
                 Optional<LedgerAnswer> first = findAnswer(request);
                 if (first.isPresent()) {
                     return first.get();

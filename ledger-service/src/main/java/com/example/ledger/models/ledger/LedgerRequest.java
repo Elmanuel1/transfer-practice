@@ -2,6 +2,7 @@ package com.example.ledger.models.ledger;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
+import com.example.ledger.exception.UnknownAccountException;
 import com.example.transfers.exception.InsufficientFundsException;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
@@ -72,11 +73,14 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
                 .collect(Collectors.toCollection(HashSet::new));
     }
 
-    /** The accounts of this request that are not among these balances. */
-    public Set<AccountBalanceId> accountsWithout(List<AccountBalance> balances) {
-        Set<AccountBalanceId> others = balanceIds();
-        others.removeAll(balances.stream().map(AccountBalance::id).toList());
-        return others;
+    /** Throws when an account is neither a customer with a balance nor one of our own. */
+    public void requireKnownAccounts(List<AccountBalance> customers, Set<AccountBalanceId> ourOwn) {
+        Set<AccountBalanceId> unknown = balanceIds();
+        customers.stream().map(AccountBalance::id).forEach(unknown::remove);
+        unknown.removeAll(ourOwn);
+        if (!unknown.isEmpty()) {
+            throw new UnknownAccountException(unknown);
+        }
     }
 
     /**
