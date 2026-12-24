@@ -9,7 +9,7 @@ import org.springframework.lang.CheckReturnValue;
 @CheckReturnValue
 public interface ExchangeRateCache {
 
-    CacheResult.Read find(Currency from, Currency to);
+    CacheResult.Read<ExchangeRate> find(Currency from, Currency to);
 
     CacheResult.Write save(ExchangeRate rate);
 

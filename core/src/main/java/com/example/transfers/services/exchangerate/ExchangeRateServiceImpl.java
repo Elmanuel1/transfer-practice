@@ -32,7 +32,7 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
         return switch (cache.find(from, to)) {
             case Found(ExchangeRate rate) when !rate.isTooOldAt(now, properties.maxAge()) -> rate.rate();
             // Too old in the cache is not the end: the database can have a newer one.
-            case Found _, Missing _ -> findInDatabaseAndCache(from, to, now);
+            case Found<ExchangeRate> _, Missing<ExchangeRate> _ -> findInDatabaseAndCache(from, to, now);
             case Unreadable(RuntimeException cause) -> {
                 log.warn("The cached exchange rate from {} to {} cannot be read, so it is replaced", from, to, cause);
                 yield findInDatabaseAndCache(from, to, now);

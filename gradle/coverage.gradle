@@ -2,7 +2,7 @@
 // configuration classes do not count. In metrics and jobs the config package has the work itself, so there it counts.
 
 def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
-def modules = [':core', ':transfer-service', ':scheduler', ':exchange-rates', ':metrics', ':jobs']
+def modules = [':core', ':transfer-service', ':scheduler', ':exchange-rates', ':metrics', ':jobs', ':cache']
 modules.each { evaluationDependsOn(it) }
 
 def tests = modules.collect { project(it).tasks.named('test') }

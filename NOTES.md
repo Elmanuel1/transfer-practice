@@ -30,7 +30,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
-where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec` and four tests of
+where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec`, one test of `RedisCacheSpec` and four tests of
 `JobRunnerSpec` run only with the address of a Redis in `TEST_REDIS_URL`, as in CI.
 
 ## Plan
@@ -104,7 +104,7 @@ R10); the services pass its `tx` along.
   one entity.
   A transfer is read together with its quote, with a join, because it means nothing without it.
 - `clients`: what we ask of others, behind an interface. `ExchangeRateCache` keeps copies of the rates in
-  Redis. In `exchange-rates`, `ExchangeRateProvider` fetches them; `FileExchangeRateProvider` reads a file, and a real
+  Redis, with the `cache` module. In `exchange-rates`, `ExchangeRateProvider` fetches them; `FileExchangeRateProvider` reads a file, and a real
   provider replaces only that class.
 - `apis`: controllers and their request and response types. Each bank has one `BankEventRequest`, which turns its
   format into our `BankEvent`. Nothing behind the controller knows which formats exist.
@@ -214,7 +214,8 @@ between would put the old rate back. The job does not look for the rates that ch
 one costs a single read of the database every minute. A delete is tried 4 times. When all fail, the old
 rates count until their copies expire, so for at most 60 seconds, and the next run deletes them again. The same
 happens when the app stops between the save and the delete, or when a lookup read the old row just before the save and
-writes it to Redis just after the delete. Each call to the cache returns a
+writes it to Redis just after the delete. The `cache` module does the work in Redis: another cache needs only a name, a time to keep, and a `CacheFormat` that writes
+its values as text and reads them back. Each call returns a
 `CacheResult`: `Found`, `Missing`, `Unreadable` or `Unavailable` for a read, `Done` or `Unavailable` for a write. So nobody can mistake a
 Redis that is down for a rate that is not cached, and code that ignores the result does not compile. A lookup then logs a
 warning and reads the database, and the job counts the failed delete. A copy that cannot be read is replaced by the rate in

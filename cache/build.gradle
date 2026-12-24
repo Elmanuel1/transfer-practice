@@ -1,0 +1,5 @@
+// Short-lived copies of values in Redis. A module that caches something asks the Caches bean for a cache of its own.
+
+dependencies {
+    api libs.spring.boot.starter.data.redis
+}
