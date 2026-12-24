@@ -159,6 +159,11 @@ The sending account, on creating a quote. Callers choose their own references, s
 and both quotes are real. Amount, both currencies and counterparty are compared, not part of the key. If they were
 part of it, a retry with a changed amount would give a second quote instead of `422`.
 
+**The repeat leaves out the payment date. Is it the same request?**
+Only when the first one left it out too. No date means today, so after a first request for next week it asks for something
+else, and gets `422`. The quote stores the date we filled in, and `left_out` says that the customer did not send it. So a
+repeat without a date still matches after midnight. The received currency and the limit on the rate work the same way.
+
 **Two services send for the same account with the same reference. What happens?**
 They clash: the same body looks like a retry, and another body is `422`. The key then needs the calling service in its
 scope. That identity must come from its login, never from the request body, and this task has no login.

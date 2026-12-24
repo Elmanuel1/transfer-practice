@@ -6,7 +6,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /** A quote as the table stores it: one flat row. */
@@ -24,6 +27,7 @@ public record QuoteRow(
         @Nullable LocalDate paymentDate,
         @Nullable BigDecimal maxRateChangePercent,
         @Nullable String message,
+        String leftOut,
         @Nullable String bank,
         BigDecimal fee,
         BigDecimal exchangeRate,
@@ -48,6 +52,7 @@ public record QuoteRow(
                 order.paymentDate(),
                 order.maxRateChangePercent(),
                 order.message(),
+                quote.leftOut().stream().sorted().map(Enum::name).collect(Collectors.joining(",")),
                 quote.bank() == null ? null : quote.bank().name(),
                 price.fee(),
                 price.exchangeRate(),
@@ -70,11 +75,15 @@ public record QuoteRow(
                 paymentDate,
                 maxRateChangePercent,
                 message);
+        Set<OptionalField> fieldsLeftOut = leftOut.isEmpty()
+                ? Set.of()
+                : Arrays.stream(leftOut.split(",")).map(OptionalField::valueOf).collect(Collectors.toUnmodifiableSet());
         return new Quote(
                 id,
                 idempotencyKey,
                 bank == null ? null : Bank.valueOf(bank),
                 order,
+                fieldsLeftOut,
                 new Price(sent.exact(fee), exchangeRate, receivedAmount, received),
                 expiresAt.toInstant());
     }

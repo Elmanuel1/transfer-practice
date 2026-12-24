@@ -26,14 +26,14 @@ class TransferOrderSpec extends Specification {
         '2026-01-31' | '2026-01-31'
     }
 
-    def "a repeat without a date matches, also on a later day, and one with another date does not"() {
-        given:
-        def first = order(null).completed(rules(30, null), NOW)
-
+    def "someone outside receives the sender's currency when none is asked for"() {
         expect:
-        first.isRepeatedBy(order(null))
-        first.isRepeatedBy(order('2026-01-01'))
-        !first.isRepeatedBy(order('2026-01-02'))
+        Samples.order('a', 100, Samples.ADA, asked).completed(rules(30, null), NOW).payoutCurrency() == received
+
+        where:
+        asked | received
+        null  | USD
+        EUR   | EUR
     }
 
     def "with a limit of #limit days, a payment date of #date is #result"() {

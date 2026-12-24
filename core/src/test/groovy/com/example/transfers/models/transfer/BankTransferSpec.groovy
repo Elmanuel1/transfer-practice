@@ -18,7 +18,7 @@ class BankTransferSpec extends Specification {
 
     static final Price PRICE = new Price(3.00, 1.0, 300, USD)
     static final Quote QUOTE =
-            Samples.quote(Samples.order('acc', 300, Samples.ADA, null, LocalDate.of(2026, 1, 1)), PRICE)
+            Samples.quote(Samples.order('acc', 300, Samples.ADA, USD, LocalDate.of(2026, 1, 1)), PRICE)
 
     // These six histories and the thirteen refusals below cover every state against every event type.
     def "#events leaves the transfer #status with #posted posted, #available available"() {

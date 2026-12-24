@@ -108,6 +108,25 @@ class TransferApiSpec extends ApiSpecification {
         'receivedCurrency' | 'EUR'
     }
 
+    def "the same key is refused when the repeat #change #field, also with the value we would fill in"() {
+        given:
+        def left = order(newAccount(1000), 100)
+        def given = left + [(field): value]
+        def (first, repeat) = change == 'leaves out' ? [given, left] : [left, given]
+        def key = UUID.randomUUID().toString()
+
+        expect:
+        createQuote(first, key).status == 201
+        createQuote(repeat, key).status == 422
+        createQuote(first, key).status == 201
+
+        where:
+        [change, [field, value]] << [
+                ['leaves out', 'adds'],
+                [['receivedCurrency', 'USD'], ['paymentDate', LocalDate.now(ZoneOffset.UTC).toString()], ['maxRateChangePercent', 5]]
+        ].combinations()
+    }
+
     def "the same key from two accounts creates one quote for each"() {
         given:
         def first = newAccount(1000)

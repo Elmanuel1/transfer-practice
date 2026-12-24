@@ -40,7 +40,7 @@ where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests n
 | Id | Requirement | Source |
 |---|---|---|
 | R1 | A transfer to someone outside is `PENDING`; it lowers available by the amount and the fee, not posted | asked |
-| R2 | A key belongs to one account: the same body returns the first quote, another body is `422`, and a copy at the same moment can get `409` and is sent again; another account can use the same key | asked |
+| R2 | A key belongs to one account: the same body returns the first quote, another body is `422`, also when it only leaves out or adds a field, and a copy at the same moment can get `409` and is sent again; another account can use the same key | asked |
 | R3 | `400` missing key or invalid body, `404` unknown account, `422` wrong currency, or too little available for the transfer | asked |
 | R4 | `GET /transfers/{id}`, `GET /quotes/{id}` and `GET /accounts/{id}`, or `404` | asked |
 | R5 | `SETTLED` lowers posted, `REJECTED` releases the hold, `RETURNED` credits the money again | asked |
@@ -118,13 +118,13 @@ R10); the services pass its `tx` along.
 
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `balances(account_id + currency primary key,
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
-receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, bank,
+receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, left_out, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
 reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
 `exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. An empty `bank` means that the money stays
-inside. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
+inside. `left_out` names the optional fields that the customer did not send, because the other columns have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
 the same transfer, are foreign keys on columns that the database works out itself.
@@ -286,7 +286,7 @@ equals its entries. `LedgerSpec` checks the same after each step of a transfer.
 |---|---|---|---|---|
 | Two writers at once | Lock the row before reading it, in the same order everywhere (PostgreSQL docs). The H2 of the tests has the same `FOR UPDATE` | Lock the quote or the transfer, then the balances in order of account and currency, then check and write | Retrying on version conflicts, better when one account has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html), [H2](https://www.h2database.com/html/commands.html) |
 | Price before payment | The quote is a resource of its own, and the transfer names it (Wise, Airwallex) | A `quotes` table, and one transfer per quote | Several transfers from one quote, once a customer pays many people at one rate | [Wise](https://docs.wise.com/api-docs/api-reference/quote), [Airwallex](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) |
-| Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
+| Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote, and the fields left out with `left_out` | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
 | Duplicate event | Log the event id, skip logged ones (Stripe) | Bank and event id are the primary key, inserted in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |
 | Events out of order | The receiver must not depend on order (Stripe) | Remember an early return on the transfer, apply it when `SETTLED` arrives | A general event buffer, when more than one type can come early | [Stripe](https://docs.stripe.com/webhooks) |
 | Recording money | Double entry: every transaction balances to zero (Square, TigerBeetle) | Entries that add up to zero per movement and currency, holds included, with `bank_clearing_<bank>_<currency>` as the outside | A stored clearing balance, once it is read often. Matching the clearing account to the bank's statement, once the bank sends one | [Square](https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/), [TigerBeetle](https://docs.tigerbeetle.com/concepts/debit-credit/) |
