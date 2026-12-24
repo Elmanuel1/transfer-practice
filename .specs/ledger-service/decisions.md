@@ -395,8 +395,8 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 - **An error is logged in full:** its message, the errors that caused it, and the stack trace. It can have amounts, balances and ids. In the ledger it also
   has the row that a check of the database refused.
 - **Never in a log:** names, addresses, account numbers at a bank, passwords and tokens. The ledger has none of them. The other database has names, addresses and
-  account numbers, and PostgreSQL adds the whole row to the error of a failed check. So the apps on that database set `logServerErrorDetail=false`
-  for the driver, which leaves out only that row. The message of the error stays.
+  account numbers, and PostgreSQL adds the row to the error of a failed `CHECK` or `NOT NULL`, and the key to that of a duplicate. So the apps on that database set `logServerErrorDetail=false`
+  for the driver, which leaves out only that detail. The message of the error stays.
 - **Who may read them:** an amount alone says nothing about a person. Next to the id of a transfer it can be traced to one, so it is personal data there. Only the
   people who run the apps read the logs, and the deployment deletes them after a set time.
 - **Format:** JSON in a deployment, from the setting `logging.structured.format.console=ecs` of Spring Boot, and plain text on a developer's machine. JSON

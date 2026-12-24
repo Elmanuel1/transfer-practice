@@ -94,7 +94,7 @@ H2, the database of most tests, has no logical log. Debezium is therefore tested
 | 7d | Times can be sent in seconds, with chosen limits | [Spring Boot](https://docs.spring.io/spring-boot/reference/actuator/metrics.html) has `management.metrics.distribution.slo`. Its settings also have `management.otlp.metrics.export.base-time-unit`, with milliseconds as the default | VERIFIED, to be tested in 24 |
 | 7e | Logs can be JSON without a library | [Spring Boot](https://docs.spring.io/spring-boot/reference/features/logging.html): `logging.structured.format.console` with `ecs`, `gelf` or `logstash` | VERIFIED |
 | 7f | What must stay out of logs | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html): personal data, bank account data, passwords and tokens. It prefers formats such as JSON, against forged lines | VERIFIED |
-| 7g | The error of a failed check holds the whole row | The [driver](https://jdbc.postgresql.org/documentation/use/) adds the detail of the server by default. `logServerErrorDetail` is in 42.7.14, which the build uses | VERIFIED, to be tested in 24 |
+| 7g | The error of a failed check holds the whole row | The [driver](https://jdbc.postgresql.org/documentation/use/) adds the detail of the server by default. Tested with PostgreSQL 17 and driver 42.7.15, which the build uses: a failed `CHECK` or `NOT NULL` has the row, with long values cut at 64 characters. A duplicate has only its key. With `logServerErrorDetail=false` neither is there | TESTED |
 
 ## Flyway 12.11.0
 
