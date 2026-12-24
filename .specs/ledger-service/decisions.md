@@ -181,8 +181,24 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 
 No bank is called yet. These rules are for later, and no pull request of this plan builds them.
 
-Payments go by an instant system, one at a time and at any time. A **bank proxy**, an internal app with its own database,
-is the only one that talks to banks. A new bank changes only the proxy.
+Payments go by an instant system, one at a time and at any time. Only a **bank proxy** talks to a bank.
+
+**One module, one app for each bank.** `bank-proxy` is a module that stands on its own. It has all the rules below: the table,
+the tries, the polling, the claim, the final result, the webhook endpoint, the circuit breaker and the metrics. It knows
+nothing of a certain bank. The app of a bank imports it, and adds only a `BankClient` and its settings:
+
+| `BankClient` | What the app of a bank writes |
+|---|---|
+| send | one call with the id of the payment, and the answer as paid, failed, in progress or nothing |
+| status | the same answers, or "does not have it" |
+| block | blocked, or not |
+| webhook | checks the signature, and reads the message as one of the same answers |
+| abilities | whether the bank pays only once for an id, and whether it can block an id |
+
+- **A new bank** is a new small app. The module, the transfer service and the apps of other banks do not change.
+- **Each app has its own database and its own keys** for the bank. When one bank or its app is down, the others go on.
+- **The transfer service** finds the app by the bank of the transfer, from a setting. All of them have the same gRPC contract.
+- **One set of tests** in the module runs against every `BankClient`, so each bank is held to the same rules.
 
 | Step on the row of the transfer | What the consumer does | Then |
 |---|---|---|
@@ -198,7 +214,12 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 1. The next step is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
    nothing writes to Kafka itself. When Kafka is down, the row is saved and the message comes later.
 2. The consumer reads the payment from the row and calls the proxy. So names and account numbers do not go through Kafka.
-3. The proxy saves the payment by the id of the transfer, and its row has steps of its own. A second call finds the row.
+3. The proxy is idempotent, on each side:
+   - **From the transfer service:** the id of the transfer is the primary key. The same call again finds the row and gets what
+     is known now. The same id with another amount or receiver is an error, and nothing is sent.
+   - **To the bank:** each try has the same id, so the bank pays once.
+   - **From the bank:** the same webhook message again changes nothing, and gets the same reply.
+   - **Back to the transfer service:** a result is saved only while the transfer waits for it, so a second message does nothing.
 4. A try at the bank first saves "sending". When the payment was sent before, the try asks for the status first, and sends
    again only when the bank says that it does not have it.
 5. While a copy of the proxy works on a payment, it holds a claim on the row that runs out. Two copies do not send the same
@@ -222,7 +243,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 - **When the bank does not confirm "failed":** nothing is final. The money stays held, the polling goes on, and a person is told
   30 minutes after sending. A second alert comes 12 hours after sending.
 - **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today.
-- **When a bank is down,** its circuit breaker opens, and payments to other banks go on. The proxy asks the breaker before it
+- **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
   their holds are released. No bank has to block them, and no person has to look.
 - **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The

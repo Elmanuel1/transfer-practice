@@ -67,6 +67,10 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report "not paid" only when that says so too. |
 | B17 | If an answer disagrees with the final result that is saved, then the proxy shall keep that result, save the answer, and call a person. |
 | B18 | While a bank says that a payment is in progress, the proxy shall not send it again. |
+| B19 | When the transfer service repeats a payment, the proxy shall send nothing new, and answer with what it has. |
+| B20 | If a payment comes again with the same id and another amount or receiver, then the proxy shall answer with an error, and send nothing. |
+| B21 | When a bank repeats a webhook message, the proxy shall change nothing, and give the same reply. |
+| B22 | The `bank-proxy` module shall have no code of a certain bank. The app of a bank shall add only its `BankClient` and its settings. |
 
 ## Service levels
 
