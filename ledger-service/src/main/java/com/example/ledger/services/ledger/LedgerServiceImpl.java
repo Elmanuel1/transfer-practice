@@ -4,6 +4,7 @@ import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.models.ledger.RefusalReason;
 import com.example.ledger.models.ledger.LedgerRequest;
+import com.example.ledger.models.ledger.LedgerRules;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.account.AccountService;
@@ -33,22 +34,22 @@ class LedgerServiceImpl implements LedgerService {
     @Override
     public LedgerAnswer record(LedgerRequest request) {
         // Read before the transaction, so no lock waits for it. Our own accounts do not change during a payment.
-        Set<AccountBalanceId> ourOwn = accounts.findOurOwn(request.balanceIds());
+        Set<AccountBalanceId> ourOwn = accounts.findOurOwn(request.accounts());
         try {
             return database.inTransaction(tx -> {
-                List<AccountBalance> locked = balances.findAllForUpdate(tx, request.balanceIds());
-                request.requireKnownAccounts(locked, ourOwn);
+                List<AccountBalance> customers = balances.findAllForUpdate(tx, request.accounts());
                 Optional<LedgerAnswer> first = findAnswer(request);
                 if (first.isPresent()) {
                     return first.get();
                 }
-                request.checkAgainst(ledger.findAllByIds(request.parentIds()));
-                if (!request.senderHasEnough(locked)) {
+                LedgerRules.requireKnownAccounts(request, customers, ourOwn);
+                LedgerRules.requireOnlyItsOwnHolds(request, customers, ledger.findAllByIds(request.parentIds()));
+                if (!request.senderHasEnough(customers)) {
                     ledger.insertRefusal(tx, request, RefusalReason.INSUFFICIENT_FUNDS);
                     log.info("Refused {}, there is too little money", request.transactionIds());
                     return new LedgerAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS);
                 }
-                balances.saveAll(tx, request.newBalances(locked));
+                balances.saveAll(tx, request.newBalances(customers));
                 ledger.insertAll(tx, request.transactions());
                 log.info("Recorded {}", request.transactionIds());
                 return new LedgerAnswer.Recorded();

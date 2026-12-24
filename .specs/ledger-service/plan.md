@@ -69,6 +69,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
 - **Classes:** `LedgerController`, `LedgerService`, `LedgerRepository`, `AccountBalanceService`,
   `AccountBalanceRepository`, `AccountService`, `AccountRepository`. Each has at most 5 dependencies and 200 lines
+- **Checks:** what a request alone can show is checked at the edge, in the mappers. `LedgerRules` has the two rules that need
+  stored data: every account is known, and a transfer touches only its own holds
 - **Statements:** find which accounts are our own, before the transaction, so no lock waits for that. Then lock the
   balances in order; find the transactions and refusals of these ids; then either update the balances and insert the
   transactions and entries, or insert the refusals. `HOLD_PAYOUT` has no balance to lock, so when the insert finds the

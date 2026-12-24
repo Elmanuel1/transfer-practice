@@ -39,29 +39,29 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .param("ids", ids)
                 .query((row, rowNumber) -> {
                     Currency currency = Currency.valueOf(row.getString("currency"));
-                    return new EntryRow(
-                            new Header(
-                                    row.getString("id"),
-                                    row.getString("transfer_id"),
-                                    LedgerTransactionKind.valueOf(row.getString("kind")),
-                                    row.getString("parent_ledger_transaction_id"),
-                                    currency),
+                    return new Row(
+                            row.getString("id"),
+                            row.getString("transfer_id"),
+                            LedgerTransactionKind.valueOf(row.getString("kind")),
+                            row.getString("parent_ledger_transaction_id"),
                             new LedgerEntry(
                                     row.getString("account_id"), currency.exact(row.getBigDecimal("amount")), currency));
                 })
                 .list()
                 .stream()
-                .collect(Collectors.groupingBy(
-                        EntryRow::header, Collectors.mapping(EntryRow::entry, Collectors.toList())))
-                .entrySet()
+                .collect(Collectors.groupingBy(Row::id))
+                .values()
                 .stream()
-                .map(found -> new LedgerTransaction(
-                        found.getKey().id(),
-                        found.getKey().transferId(),
-                        found.getKey().kind(),
-                        found.getKey().parentLedgerTransactionId(),
-                        found.getKey().currency(),
-                        found.getValue()))
+                .map(rows -> {
+                    Row first = rows.getFirst();
+                    return new LedgerTransaction(
+                            first.id(),
+                            first.transferId(),
+                            first.kind(),
+                            first.parentId(),
+                            first.entry().currency(),
+                            rows.stream().map(Row::entry).toList());
+                })
                 .toList();
     }
 
@@ -104,8 +104,6 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         .toList());
     }
 
-    private record EntryRow(Header header, LedgerEntry entry) {}
-
-    private record Header(
-            String id, String transferId, LedgerTransactionKind kind, @Nullable String parentLedgerTransactionId, Currency currency) {}
+    private record Row(
+            String id, String transferId, LedgerTransactionKind kind, @Nullable String parentId, LedgerEntry entry) {}
 }

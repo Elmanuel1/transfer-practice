@@ -4,6 +4,7 @@ import com.example.transfers.exception.UnbalancedLedgerException;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -21,7 +22,10 @@ public record LedgerTransaction(
         List<LedgerEntry> entries) {
 
     public LedgerTransaction {
-        entries = List.copyOf(entries);
+        // In one order, so two with the same entries are equal.
+        entries = entries.stream()
+                .sorted(Comparator.comparing(LedgerEntry::accountId).thenComparing(LedgerEntry::amount))
+                .toList();
         BigDecimal total = entries.stream().map(LedgerEntry::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         boolean oneCurrency = entries.stream().map(LedgerEntry::currency).allMatch(currency::equals);
         if (entries.isEmpty() || total.signum() != 0 || !oneCurrency) {
