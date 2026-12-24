@@ -31,7 +31,7 @@ class LedgerQueueSpec extends Specification {
         expect:
         failure(queue.add(REQUEST)) == 'Too many requests wait'
         waiting.every { !it.done }
-        queue.takeBatch(Duration.ZERO).all().size() == 500
+        queue.poll(Duration.ZERO).all().size() == 500
         !queue.add(REQUEST).done
     }
 
@@ -45,8 +45,8 @@ class LedgerQueueSpec extends Specification {
         queue.close()
 
         then:
-        ([early, queue.add(REQUEST)] + waiting).every { failure(it) == 'This copy is not the writer' }
-        queue.takeBatch(Duration.ZERO).empty
+        ([early, queue.add(REQUEST)] + waiting).every { failure(it) == 'This instance is not the writer' }
+        queue.poll(Duration.ZERO).empty
     }
 
     def "each call that joins while the lock is lost and won again gets one answer"() {
@@ -55,7 +55,7 @@ class LedgerQueueSpec extends Specification {
         def writer = CompletableFuture.runAsync {
             while (!stop.get()) {
                 queue.open()
-                queue.takeBatch(Duration.ofNanos(1000)).all().each { it.answer().complete(new LedgerAnswer.Recorded()) }
+                queue.poll(Duration.ofNanos(1000)).all().each { it.answer().complete(new LedgerAnswer.Recorded()) }
                 queue.close()
             }
         }

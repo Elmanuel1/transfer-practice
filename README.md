@@ -28,13 +28,13 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
-| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one copy writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
-| `jobs` | Runs every class that implements `Job` on a timer, on one copy of the app at a time. It uses Redis |
+| `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 

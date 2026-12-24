@@ -3,7 +3,6 @@ package com.example.ledger.apis.ledger;
 import com.example.ledger.config.WriterSizes;
 import com.example.ledger.database.WriterConnection;
 import com.example.ledger.database.WriterLock;
-import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.models.accountbalance.CachedBalances;
 import com.example.ledger.services.ledger.LedgerService;
 import java.time.Duration;
@@ -14,39 +13,38 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Waits for the lock, and then saves all that waits together, again and again. */
+/** Waits for the lock, and then saves batch after batch for as long as it has it. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 class LedgerWriter {
 
-    private static final Duration CHECK_CONNECTION = Duration.ofSeconds(1);
+    private static final Duration POLL_TIMEOUT = Duration.ofSeconds(1);
 
     private final WriterConnection connection;
     private final LedgerQueue queue;
     private final LedgerService ledger;
     private final WriterSizes sizes;
 
-    /** Returns when this copy is not the writer any more. Spring then calls it again, also after an error. */
+    /** Returns when this instance is not the writer any more. Spring then calls it again, also after an error. */
     @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.SECONDS)
-    void writeWhileLocked() {
-        // They close in the opposite order: first nobody can join the queue, and then another copy can have the lock.
+    void run() {
+        // They close in the opposite order: first nobody can join the queue, and then another instance can have the lock.
         try (WriterLock lock = connection.waitForLock();
                 LedgerQueue _ = queue.open()) {
-            log.info("This copy is the writer");
+            log.info("This instance is the writer");
             CachedBalances cached = new CachedBalances(sizes.cachedBalances());
-            while (true) {
-                WaitingBatch batch = queue.takeBatch(CHECK_CONNECTION);
-                if (batch.isEmpty()) {
-                    lock.requireHeld();
-                    continue;
+            while (lock.isHeld()) {
+                RequestBatch batch = queue.poll(POLL_TIMEOUT);
+                if (!batch.isEmpty()) {
+                    batch.save(ledger, lock, cached);
                 }
-                batch.saveWith(ledger, lock, cached);
             }
-        } catch (WriterLockLostException | DataAccessException lost) {
-            log.warn("This copy is not the writer, and connects again", lost);
+            log.warn("This instance is not the writer any more, and connects again");
+        } catch (DataAccessException failed) {
+            log.warn("This instance is not the writer, and connects again", failed);
         } catch (InterruptedException _) {
-            log.info("The app stops, so this copy writes no more");
+            log.info("The app stops, so this instance writes no more");
         }
     }
 }

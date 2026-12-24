@@ -26,13 +26,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class WriterConnection extends AbstractDataSource {
 
-    /** The same in every copy, so that PostgreSQL gives the lock to one of them. */
+    /** The same in every instance, so that PostgreSQL gives the lock to one of them. */
     private static final long LOCK = 7001;
 
     private static final long ASK_AGAIN_MILLIS = 100;
 
-    // A commit waits for the copy of the database, whatever its default is.
-    // PostgreSQL says when a wait for the copy was cancelled, also where warnings are switched off.
+    // A commit waits for the standby, whatever its default is.
+    // PostgreSQL says when a wait for the standby was cancelled, also where warnings are switched off.
     // It ends the connection of a dead machine after about 6 seconds, and so frees the lock.
     private static final String SETTINGS =
             """
@@ -69,7 +69,7 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("sslResponseTimeout", "5000");
         properties.setProperty("gssResponseTimeout", "5000");
         properties.setProperty("socketFactory", CutSocketFactory.class.getName());
-        // A copy of the database gives out locks too, but cannot save.
+        // A standby gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         properties.setProperty("readOnly", "false");
         // Each connection gets its own later. An empty one would not show that the URL has an empty one.
@@ -95,7 +95,7 @@ public class WriterConnection extends AbstractDataSource {
         this.lock = lock;
     }
 
-    /** Opens the connection, and returns when this copy is the writer. */
+    /** Opens the connection, and returns when this instance is the writer. */
     public WriterLock waitForLock() throws InterruptedException {
         String name = UUID.randomUUID().toString();
         properties.setProperty("socketFactoryArg", name);

@@ -340,10 +340,9 @@ class RecordAllSpec extends LedgerSpecification {
 
         when: 'it stays lost, also when the other one is gone'
         other.close()
-        writer.lock.requireHeld()
 
         then:
-        thrown(WriterLockLostException)
+        !writer.lock.isHeld()
 
         cleanup:
         other.close()

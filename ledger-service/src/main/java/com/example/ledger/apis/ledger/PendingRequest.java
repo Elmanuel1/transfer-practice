@@ -5,4 +5,4 @@ import com.example.ledger.models.ledger.LedgerRequest;
 import java.util.concurrent.CompletableFuture;
 
 /** A request, and the caller that waits for its answer. */
-record WaitingRequest(LedgerRequest request, CompletableFuture<LedgerAnswer> answer) {}
+record PendingRequest(LedgerRequest request, CompletableFuture<LedgerAnswer> answer) {}

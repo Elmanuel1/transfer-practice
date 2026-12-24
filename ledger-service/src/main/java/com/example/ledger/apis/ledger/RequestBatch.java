@@ -10,7 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /** Requests that are saved together. */
 @Slf4j
-record WaitingBatch(List<WaitingRequest> all) {
+record RequestBatch(List<PendingRequest> all) {
 
     private static final Status NOT_KNOWN = Status.UNAVAILABLE.withDescription("No answer. Send the same request again");
 
@@ -18,18 +18,17 @@ record WaitingBatch(List<WaitingRequest> all) {
         return all.isEmpty();
     }
 
-    /** Each caller gets its answer, or a failed call. Throws only when this copy cannot go on as the writer. */
-    void saveWith(LedgerService ledger, WriterLock lock, CachedBalances cached) {
+    /** Each caller gets its answer, or a failed call. */
+    void save(LedgerService ledger, WriterLock lock, CachedBalances cached) {
         try {
             List<LedgerAnswer> answers = ledger.recordAll(
-                            lock, cached, all.stream().map(WaitingRequest::request).toList());
+                            lock, cached, all.stream().map(PendingRequest::request).toList());
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             for (int i = 0; i < all.size(); i++) {
                 all.get(i).answer().complete(answers.get(i));
             }
         } catch (RuntimeException failed) {
             log.error("A batch of {} got no answer", all.size(), failed);
-            lock.requireHeld();
         } finally {
             fail(NOT_KNOWN);
         }
@@ -37,6 +36,6 @@ record WaitingBatch(List<WaitingRequest> all) {
 
     /** Does nothing for a caller that has its answer already. */
     void fail(Status status) {
-        all.forEach(waiting -> waiting.answer().completeExceptionally(status.asRuntimeException()));
+        all.forEach(request -> request.answer().completeExceptionally(status.asRuntimeException()));
     }
 }
