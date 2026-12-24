@@ -11,8 +11,8 @@ money: `HOLD`, or `MOVE` for a transfer that was not scheduled. A *round* is one
 | Id | Requirement | Pull request |
 |---|---|---|
 | L1 | When a quote is sent, the transfer service shall save the transfer with its first step before it calls the ledger. | 9 |
-| L2 | When the ledger refuses the first step within 500 ms, the transfer service shall save the transfer as `REJECTED` with `AM04` and answer `422`. | 9, 13 |
-| L3 | If the ledger does not answer within 500 ms, then the transfer service shall answer `201`, with `SCHEDULED` for a later payment date and `PENDING` otherwise. | 13 |
+| L2 | When the ledger refuses the first step within 200 ms, the transfer service shall save the transfer as `REJECTED` with `AM04` and answer `422`. | 9, 13 |
+| L3 | If the ledger does not answer within 200 ms, then the transfer service shall answer `201`, with `SCHEDULED` for a later payment date and `PENDING` otherwise. | 13 |
 | L4 | When a quote that already has a transfer is sent again, the transfer service shall return that transfer as it is now. | 9 |
 | L5 | When a bank reports an event, the transfer service shall save the event, its reason and the step in one transaction. | 10 |
 | L6 | When a payment date comes, the scheduler shall save the rate and the step in one transaction. | 11 |

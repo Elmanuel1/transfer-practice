@@ -12,7 +12,7 @@ request, and no crash or lost reply loses money or moves it twice.
 ## Flow
 
 ```
-in the request:  save transfer, waiting -> gRPC, 500 ms, one try -> save the answer -> reply
+in the request:  save transfer, waiting -> gRPC, 200 ms, one try -> save the answer -> reply
 in all others:   transfers row -> PostgreSQL log -> Debezium -> Kafka -> transfer-consumer -> gRPC -> save the answer
 ```
 
@@ -21,7 +21,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 1. The transfer is saved as waiting for `HOLD`.
 2. The ledger holds 101 USD and answers. The transfer waits for nothing, and Alice gets `PENDING`.
 3. With 50 USD in the account, the ledger refuses, and Alice gets `422`.
-4. With no answer in 500 ms, Alice gets `PENDING`. The consumer repeats the same hold. When the first one did arrive,
+4. With no answer in 200 ms, Alice gets `PENDING`. The consumer repeats the same hold. When the first one did arrive,
    the ledger finds it and gives the same answer.
 5. The bank reports `SETTLED`. The event is saved with the step `POST`, and the consumer carries it out.
 
@@ -31,7 +31,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 |---|---|---|
 | D1 | Where balances live | With the ledger entries: one database, one transaction |
 | D2 | Save or call first | Save the transfer first, then call |
-| D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 500 ms set in code |
+| D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
 | D4 | Retries | Debezium on the `transfers` table is the only path. No outbox table, no retry in the request or the scheduler, and gRPC retries are off |
 | D5 | Repeats | A step has one answer, forever, also a refusal. The same step with other amounts is an error |
 | D6 | Giving up | The transfer asks the ledger to withdraw the first step. Without an answer it keeps waiting |

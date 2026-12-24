@@ -16,7 +16,7 @@
 ## Decision
 
 - **The ledger owns entries and balances**, in its own database and one transaction.
-- **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 500 ms.
+- **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 200 ms.
 - **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`, until the ledger answers.
 - **The ledger gives one answer per step, forever**, also a refusal. So a repeat is always safe.
 - **Before giving up, the step is withdrawn** in the ledger, and a late first call is then refused.

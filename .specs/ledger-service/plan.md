@@ -137,7 +137,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 12. Client of the ledger service
 
-- **Adds:** `LedgerClient` in `clients`: one channel, a deadline of 500 ms per call, retries off. Its answers are recorded,
+- **Adds:** `LedgerClient` in `clients`: one channel, a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
   refused, error, or no answer
 - **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error
 
