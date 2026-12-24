@@ -16,7 +16,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
@@ -49,7 +49,7 @@ public class WriterConnection extends AbstractDataSource {
             SET idle_in_transaction_session_timeout = %d
             """;
 
-    private final DriverManagerDataSource server;
+    private final SimpleDriverDataSource server;
     private final WriterTimeLimits limits;
     private final long lock;
     private volatile @Nullable SingleConnectionDataSource open;
@@ -88,9 +88,10 @@ public class WriterConnection extends AbstractDataSource {
         if (!changed.isEmpty()) {
             throw new DatabaseUrlException(changed);
         }
-        server = new DriverManagerDataSource(url, properties);
-        server.setUsername(settings.determineUsername());
-        server.setPassword(settings.determinePassword());
+        server = settings.initializeDataSourceBuilder()
+                .type(SimpleDriverDataSource.class)
+                .build();
+        server.setConnectionProperties(properties);
         this.limits = limits;
         this.lock = lock;
     }
