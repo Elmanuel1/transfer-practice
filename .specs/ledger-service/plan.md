@@ -14,7 +14,7 @@ code they start from is `main` at `07601b4`.
 
 In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and manual
 confirm is not needed before 13. The job comes after the switch, because before it the ledger service does not have the
-holds, and would close them. Between 13 and 14 a step whose 3 tries got no answer keeps waiting, the
+payments, and would close them. Between 13 and 14 a step whose 3 tries got no answer keeps waiting, the
 metric shows it, and nothing settles it. So real customers use 13 only together with 14. Each pull request that changes the API also changes `TASK.md` and the other documents.
 
 ## Pull requests
@@ -30,6 +30,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
 | 19 | Let one copy write, with a lock and a queue | 4 | L35, L36, L37, L38, L41, L51 |
 | 20 | Remember the balances in the writer, in one pull request with 19 | 2 | L39 |
+| 25 | Record each movement as a debit and a credit, also for people outside | 4 | L53, L54, L55 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
 | 24 | Add the logs and metrics of the ledger | 3 | L43, L48, L49 |
 | 22 | Add the app that reads balances and entries | 3 | L44 |
@@ -60,7 +61,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 2. Contract
 
-- **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Confirm`, `FindBalances`, `FindPosted` (streamed)
+- **Adds:** module `ledger-api` with `ledger.proto`: `Record`, `Confirm`, `FindBalances`, `FindEntries` (streamed)
 - **Rules:** an amount is a string with its currency, never a floating point number. Each enum starts with an unspecified
   value. A request that the ledger cannot read is an answer too, so the client does not take it for a missing one. The generated package ends in `.generated`, which the build rules already leave out
 - **Dependencies:** gRPC, Protobuf, and the Protobuf Gradle plugin, in the version catalog, lock files and checksums
@@ -69,7 +70,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 3. Ledger service: record
 
 - **Adds:** app `ledger-service` with its own database. `V1` creates `accounts`, `balances`, `ledger_transactions`,
-  `ledger_entries`, `refused_transactions`, and our own accounts
+  `ledger_entries`, `refused_payments`, and our own accounts
 - **Bookkeeping:** `Bookkeeping` turns a request into ledger transactions, as [decisions.md](decisions.md#bookkeeping) says.
   `Bank` moves to `ledger-model`, because both sides name a bank
 - **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
@@ -88,25 +89,18 @@ Points are an estimate, with 4 as the most for one pull request.
   wait for each other
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
-- **Order:** `hold`, `hold_sent` and `pay` must be the first request of a transfer. `hold_payout`, `pay_held`, `post` and `cancel`
-  need a hold that is still open. `reverse` needs a post. Anything else is an error, so one transfer cannot take its money
-  twice, and a bank is never paid from a hold that was released
-- **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
-  fee. `pay_held` must name everything that is held. Only a hold for a bank can be posted, and only one for a customer can be
-  paid with `pay_held`
-- **Not checked:** a hold for a customer does not store who that is, so the ledger cannot tell when `pay_held` names another one
-- **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
-  so the same request in another currency is an error, and not a second payment
+- **Order:** `pay` and `send` must be the first request of a payment. `deliver` and `return` need money in transit, and a `return` after `deliver` needs what the bank paid.
+  Anything else is an error, so one payment cannot take its money twice
 - **Accounts:** a customer needs a balance in the currency of the payment. Our own accounts cannot send or receive one
-- **Refused stays refused:** after a refusal, a `hold`, `hold_sent` or `pay` of the transfer is refused too, whatever its amounts. An
+- **Refused stays refused:** after a refusal, a `pay` or `send` of the payment is refused too, whatever its amounts. An
   error for other amounts is for a recorded request
-- **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
+- **Names:** what a payment asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
   contract a `RecordRequest`
-- **Too little money** is a refusal only for `hold`, `hold_sent` and `pay`. The other requests take no new money
-- **Tests:** the same request twice; 20 at the same moment, also of `HOLD_PAYOUT`; two first requests at the same moment, with
+- **Too little money** is a refusal only for `pay` and `send`. The other requests take no new money
+- **Tests:** the same request twice; 20 at the same moment; two first requests at the same moment, with
   other currencies and with other senders; refused, then money arrives, then
-  repeated; other amounts, bank and currency; unknown account; each request in the wrong order; a cancel at the
-  same moment as a payout or a payment; a failure between two statements leaves
+  repeated; other amounts, bank and currency; unknown account; each request in the wrong order; a deliver and a return at the
+  same moment; a failure between two statements leaves
   nothing behind; each account of our own in the code is in the table
 
 ### 17. Test the ledger on a real PostgreSQL
@@ -148,7 +142,7 @@ Points are an estimate, with 4 as the most for one pull request.
   group is saved at a time
 - **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
-  changed by hand; two writers at once for each of: pay twice, post and cancel, payout and cancel, `pay_held` and cancel, reverse
+  changed by hand; two writers at once for each of: pay twice, deliver and return, return
   twice, spend twice, refuse and record
 
 ### 19. One writer
@@ -192,8 +186,8 @@ Points are an estimate, with 4 as the most for one pull request.
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
   An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
 - **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
-  two first requests of one transfer with other senders or currencies, and a payout next to a cancel. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
-  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it changes no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  two first requests of one transfer, one refused and one recorded, with other senders or currencies. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
+  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it changes no balance in common. Tested without the lock of a transfer, with a payment in USD and one in EUR of one transfer at once, on tables that did not have the rule of 25 that a payment takes its money once: one writer took money twice in 0 of 20,004
   transfers, and two writers whose own lock was switched off in 149 of 8,466
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this copy is not the writer,
   and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
@@ -215,6 +209,17 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Remembered wrongly:** a balance is changed, and a payment refused, only if the database still has the remembered one. So a wrong one costs a failed save and never money
 - **Tests:** a second payment; a failed save; a balance changed by hand, for a payment that is recorded and for one that would be refused; the limit
 
+### 25. Debits and credits
+
+- **What:** [bookkeeping](decisions.md#bookkeeping), in place of holds. One transaction for each movement, two entries for each transaction, and an account for each person outside
+- **Changes:** the contract, which no app uses yet, and `V1`, because nothing is deployed
+- **Classes:** `LedgerAccount`, `RecordedPayment` and `ClientId` in `models.ledger`; `AccountService` and its repository, which open the accounts of people outside
+- **Rules of the database:** the same product, id and two accounts only once; a payment takes its money from a customer once; money leaves transit once
+- **No names in the log:** `logServerErrorDetail=false` for the driver, and a wrong field of a person is named without its value
+- **What only the lock of the writer protects:** a payment that one writer refuses and another records, when the two requests name other senders or amounts
+- **Tests:** each request, in one currency and in two; a statement; two people with the same account number; two writers at once, without a shared lock, that deliver and return, or send
+  and pay in another currency; an error of the database that does not say who was paid
+
 ### 21. Bad requests and slow callers
 
 - **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others
@@ -225,7 +230,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **It is not repeated for ever:** the job of manual confirm asks without working the request out (L46), and closes a first step after 15
   minutes. Until then the job sends the step again every 5 minutes. That stops the writer once each time, and up to 3 times when the app stops before its
   error arrives. A new transfer can also stop it twice at the start, see [answers](decisions.md#answers-of-the-ledger)
-- **Accepted risks:** a later step, such as `POST`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
+- **Accepted risks:** a later step, such as `DELIVER`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
   hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
   the request comes again. The signal for both is the number of restarts
 - **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
@@ -240,7 +245,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Settings**, in one file of the `metrics` module that each app imports: the histogram for `grpc.server` and `grpc.client`, seconds as the unit, and the id
   of the copy. How often they are sent is a setting of each app. The metrics of today, such as `exchange.rates.age`, change to seconds too. Nothing reads them yet
 - **`ledger-service`** depends on `metrics`, and imports `Metrics` by name, as it does `Database`. Spring then times each gRPC call by itself
-- **No names:** `core.properties` sets `logServerErrorDetail=false` for the driver. `ledger-service` keeps the default, because its database has no names
+- **No names:** `core.properties` sets `logServerErrorDetail=false` for the driver. `ledger-service` sets it in 25
 - **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` keeps writing the whole error.
   The lines of `LedgerServiceImpl` for recorded and refused move to the thread of the call. The existing lines of the other apps get the field too
 - **Documents:** `README.md` says how to turn on JSON, and links to the dashboard table
@@ -254,10 +259,10 @@ Points are an estimate, with 4 as the most for one pull request.
   the writer. It listens on port 9091. Its own database user comes in 16, with a limit for all copies together. It has `LedgerController`, and a service and a
   repository each for `Ledger` and `AccountBalance`. It has no migrations. It depends on
   `metrics`, with the settings of 24
-- **Contract:** `FindBalances` and `FindPosted` move from the service `Ledger` to a new one, `LedgerReader`. No app calls them yet
+- **Contract:** `FindBalances` and `FindEntries` move from the service `Ledger` to a new one, `LedgerReader`. No app calls them yet
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder
   between. It gets its own run of the architecture rules, and the null checks cover it
-- **Statements:** one for the balances of an account; one for its entries, newest first, sent as they are read
+- **Statements:** one for the balances of an account; one for its entries with the names of the other accounts, newest first, sent as they are read
 - **Not remembered:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Tests:** two currencies; an unknown account; an account without entries; many entries; a caller that stops reading; a write fails
 
@@ -266,7 +271,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** the folder `load` with one command. It starts two PostgreSQL servers, the second a copy of the first, two copies of the writer and two of the
   reader. The callers are k6. It is not part of the build, because it takes minutes and its speeds depend on the machine
 - **After each case** it checks: every payment that a caller was told is recorded is there once, and every balance matches its entries
-- **Load:** payments in one currency and in two; hold, then post or cancel; and each of these while many balances are read. It reports
+- **Load:** payments in one currency and in two; send, then deliver or return; and each of these while many balances are read. It reports
   the payments a second, and the share of answers later than 200 ms
 - **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
 - **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
@@ -281,44 +286,36 @@ Points are an estimate, with 4 as the most for one pull request.
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The
   answer for each is recorded, refused, missing or error
 - **Statements:** the 100 requests go through the queue and are saved like any group. To close a missing one, insert the refusal, and lock the
-  balance of its sender, so that check 5 of 18 sees a hold that a second writer saves at the same moment. Anything else changes nothing, but an answer that is
+  balance of its sender, so that no first request changes it at the same moment. Anything else changes nothing, but an answer that is
   recorded or refused waits for the copy, as a repeat does in 19
-- **Looks first, by one id for each request**, which its type alone gives, without `Bookkeeping`:
-
-| Request | It is saved when this is | Closing saves |
-|---|---|---|
-| `hold`, `hold_sent` | `7:HOLD` | a refusal `7:HOLD` |
-| `pay` | `7:MOVE` | a refusal `7:MOVE` |
-| `pay_held` | `7:MOVE` | cannot be closed |
-| `hold_payout` | `7:HOLD:PAYOUT` | cannot be closed |
-| `post`, `reverse` | `7:POST`, `7:REVERSE` | cannot be closed |
-| `cancel` | `7:CANCEL`, and no `7:MOVE` | cannot be closed |
+- **Looks first,** without working the request out: a `pay` or a `send` is there when a customer paid, a `deliver` when the money left transit for the receiver, and a `return` when the
+  sender got it back. Only a `pay` and a `send` can be closed, and closing saves a refusal of the payment
 
 - **When it is saved**, the request is worked out to compare the amounts. A repeat has the same amounts, so it was worked out before without harm. **When it is not**, the answer
   is refused if the transfer has a refusal, else missing, or closed. So a request that breaks the writer does not break it here
-- **Closing** happens only when nothing at all is saved for the transfer. Otherwise it is an error, because a refusal next to an open hold would keep
-  the money held. Asking to close one that cannot be closed is an error too, `INVALID_REQUEST`
+- **Closing** happens only when nothing at all is saved for the transfer. Otherwise it is an error, because a refusal next to money in transit would keep
+  it there. Asking to close one that cannot be closed is an error too, `INVALID_REQUEST`
 - **No balance for the sender:** there is no row to lock, so the answer is `UNKNOWN_ACCOUNT`, and nothing is closed
 - **Classes:** the queue takes a `LedgerQuestion`, a sealed type: record, look, or look and close. `LedgerAnswer` gets `Missing`
-- **Tests:** before and after the hold; the same question twice; after a refusal; two currencies; a question and the hold at
-  the same moment; a late hold; other amounts; a sender without a balance; closing a `pay` when a hold is saved; closing a `post`; 101 requests; a missing request that would
+- **Tests:** before and after the first request; the same question twice; after a refusal; two currencies; a question and the first request at
+  the same moment; a late one; other amounts; a sender without a balance; closing a `pay` when a `send` is saved; closing a `deliver`; 101 requests; a missing request that would
   break the writer
 
 ### 5. Columns for a waiting step
 
 - **Migration `V20`:** add `waiting_step` and `waiting_since`, both empty or both set. Replace the route and reason
-  constraints as [decisions.md](decisions.md#data) says: a reason is allowed with `CANCEL` too. Add an index on the waiting
+  constraints as [decisions.md](decisions.md#data) says: a reason is allowed with `RETURN` too. Add an index on the waiting
   rows
 - **Tests:** `UpgradeSpec` on existing rows; `DatabaseRulesSpec` for each combination that is not allowed
 
 ### 6. Waiting transfer in the model
 
 - **Adds:** the sealed state `WaitingTransfer`. It has its step and the state it becomes, and gives that state to
-  `TransferMovement` and `customerBalances`. So a waiting `MOVE` pays the receiver, not our account for money in transit
+  `TransferMovement` and `customerBalances`. So a waiting `PAY` pays the receiver, not our account for money in transit
 - **Changes:** `TransferRow.from` and `ReasonCodes.failureOf` lose their `default`, so a state that they do not handle does
   not compile. A waiting scheduled transfer uses the rate in its row, not the one of the quote
 - **Tests:** each row of the [steps](decisions.md#steps) with each answer; a row restored in each state gives the same ledger
-  transactions; a waiting `MOVE` credits the receiver
+  transactions; a waiting `PAY` credits the receiver
 
 ### 7. Consumer
 
@@ -359,7 +356,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Changes:** `BankEventServiceImpl.receive` saves the event and the step. What happens
   while a step waits is in [decisions.md](decisions.md#a-bank-event-while-a-step-waits)
-- **Tests:** each order of events, each event with each waiting step, a repeat of an event, the reason while `CANCEL` waits
+- **Tests:** each order of events, each event with each waiting step, a repeat of an event, the reason while `RETURN` waits
 
 ### 11. Scheduled transfers
 
@@ -370,7 +367,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** `LedgerClient` in `clients`: one channel to the writer and one to the reader. The first knows all copies of `ledger-service`, uses `round_robin`, and asks each for the health of `ledger.v1.Ledger`,
   so calls go only to the writer. It has a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
-  refused, error, or no answer. It turns a transfer and its step into one of the eight requests. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
+  refused, error, or no answer. It turns a transfer and its step into one of the four requests. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
   without its Spring starter, stands before each call, with one for the writer and one for the reader. It sends `ledger.calls` and
   `ledger.breaker.open`, and writes one line when a breaker opens or closes. `grpc.server` says how long each call took in the ledger, because the client stops looking
   after 200 ms
@@ -409,7 +406,7 @@ Points are an estimate, with 4 as the most for one pull request.
   lock the transfer, and save it if it still waits for that step. No transaction is open during the call. The count of the steps past
   their limit comes first
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
-  just over 15 minutes; the limit of each step; a late hold after the close; the job and the consumer
+  just over 15 minutes; the limit of each step; a late first step after the close; the job and the consumer
   at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step long past its limit is still asked for; a lost message; a first step
   that the job closes in time is never reported to a person; a second copy that does not run the job reports the same number
 
@@ -432,7 +429,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `scheduler` | quotes, transfers, exchange rates | update the state of transfers, and the same column of quotes |
 | `transfer-consumer` | quotes, transfers | update the state of transfers, and the same column of quotes |
 | `exchange-rates` | exchange rates | insert exchange rates |
-| `ledger-service` | all tables of its database | insert transactions, entries, refusals; update the two amounts of a balance |
+| `ledger-service` | all tables of its database | insert transactions, entries, refusals; open an account outside; update the amount of a balance |
 | `ledger-reader` | accounts, balances, transactions and entries of the ledger | none |
 | Debezium | two columns of transfers | none |
 | `migrations` | all | owns the tables |

@@ -21,12 +21,12 @@ after 5 minutes: scheduler asks the ledger what it has -> save the answer, or se
 
 Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 
-1. The transfer is saved as waiting for `HOLD`.
-2. The ledger holds 101 USD and answers. The transfer waits for nothing, and Alice gets `PENDING`.
+1. The transfer is saved as waiting for `SEND`.
+2. The ledger takes 101 USD from Alice, 100 into our account for money in transit and 1 as our fee, and answers. The transfer waits for nothing, and Alice gets `PENDING`.
 3. With 50 USD in the account, the ledger refuses, and Alice gets `422`.
-4. With no answer in 200 ms, Alice gets `PENDING`. The consumer repeats the same hold. When the first one did arrive,
+4. With no answer in 200 ms, Alice gets `PENDING`. The consumer repeats the same request. When the first one did arrive,
    the ledger finds it and gives the same answer.
-5. The bank reports `SETTLED`. The event is saved with the step `POST`, and the consumer carries it out.
+5. The bank reports `SETTLED`. The event is saved with the step `DELIVER`, and the consumer carries it out.
 
 ## Decision summary
 
@@ -39,7 +39,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D5 | Repeats | A step has one answer, forever, also a refusal. The same recorded step with other amounts is an error |
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
-| D8 | Names of steps | The ledger movement. The status says whether the transfer is scheduled |
+| D8 | Names of steps | The request to the ledger. The status says whether the transfer is scheduled |
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
@@ -47,73 +47,75 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 
 ## Steps
 
-The status and the step together say what is waiting and what it becomes. Transfer 7 is the example.
+The status and the step together say what is waiting and what it becomes. Each step is one request to the ledger, with the same name.
 
-| Status and step | Used when | Ledger transactions | Becomes |
+| Status and step | Used when | The ledger moves the money | Becomes |
 |---|---|---|---|
-| `PENDING`, `HOLD` | a bank sends it today | `7:HOLD` | `PENDING` |
-| `PENDING`, `MOVE` | it stays inside, today | `7:MOVE` | `COMPLETED` |
-| `SCHEDULED`, `HOLD` | the payment date is later | `7:HOLD` | `SCHEDULED` |
-| `SCHEDULED`, `MOVE` | the date came, and it stays inside | `7:CANCEL`, `7:MOVE` | `COMPLETED` |
-| `SCHEDULED`, `HOLD_PAYOUT` | the date came, and a bank sends it at the rate of the day | `7:HOLD:PAYOUT` | `PENDING` |
-| `SCHEDULED`, `CANCEL` | the rate fell too far | `7:CANCEL` | `CANCELLED` |
-| `PENDING`, `POST` | the bank settled | `7:POST` | `SETTLED`. After an early return, `REVERSE` waits next |
-| `PENDING`, `CANCEL` | the bank refused | `7:CANCEL` | `REJECTED` |
-| `SETTLED`, `REVERSE` | the bank sent the money back | `7:REVERSE` | `RETURNED` |
+| `PENDING`, `PAY` | it stays inside, today | from the sender to the receiver | `COMPLETED` |
+| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `PENDING` |
+| `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED` |
+| `SCHEDULED`, `DELIVER` | the date came, and it stays inside | from transit to the receiver | `COMPLETED` |
+| `SCHEDULED`, `RETURN` | the rate fell too far | from transit back to the sender | `CANCELLED` |
+| `PENDING`, `DELIVER` | the bank settled | from transit to the clearing account of the bank | `SETTLED`. After an early return, `RETURN` waits next |
+| `PENDING`, `RETURN` | the bank refused | from transit back to the sender | `REJECTED` |
+| `SETTLED`, `RETURN` | the bank sent the money back | from the clearing account of the bank back to the sender | `RETURNED` |
 
-- **Two currencies:** there is one ledger transaction for each, such as `7:POST` and `7:POST:PAYOUT`. A step records all of
-  them or none. A hold at the rate of a later day has only the sender's currency at first.
-- **No step:** a scheduled bank transfer with a fixed price has both currencies held from the start. On its day it becomes
-  `PENDING` without a step.
+- **No step:** a scheduled transfer that a bank pays becomes `PENDING` on its day without a step, because its money waits already. The
+  received amount can be of that day, and comes with `DELIVER`.
 - **First step:** the first three rows of the table. Only a first step can be refused for lack of money, or closed.
-- **History:** the id of a ledger transaction says what it was, so no column for the step is needed.
+- **History:** the two accounts of a ledger transaction say what it was, so no column for the step is needed.
 - **Amounts:** the transfer service sends the amounts of the transfer row and its quote. A repeat asks for the same amounts,
   because the rate of the day is saved before the call.
 
 ### Bookkeeping
 
-The transfer service sends one of eight requests. It names no account of ours, and sends no list of entries.
+Double entry: each movement of money is one ledger transaction, from one account to another. It has two entries with the same
+amount, a debit that is negative and a credit. An entry is never changed or deleted.
 
-| Request | Says | Sent for |
+The transfer service sends one of four requests. It names no account of ours, and sends no list of entries.
+
+| Request | Says | Does |
 |---|---|---|
-| `hold` | the whole payment | `HOLD` |
-| `hold_sent` | the sender's side only | `HOLD`, when the rate of the payment date counts |
-| `hold_payout` | what a bank will pay | `HOLD_PAYOUT` |
-| `pay` | the whole payment | `MOVE` today |
-| `pay_held` | the whole payment | `MOVE` of a scheduled transfer |
-| `post`, `cancel`, `reverse` | only the transfer | `POST`, `CANCEL`, `REVERSE` |
+| `pay` | the sender, the amounts, the fee, and the customer who receives it | pays another customer at once |
+| `send` | the sender, the sent amount, the fee, and who will receive it | takes the money. It waits in transit |
+| `deliver` | the received amount, and the bank that paid it | gives the money in transit to the receiver |
+| `return` | whether it was delivered before | gives the money back to the sender |
 
-A payment is the sender's account, the sent amount, the fee and the sender's currency, then the receiver, the received amount
-and the receiver's currency. The receiver is a customer's account or a bank. The ledger does not get the exchange rate: both
-amounts are final, and a third number could only disagree with them. The rate stays on the quote.
+The ledger does not get the exchange rate: both amounts are final, and a third number could only disagree with them. The rate stays on the quote.
 
-Alice sends 300 USD at 0.92 to someone at the bank `PARTNER`, with a fee of 3 USD. The ledger records:
+Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 USD. The bank `PARTNER` pays him. The ledger records:
 
-| Ledger transaction | From | To |
-|---|---|---|
-| `7:HOLD` | Alice, 303 USD | our exchange account, 300 USD, and our fee account, 3 USD |
-| `7:HOLD:PAYOUT` | our exchange account, 276 EUR | the clearing account of `PARTNER`, 276 EUR |
+| Transaction | Account | Amount | Currency | Other account | Description |
+|---|---|---|---|---|---|
+| 101 | Alice | -40.00 | USD | Bob | Sent |
+| 101 | in transit | +40.00 | USD | Alice | Received |
+| 102 | Alice | -1.00 | USD | fee income | Fee |
+| 102 | fee income | +1.00 | USD | Alice | Fee |
+| 103 | in transit | -40.00 | USD | Bob | Sent |
+| 103 | bank clearing `PARTNER` | +40.00 | USD | Alice | Received |
 
-| The payment | The account in the middle |
-|---|---|
-| to someone at a bank | the clearing account of that bank |
-| to a customer, today | none |
-| to a customer, on a later date | our account for money in transit, until the date |
-| to another currency | our two exchange accounts, one for each currency |
+101 and 102 come from `send`, and 103 from `deliver`.
 
-- **One sender, one receiver:** a ledger transaction takes money from one account and gives it to one other, and to our fee
-  account. The type says whether it holds, pays, releases or gives back.
-- **No amounts to get wrong:** a post, a cancel and a reversal have none. The ledger finds the hold or the post that they
-  finish, and it is an error when that does not exist or is finished already.
-- **The fee** is worked out by the transfer service. The ledger knows only the amount and which account it belongs to.
+- **The other account** is who the money went to or came from in the end. So the statement of a customer is their entries with the names of the other
+  accounts, one join, and it never shows an account of ours that the money passed through.
+- **Someone outside** has an account in the ledger too, with the name, the bank and the account number. The ledger opens it the first time that someone sends them
+  money, and uses it again. The name counts, so another name for the same number is another account. It stays when the payment is refused.
+  The details stand nowhere else, so clearing them removes the person and changes no entry.
+- **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
+- **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
+- **The fee** is worked out by the transfer service. It is a transaction of its own, saved together with the payment or not at all. When the payment does not
+  happen, the sender gets it back. When a bank sends the money back after it was delivered, the fee stays with us.
+- **What the ledger cannot check:** the rate. It takes the received amount in another currency as the transfer service says it.
+- **Paid once:** a product, its id, and the two accounts make a transaction unique. Two more rules of the database say that a payment takes its money from a customer once, and
+  that the money in transit leaves once. So a payment cannot be delivered and also returned, even if two writers save at once.
 
 ### A bank event while a step waits
 
 | Waiting | Event | Answer |
 |---|---|---|
-| `HOLD`, `MOVE`, `HOLD_PAYOUT` | any | `409`, and nothing changes. The bank was not asked yet |
-| `POST` | `RETURNED` | Saved. `POST` stays, and `REVERSE` follows it |
-| `POST`, `CANCEL`, `REVERSE` | any other | The same as today once the step is done |
+| `SEND`, `PAY` | any | `409`, and nothing changes. The bank was not asked yet |
+| `DELIVER` | `RETURNED` | Saved. `DELIVER` stays, and `RETURN` follows it |
+| `DELIVER`, `RETURN` | any other | The same as today once the step is done |
 
 The check that the transfer belongs to this bank comes first. Otherwise it is `404`, as today.
 
@@ -144,10 +146,10 @@ A payment has a result, or a person has it, within about **1 hour**. Each step h
 
 | Step | Limit | At the limit |
 |---|---|---|
-| Hold the money: `HOLD`, `MOVE`, `HOLD_PAYOUT` | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
-| Give it to the proxy: `SEND` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the hold is released. No answer: a person |
+| Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
+| Give it to the proxy: `SEND_TO_BANK` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the money is returned. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
-| Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person, at the next run of the job |
+| Record the result: `DELIVER`, `RETURN` | 5 minutes | A person, at the next run of the job |
 
 - **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
 - **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to 5 minutes later.
@@ -218,13 +220,13 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
 | answers with an error | other amounts, or, when it should close the step, an unknown account or another saved step of the transfer: keeps waiting, with an `ERROR` log | other amounts: the same |
 | does not answer | nothing changes, and the run ends | the same |
 
-- **Why close it:** only looking is not enough. The first call can still arrive after the look, and hold money for a
+- **Why close it:** only looking is not enough. The first call can still arrive after the look, and take money for a
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
-  transfers whose hold never arrived are `REJECTED`, and their customers can send again. No money was held.
+  transfers whose first step never arrived are `REJECTED`, and their customers can send again. No money was taken.
 - **The person:** each run starts with counting the steps that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
   does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a step at 5 minutes for the first time, and closes a first step in
-  the first run after 15. So a step that records a result counts from 11 minutes on, and one that holds money from 21. `steps.overdue` has the same count.
+  the first run after 15. So a step that records a result counts from 11 minutes on, and one that takes money from 21. `steps.overdue` has the same count.
 - **A long run:** the next run starts when this one ends. After an outage of an hour a run can take about an hour, see the
   [estimate](dependencies.md). A first step can then be closed later than after 15 minutes, which is safe. The age of the
   oldest step is a metric of its own, and does not wait for the run.
@@ -273,13 +275,13 @@ which can be in a repository of its own. It imports the library, and adds only t
 
 | Step on the row of the transfer | What the consumer does | Then |
 |---|---|---|
-| `HOLD` | asks the ledger to hold the money | `SEND` |
-| `SEND` | gives the payment to the proxy | `RESULT` |
-| `RESULT` | nothing. The job asks the proxy, in case the message with the result was lost | `POST`, or `CANCEL` |
-| `POST`, `CANCEL` | tells the ledger that it was paid, or that it was not | `SETTLED`, or `REJECTED` |
+| `SEND` | asks the ledger to take the money from the sender | `SEND_TO_BANK` |
+| `SEND_TO_BANK` | gives the payment to the proxy | `RESULT` |
+| `RESULT` | nothing. The job asks the proxy, in case the message with the result was lost | `DELIVER`, or `RETURN` |
+| `DELIVER`, `RETURN` | tells the ledger that it was paid, or that it was not | `SETTLED`, or `REJECTED` |
 
-`SEND` follows whenever a bank transfer becomes `PENDING` with its hold recorded. That is after `HOLD`, after `HOLD_PAYOUT`,
-and on the date of a scheduled transfer with a fixed price. A result that arrives while `SEND` still waits is accepted, and
+`SEND_TO_BANK` follows whenever a bank transfer becomes `PENDING` with its money in transit. That is after `SEND`,
+and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
 1. The next step is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
@@ -304,7 +306,7 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | The bank says | The proxy |
 |---|---|
 | paid | saves "paid", and that is final |
-| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released. After a second or third send, "failed" can be about an earlier one. So it counts only when the status still says it 3 minutes after the last send |
+| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the money is returned. After a second or third send, "failed" can be about an earlier one. So it counts only when the status still says it 3 minutes after the last send |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
 | it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the setting of the bank allows it. Once the bank answers `CNCL`, it saves "not paid". No answer to that counts as nothing |
 
@@ -335,18 +337,18 @@ same answers in both places:
 
 | From | To | Taken |
 |---|---|---|
-| Transfer service | Proxy | always, by the library, also for an id that it does not know. The proxy looks and saves the cancellation in one transaction. A `SEND` that comes later is refused |
+| Transfer service | Proxy | always, by the library, also for an id that it does not know. The proxy looks and saves the cancellation in one transaction. A payment that comes later is refused |
 | Proxy | Bank | when the setting of the bank says so |
 
 | Answer | From the proxy | From the bank |
 |---|---|---|
-| `CNCL` | it was not sent yet, and will not be. The hold is released | the proxy saves "not paid" |
+| `CNCL` | it was not sent yet, and will not be. The money is returned | the proxy saves "not paid" |
 | `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on. With the reason `NOOR`, the bank never had the payment: a person is told at once |
 | `PDCR`, or nothing | the job asks again | the polling goes on |
 
 - **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person checks before the
-  hold is released.
-- **Not the same as the step `CANCEL`.** That step releases the hold in our ledger, after the payment is known as not paid.
+  money is returned.
+- **Not the same as the step `RETURN`.** That step gives the money back in our ledger, after the payment is known as not paid.
 
 ### Rules for the result
 
@@ -354,15 +356,15 @@ same answers in both places:
   and a person checks it with the bank. "In progress" never replaces a final result.
 - **Why "failed" is confirmed:** if we release the money and the bank paid after all, the money is lost. "Paid" needs no
   second look, because the money is then still with us.
-- **When the bank does not confirm "failed":** nothing is final. The money stays held, the polling goes on, and a person is told
+- **When the bank does not confirm "failed":** nothing is final. The money stays in transit, the polling goes on, and a person is told
   30 minutes after sending. A second alert comes 12 hours after sending.
 - **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today, and a `SETTLED` transfer
   accepts it. That transfer waits for nothing, so no job would ask for a lost message. So the proxy keeps the return as a
   waiting step of its own, and gives it to the transfer service with the same [retry rule](#retries), until that has saved it.
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
-  their holds are released. They need no cancellation at the bank, and no person has to look.
-- **While a person looks,** the customer sees `PENDING`, the money stays held, and a late answer is still accepted. The
+  their money is returned. They need no cancellation at the bank, and no person has to look.
+- **While a person looks,** the customer sees `PENDING`, the money stays in transit, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
 - **Every bank gets the same rule,** also one that does not promise to pay only once for an id. The check before each new send
   protects us there. **Accepted risk:** such a bank says "not found" after its time has passed, and is wrong. Then it can pay
@@ -392,10 +394,9 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 - **The thread that saves writes no line for a payment.** The thread of the call does, after the answer. So a slow console does not slow the saving.
   It also waits for the answer and writes the line when the caller has gone. A repeat writes the line again.
 - **The same id everywhere:** each line about a payment has the field `transfer_id`, in every app. One search shows its whole way.
-- **An error is logged in full:** its message, the errors that caused it, and the stack trace. It can have amounts, balances and ids. In the ledger it also
-  has the row that a check of the database refused.
-- **Never in a log:** names, addresses, account numbers at a bank, passwords and tokens. The ledger has none of them. The other database has names, addresses and
-  account numbers, and PostgreSQL adds the row to the error of a failed `CHECK` or `NOT NULL`, and the key to that of a duplicate. So the apps on that database set `logServerErrorDetail=false`
+- **An error is logged in full:** its message, the errors that caused it, and the stack trace. It can have amounts, balances and ids.
+- **Never in a log:** names, addresses, account numbers at a bank, passwords and tokens. Both databases have names and
+  account numbers, and PostgreSQL adds the row to the error of a failed `CHECK` or `NOT NULL`, and the key to that of a duplicate. So all apps set `logServerErrorDetail=false`
   for the driver, which leaves out only that detail. The message of the error stays.
 - **Who may read them:** an amount alone says nothing about a person. Next to the id of a transfer it can be traced to one, so it is personal data there. Only the
   people who run the apps read the logs, and the deployment deletes them after a set time.
@@ -466,19 +467,19 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 
 ## Data
 
-- **Ledger database:** `accounts(id, kind, currency)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
-  they have today, and `refused_transactions(id, transfer_id, reason)`. The primary key is the ledger transaction id.
+- **Ledger database:** `accounts` with the details of the people outside, `balances` of the customers, `ledger_transactions`, `ledger_entries`
+  and `refused_payments`. The balance of an account of ours is the sum of its entries.
 - **Transfer database:** two new columns on `transfers`. `waiting_step` is empty when nothing is waiting.
   `waiting_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
   tables leave.
 - **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
   step. Both are in the ISO 20022 list that the project already ships.
-- **Reason of a bank:** saved together with the step `CANCEL`. The reason constraint allows that. `failure` shows it once
+- **Reason of a bank:** saved together with the step `RETURN`. The reason constraint allows that. `failure` shows it once
   the transfer is `REJECTED`.
 - **Route constraint:** `PENDING` and `REJECTED` are for bank transfers only today. A row that waits, or that we
   refused, can have either route.
-- **Accounts:** the transfer database keeps them with their holder. The ledger has only the id and kind. No code creates
-  accounts today, so the migrations and the test data fill both.
+- **Accounts:** the transfer database keeps them with their holder. The ledger has the id, the kind and the name for a statement. No code creates
+  the accounts of customers today, so the migrations and the test data fill both.
 - **No data is copied**, because nothing is deployed. The switch must not go to an environment that has transfers.
 
 ## The database of the ledger
@@ -516,7 +517,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 |---|---|---|
 | After `422` for too little money, the quote can be sent again | The transfer is saved as `REJECTED` with `AM04`. Sending the quote again returns that transfer, and a new try needs a new quote | D5: the ledger remembers a refusal |
 | An inside transfer is `COMPLETED` in the answer | It is `PENDING` when the ledger does not answer in time | D2 |
-| `SCHEDULED` means that the money is held | It can also mean that the ledger has not answered yet | D2 |
+| `SCHEDULED` means that the money is taken | It can also mean that the ledger has not answered yet | D2 |
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
 | A bank event changes status and balance at once | They change when the consumer has recorded the step | D4 |
 | Account and quote requests need one database | They answer `503` when the ledger does not answer | D1 |
@@ -525,7 +526,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 
 | # | Decision | Reason |
 |---|---|---|
-| P1 | One `Record` call does all of a step | A scheduled inside transfer releases a hold and moves the money. Two calls could stop halfway, so `pay_held` is one request |
+| P1 | One `Record` call does all of a step | A payment and its fee are two transactions. Two calls could stop halfway |
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |

@@ -1,6 +1,5 @@
 package com.example.ledger.models.accountbalance;
 
-import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.LinkedHashMap;
 import java.util.List;

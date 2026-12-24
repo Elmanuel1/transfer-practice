@@ -5,7 +5,9 @@ import com.example.ledger.database.CutSocketFactory
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
+import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.models.ledger.Product
 import com.example.ledger.services.ledger.LedgerService
 import com.google.common.base.Throwables
 import io.grpc.Status
@@ -75,7 +77,7 @@ class WriterSpec extends LedgerSpecification {
         given:
         def (first, second) = [writer(), start()]
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         expect:
         first.record(request).outcome == Outcome.OUTCOME_RECORDED
@@ -89,7 +91,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         soon.eventually { assert second.status() == ServingStatus.SERVING }
         second.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
         booksAreRight()
     }
 
@@ -105,7 +107,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         soon.eventually { assert app.status() == ServingStatus.NOT_SERVING }
         soon.eventually { assert app.status() == ServingStatus.SERVING }
-        app.record(request(hold: payment(alice, BANK, 40))).outcome == Outcome.OUTCOME_RECORDED
+        app.record(request(send: money(alice, BOB_OUTSIDE, 40))).outcome == Outcome.OUTCOME_RECORDED
         writerProcess() != before
     }
 
@@ -113,7 +115,7 @@ class WriterSpec extends LedgerSpecification {
         given:
         def app = writer()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
         def row = lockedRow(alice)
 
         when:
@@ -135,7 +137,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         app.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
     }
 
     def "a commit whose wait for the copy ends early by #how: saved, but no answer until the copy has it"() {
@@ -143,7 +145,7 @@ class WriterSpec extends LedgerSpecification {
         jdbc.sql("ALTER DATABASE $name SET client_min_messages = error").update()
         def app = writer()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
         waitForTheCopy(true)
 
         when:
@@ -153,7 +155,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
-        soon.eventually { assert recorded() == ['HOLD'] }
+        soon.eventually { assert recorded().size() == 1 }
 
         when: 'it is sent again, and the copy is still away'
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -168,7 +170,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         repeat.get(5, TimeUnit.SECONDS).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
 
         where:
         how << ['pg_cancel_backend', 'pg_terminate_backend']
@@ -182,10 +184,10 @@ class WriterSpec extends LedgerSpecification {
         waitForTheCopy(true)
 
         expect:
-        app.record(request(post: Post.defaultInstance)).outcome == Outcome.OUTCOME_ERROR
+        app.record(request(deliver: delivery(40))).outcome == Outcome.OUTCOME_ERROR
 
         when:
-        def call = CompletableFuture.supplyAsync { app.record(request(hold: payment(alice, BANK, 40))) }
+        def call = CompletableFuture.supplyAsync { app.record(request(send: money(alice, BOB_OUTSIDE, 40))) }
 
         then:
         soon.eventually { assert waitsForTheCopy() }
@@ -204,7 +206,7 @@ class WriterSpec extends LedgerSpecification {
         def row = lockedRow(alice)
 
         expect:
-        failure { app.record(request(hold: payment(alice, BANK, 40))) } == Status.Code.UNAVAILABLE
+        failure { app.record(request(send: money(alice, BOB_OUTSIDE, 40))) } == Status.Code.UNAVAILABLE
         writerProcess() == before
         app.status() == ServingStatus.SERVING
 
@@ -229,7 +231,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         ([first] + others).every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
-        jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE transfer_id LIKE 'other%'").query(Integer).single() == 1
+        jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE client_id LIKE 'other%'").query(Integer).single() == 1
         booksAreRight()
     }
 
@@ -252,7 +254,7 @@ class WriterSpec extends LedgerSpecification {
         ([first] + others).every { it.get(10, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         stop.get(5, TimeUnit.SECONDS) == null
         STOPS.get() == 0
-        balance(alice) == [1000, 701]
+        balance(alice) == 299
         jdbc.sql("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = '$name')")
                 .query(Integer).single() == 0
     }
@@ -262,7 +264,7 @@ class WriterSpec extends LedgerSpecification {
         def broken = writer(BrokenLedger)
         def spare = start()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         when:
         broken.later(request)
@@ -281,7 +283,7 @@ class WriterSpec extends LedgerSpecification {
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         def spare = start()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         when: 'PostgreSQL keeps the connection, because the network still answers for the app'
         network.silent = true
@@ -292,7 +294,7 @@ class WriterSpec extends LedgerSpecification {
         failureOf(call) == Status.Code.UNAVAILABLE
         app.status() == ServingStatus.NOT_SERVING
         spare.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
 
         cleanup:
         network?.close()
@@ -301,7 +303,7 @@ class WriterSpec extends LedgerSpecification {
     def "a send that never ends is cut, with and without TLS, and a writer that is frozen loses the lock"() {
         given: 'a group so large that it does not fit into the buffers of the network'
         def encryption = new Encryption()
-        def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
+        def group = (1..20_000).collect { new LedgerRequest.Return(new ClientId(Product.TRANSFER, "a_transfer_with_a_long_name_$it"), false) }
         def networks = (1..3).collect { new SilentNetwork(POSTGRES.port) }
         def blocked = ['disable', 'require', 'require'].withIndex().collect { tls, index ->
             new TestWriter(index + 1, url(networks[index].server.localPort) + "&sendBufferSize=4096&sslmode=$tls")
@@ -493,7 +495,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private RecordRequest named(String id, String sender) {
-        request(hold: payment(sender, BANK, 1)).toBuilder().setTransferId(id).build()
+        request(send: money(sender, BOB_OUTSIDE, 1)).toBuilder().setClientId(id).build()
     }
 
     private Connection lockedRow(String account) {

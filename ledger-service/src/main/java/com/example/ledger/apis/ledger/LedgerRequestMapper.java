@@ -2,45 +2,32 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
-import com.example.ledger.generated.HoldPayout;
-import com.example.ledger.generated.HoldSent;
+import com.example.ledger.generated.Deliver;
 import com.example.ledger.generated.RecordRequest;
+import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.LedgerRequest;
-import com.example.transfers.models.currency.Currency;
+import java.util.Optional;
 
 final class LedgerRequestMapper {
 
     private LedgerRequestMapper() {}
 
     static LedgerRequest toRequest(RecordRequest request) {
-        String id = Require.id(Field.TRANSFER_ID, request.getTransferId());
+        ClientId id = new ClientId(Require.product(request.getProduct()), Require.id(Field.CLIENT_ID, request.getClientId()));
         return switch (request.getRequestCase()) {
-            case HOLD -> new LedgerRequest.Hold(id, PaymentMapper.toPayment(request.getHold()));
-            case HOLD_SENT -> {
-                HoldSent sent = request.getHoldSent();
-                Currency currency = Require.currency(sent.getSenderCurrency());
-                yield new LedgerRequest.HoldSent(
+            case PAY -> PayMapper.toPay(id, request.getPay());
+            case SEND -> SendMapper.toSend(id, request.getSend());
+            case DELIVER -> {
+                Deliver deliver = request.getDeliver();
+                yield new LedgerRequest.Deliver(
                         id,
-                        Require.id(Field.SENDER_ACCOUNT_ID, sent.getSenderAccountId()),
-                        Require.amount(sent.getSentAmount(), currency),
-                        Require.amountOrZero(sent.getFee(), currency),
-                        currency);
+                        Require.amount(deliver.getReceivedAmount(), Require.currency(deliver.getReceiverCurrency())),
+                        Optional.of(deliver.getPaidByBank())
+                                .filter(bank -> !bank.isEmpty())
+                                .map(Require::bank));
             }
-            case HOLD_PAYOUT -> {
-                HoldPayout payout = request.getHoldPayout();
-                Currency currency = Require.currency(payout.getReceiverCurrency());
-                yield new LedgerRequest.HoldPayout(
-                        id,
-                        Require.bank(payout.getReceiverBank()),
-                        Require.amount(payout.getReceivedAmount(), currency),
-                        currency);
-            }
-            case PAY -> new LedgerRequest.Pay(id, PaymentMapper.toPayment(request.getPay()));
-            case PAY_HELD -> new LedgerRequest.PayHeld(id, PaymentMapper.toPayment(request.getPayHeld()));
-            case POST -> new LedgerRequest.Post(id);
-            case CANCEL -> new LedgerRequest.Cancel(id);
-            case REVERSE -> new LedgerRequest.Reverse(id);
-            case REQUEST_NOT_SET -> throw new InvalidLedgerRequestException(Field.REQUEST, id);
+            case RETURN -> new LedgerRequest.Return(id, request.getReturn().getAfterDeliver());
+            case REQUEST_NOT_SET -> throw new InvalidLedgerRequestException(Field.REQUEST, id.id());
         };
     }
 }

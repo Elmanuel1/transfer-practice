@@ -2,75 +2,78 @@ package com.example.ledger
 
 import com.example.ledger.models.ledger.LedgerAccount
 import com.example.transfers.models.bank.Bank
-import com.example.transfers.models.currency.Currency
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
 
 // What the tables refuse, whatever the code above them does.
 class LedgerTablesSpec extends LedgerSpecification {
 
     def "every account of our own that the ledger can use is in the table, and the other way round"() {
         given:
-        def ourOwn = Currency.values().collectMany { currency ->
-            [new LedgerAccount.InTransit(currency), new LedgerAccount.Exchange(currency), new LedgerAccount.FeeIncome(currency)] +
-                    Bank.values().collect { new LedgerAccount.BankClearing(it, currency) }
-        }
+        def ourOwn = [new LedgerAccount.InTransit(), new LedgerAccount.Exchange(), new LedgerAccount.FeeIncome()] +
+                Bank.values().collect { new LedgerAccount.BankClearing(it) }
 
         expect:
-        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER'").query(String).set() == ourOwn*.id() as Set
-        ourOwn.every { LedgerAccount.of(it.id(), it.currency()) == it }
-        LedgerAccount.of('acc_1', Currency.USD) == new LedgerAccount.Customer('acc_1')
+        jdbc.sql("SELECT id FROM accounts WHERE kind = 'OUR_OWN'").query(String).set() == ourOwn*.id() as Set
+        ourOwn.every { LedgerAccount.of(it.id()) == it }
+        LedgerAccount.of('acc_1') == new LedgerAccount.Customer('acc_1')
     }
 
-    def "each account of our own has the currency that its name ends with"() {
-        expect:
-        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER' AND id NOT LIKE '%' || currency").query(String).list() == []
-    }
-
-    def "#kind with the currency #currency is not an account"() {
+    def "an account of the kind #kind cannot have the details #name, #bank and #number"() {
         when:
-        jdbc.sql('INSERT INTO accounts (id, kind, currency) VALUES (?, ?, ?)').params('wrong', kind, currency).update()
+        jdbc.sql('INSERT INTO accounts (id, kind, name, bank, account_number) VALUES (?, ?, ?, ?, ?)')
+                .params('wrong', kind, name, bank, number).update()
 
         then:
         thrown(DataIntegrityViolationException)
 
         where:
-        kind         | currency
-        'CUSTOMER'   | 'USD'
-        'FEE_INCOME' | null
-    }
-
-    def "a transaction cannot have a parent of another transfer"() {
-        given:
-        insert('other:HOLD', 'other', 'HOLD', null)
-
-        when:
-        insert("$transfer:POST", transfer, 'POST', 'other:HOLD')
-
-        then:
-        thrown(DataIntegrityViolationException)
+        kind       | name    | bank   | number
+        'CUSTOMER' | 'Alice' | 'Bank' | '1'
+        'OUTSIDE'  | 'Bob'   | null   | '1'
+        'OUR_OWN'  | 'Us'    | null   | null
+        'OTHER'    | null    | null   | null
     }
 
     def "an account of our own cannot store a balance"() {
         when:
-        jdbc.sql("INSERT INTO balances (account_id, currency, starting_balance, posted_balance) VALUES ('fee_income_USD', 'USD', 0, 0)").update()
+        jdbc.sql("INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('fee_income', 'USD', 0, 0)").update()
 
         then:
         thrown(DataIntegrityViolationException)
     }
 
-    def "more than the posted money cannot be held"() {
+    def "a customer cannot have less than nothing"() {
         given:
         def account = newAccount(USD: 10)
 
         when:
-        jdbc.sql('UPDATE balances SET held_amount = 11 WHERE account_id = ?').param(account).update()
+        jdbc.sql('UPDATE balances SET balance = -0.01 WHERE account_id = ?').param(account).update()
 
         then:
         thrown(DataIntegrityViolationException)
     }
 
-    private void insert(String id, String transferId, String kind, String parent) {
-        jdbc.sql('INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)')
-                .params(id, transferId, kind, parent).update()
+    def "one payment cannot take money #what"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 0), newAccount(USD: 0)]
+
+        when:
+        jdbc.sql("""
+                INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency)
+                VALUES ('TEST', :id, :alice, 'in_transit', 40, 'USD'), ('TEST', :id, :from, :to, 40, :currency)""")
+                .param('id', transfer).param('alice', alice).param('from', second == 'alice' ? alice : bob)
+                .param('to', to == 'bob' ? bob : to).param('currency', currency).update()
+
+        then:
+        thrown(DuplicateKeyException)
+
+        where:
+        what                              | second  | to           | currency
+        'twice'                           | 'alice' | 'in_transit' | 'USD'
+        'again in another currency'       | 'alice' | 'in_transit' | 'EUR'
+        'to wait and to pay at once'      | 'alice' | 'bob'        | 'USD'
+        'to wait and to pay in euros'     | 'alice' | 'exchange'   | 'EUR'
+        'from two senders'                | 'bob'   | 'in_transit' | 'USD'
     }
 }

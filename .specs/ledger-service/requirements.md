@@ -6,7 +6,7 @@ Each one follows a pattern of [EARS](https://alistairmavin.com/ears/). Pull requ
 (`ledger-service`), the reader (`ledger-reader`), the migrations.
 
 **Terms:** a *step* is the call that a transfer waits for. In this plan it always goes to the ledger. What the ledger
-gets is a *request*. A *first step* is the one that takes the customer's money: `HOLD`, or `MOVE` for a transfer that
+gets is a *request*. A *first step* is the one that takes the customer's money: `SEND`, or `PAY` for a transfer that
 was not scheduled. *Manual confirm* is the state of a transfer whose step has waited for 5 minutes.
 
 | Id | Requirement | Pull request |
@@ -22,7 +22,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7 |
 | L10 | When a message arrives for a first step that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
 | L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the step, and save that answer. It shall ask the ledger to close a missing step only when that is a first step that has waited for more than 15 minutes. | 14 |
-| L28 | If a step has waited longer than its limit, which is 15 minutes to hold money and 5 minutes to record a result, and the job had 6 more minutes to settle it, then the scheduler shall report the number of such steps in an `ERROR` log at the start of each run, and in a metric. | 14 |
+| L28 | If a step has waited longer than its limit, which is 15 minutes to take money and 5 minutes to record a result, and the job had 6 more minutes to settle it, then the scheduler shall report the number of such steps in an `ERROR` log at the start of each run, and in a metric. | 14 |
 | L31 | While a step has no final answer, the scheduler shall go on asking, also after its limit. | 14 |
 | L29 | If the ledger does not have the step of a transfer in manual confirm, and the step is not closed, then the scheduler shall save the row again, so that the consumer gets a new message. | 14 |
 | L30 | While the circuit breaker of the ledger is open, the apps shall treat a step as one without an answer, and shall not call the ledger for it. The job of L27 still calls. | 12, 14 |
@@ -40,9 +40,12 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L21 | Each app shall use its own database user, which cannot change the schema, drop or delete. | 16 |
 | L22 | The migrations shall run as their own process, before the apps. | 16 |
 | L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, not repeat that message, write an `ERROR` log and count it in a metric. | 13 |
-| L24 | If a bank reports an event of its own transfer before the first step or `HOLD_PAYOUT` is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
-| L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
+| L24 | If a bank reports an event of its own transfer before the first step is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
+| L25 | If `RETURNED` arrives while `DELIVER` waits, then the transfer service shall save it, and the consumer shall carry out `RETURN` after `DELIVER`. | 10 |
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
+| L53 | The ledger shall save each movement of money as one transaction in one currency, with a debit and a credit of the same amount, and never change it. | 25 |
+| L54 | When a customer sends money to someone outside, the ledger shall use the account that it has for the same name, bank and account number, or open one. | 25 |
+| L55 | The ledger shall let the money in transit of a payment leave once: to the receiver, or back to the sender. | 25 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
 | L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
 | L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |
@@ -70,7 +73,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 
 | Id | Requirement |
 |---|---|
-| B1 | While the hold of a transfer is not recorded, the consumer shall not give it to the proxy. |
+| B1 | While the money of a transfer is not in transit, the consumer shall not give it to the proxy. |
 | B2 | When the proxy tries a payment, it shall save "sending" and the time before it calls the bank, under the lock of the row, and only while the payment has no final result and no cancellation request. |
 | B3 | While one copy of the proxy has the claim on a payment, another copy shall not call the bank for it. |
 | B4 | The proxy shall send a payment at most 3 times, always with the same id. |
@@ -86,7 +89,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
 | B11 | If a result arrives while the transfer still waits for `SEND`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report "not paid". |
-| B13 | If a payment was not sent 10 minutes after `SEND` began to wait, then the scheduler shall ask the proxy to cancel it, and the hold shall be released only on `CNCL`. |
+| B13 | If a payment was not sent 10 minutes after `SEND_TO_BANK` began to wait, then the scheduler shall ask the proxy to cancel it, and the money shall be returned only on `CNCL`. |
 | B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
 | B15 | When a bank reports a result to its webhook, the proxy shall check the signature, and handle the result as it handles a reply to a call. |
 | B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report "not paid" only when that says so too. If the payment was sent more than once, then the proxy shall treat "failed" as in progress until the time of B24 has passed since the last send. |

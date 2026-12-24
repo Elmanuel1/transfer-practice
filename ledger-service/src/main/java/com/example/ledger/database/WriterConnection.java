@@ -72,6 +72,8 @@ public class WriterConnection extends AbstractDataSource {
         // A copy of the database gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         properties.setProperty("readOnly", "false");
+        // The detail of an error has the whole row, and so the name and account number of a person.
+        properties.setProperty("logServerErrorDetail", "false");
         // Each connection gets its own later. An empty one would not show that the URL has an empty one.
         properties.setProperty("socketFactoryArg", UUID.randomUUID().toString());
         String url = settings.determineUrl();

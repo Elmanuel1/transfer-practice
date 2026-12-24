@@ -1,6 +1,5 @@
 package com.example.ledger.models.accountbalance
 
-import com.example.transfers.models.accountbalance.AccountBalance
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.currency.Currency
 import spock.lang.Specification
@@ -38,8 +37,8 @@ class RememberedBalancesSpec extends Specification {
         balances.missing(ids('a', 'b', 'c', 'new')) == ids('b')
     }
 
-    private static AccountBalance balance(String account, BigDecimal posted) {
-        new AccountBalance(ids(account).first(), posted, 0.0)
+    private static AccountBalance balance(String account, BigDecimal amount) {
+        new AccountBalance(ids(account).first(), amount)
     }
 
     private static Set<AccountBalanceId> ids(String... accounts) {

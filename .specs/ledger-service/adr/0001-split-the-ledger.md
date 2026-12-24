@@ -30,7 +30,7 @@
 | Pattern | Source | Here |
 |---|---|---|
 | The ledger is the system of record, and entries never change | [Stripe](https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement) | Followed. The balance is stored too, so a check reads one row |
-| Hold first, then post or void | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) | Followed. We also remember that a hold which never arrived was closed |
+| Hold first, then post or void | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) | Departs. The money moves into our account for money in transit, and then on or back. So there are only debits and credits, and a statement shows the payment at once. We also remember that a payment which never arrived was closed |
 | Save the id before sending. A failed id stays failed | [TigerBeetle](https://docs.tigerbeetle.com/coding/reliable-transaction-submission/) | Followed |
 | Same request, same answer. Other content is an error | [AWS](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) | Followed |
 | Retry in one place only | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) | Followed |
@@ -40,6 +40,7 @@
 ## Consequences
 
 - Only one small app can change a balance, and it can be closed off from the internet.
+- The ledger has the names and account numbers of the people who are paid outside, so that a statement needs no other service. They stand in one table, where they can be cleared.
 - The two sides can disagree for a moment. The transfer row shows it, and a metric reports the oldest one.
 - A refused transfer uses up its quote. A new try needs a new quote.
 - A new kind of payment changes the ledger too, because it must know how to record it.

@@ -6,16 +6,14 @@ import com.example.ledger.exception.LedgerChangedException
 import com.example.ledger.exception.RequestOutOfOrderException
 import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.exception.WriterLockLostException
-import com.example.ledger.models.ledger.LedgerAnswer
-import com.example.ledger.models.ledger.LedgerRequest
-import com.example.ledger.models.ledger.Payment
-import com.example.ledger.models.ledger.Receiver
+import com.example.ledger.models.ledger.*
 import com.example.transfers.database.Database
 import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import org.springframework.dao.ConcurrencyFailureException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.ConnectionProxy
@@ -31,6 +29,7 @@ import java.util.function.Function
 /** Groups that are chosen here, and writers that save at the same time, as after a mistake with the lock. */
 class RecordAllSpec extends LedgerSpecification {
 
+    static final OutsideAccount BOB = new OutsideAccount('Bob', 'Bobs bank', '0123456789')
     static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
 
     // Opened when a test first needs them: PostgreSQL ends the connection of a writer that is idle for 10 seconds.
@@ -44,17 +43,17 @@ class RecordAllSpec extends LedgerSpecification {
     def "a group with a repeat, a refusal and three wrong requests: each gets its own answer, and the rest is saved"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
-        def earlier = hold('earlier', alice, 10)
+        def earlier = send('earlier', alice, 10)
         saved(earlier)
 
         when:
         def answers = saved(
                 earlier,
-                hold('new', alice, 40),
-                hold('too_much', alice, 51),
-                hold('earlier', alice, 11),
-                hold('nobody', 'acc_nobody', 1),
-                new LedgerRequest.Post(id('nothing')),
+                send('new', alice, 40),
+                send('too_much', alice, 51),
+                send('earlier', alice, 11),
+                send('nobody', 'acc_nobody', 1),
+                deliver('nothing', 1),
                 pay('last', alice, bob, 50))
 
         then:
@@ -63,10 +62,10 @@ class RecordAllSpec extends LedgerSpecification {
         answers[3].cause() instanceof DifferentAmountsException
         answers[4].cause() instanceof UnknownAccountException
         answers[5].cause() instanceof RequestOutOfOrderException
-        balance(alice) == [50, 50]
-        balance(bob) == [50, 0]
-        idsOf('too_much', 'refused_transactions') == ['HOLD']
-        ['too_much', 'nobody', 'nothing'].every { idsOf(it) == [] }
+        balance(alice) == 0
+        balance(bob) == 50
+        refusals(id('too_much')) == 1
+        ['too_much', 'nobody', 'nothing'].every { recorded(id(it)) == [] }
     }
 
     def "money that arrives can be spent later in the same group, and not earlier"() {
@@ -79,19 +78,19 @@ class RecordAllSpec extends LedgerSpecification {
         then:
         answers[0] instanceof LedgerAnswer.Refused
         answers[1, 2].every { it == RECORDED }
-        balance(alice) == [60, 0]
-        balance(bob) == [40, 0]
+        balance(alice) == 60
+        balance(bob) == 40
     }
 
     def "one transfer can go through all its steps in one group, and each can be repeated in it"() {
         given:
         def alice = newAccount(USD: 100)
-        def steps = [hold('all', alice, 40), new LedgerRequest.Post(id('all')), new LedgerRequest.Reverse(id('all'))]
+        def steps = [send('all', alice, 40), deliver('all', 40), giveBack('all', true)]
 
         expect:
         saved(*(steps + steps)).every { it == RECORDED }
-        idsOf('all') == ['HOLD', 'POST', 'REVERSE']
-        balance(alice) == [100, 0]
+        recorded(id('all')).size() == 3
+        balance(alice) == 100
     }
 
     def "a refusal holds for the rest of the group"() {
@@ -99,13 +98,13 @@ class RecordAllSpec extends LedgerSpecification {
         def (alice, bob) = [newAccount(USD: 10), newAccount(USD: 100)]
 
         when:
-        def answers = saved(hold('refused', alice, 40), pay('money', bob, alice, 100), hold('refused', alice, 40))
+        def answers = saved(send('refused', alice, 40), pay('money', bob, alice, 100), send('refused', alice, 40))
 
         then:
         answers[0] == answers[2]
         answers[0] instanceof LedgerAnswer.Refused
-        balance(alice) == [110, 0]
-        idsOf('refused', 'refused_transactions') == ['HOLD']
+        balance(alice) == 110
+        refusals(id('refused')) == 1
     }
 
     def "a group of 500 is saved at once"() {
@@ -114,8 +113,8 @@ class RecordAllSpec extends LedgerSpecification {
 
         expect:
         saved(*(1..500).collect { pay("many_$it", alice, bob, 1) }).every { it == RECORDED }
-        balance(alice) == [500, 0]
-        balance(bob) == [500, 0]
+        balance(alice) == 500
+        balance(bob) == 500
     }
 
     def "nothing of a group is saved when a balance #changes while it is worked out"() {
@@ -126,7 +125,7 @@ class RecordAllSpec extends LedgerSpecification {
         other.createStatement().execute("UPDATE balances SET $change WHERE account_id = '$alice'")
 
         when: 'the group has read the old balance, and waits for the row'
-        def group = CompletableFuture.supplyAsync { saved(pay('fine', bob, alice, 0.01), hold('changed', alice, amount)) }
+        def group = CompletableFuture.supplyAsync { saved(pay('fine', bob, alice, 0.01), send('changed', alice, amount)) }
         waitingForARow()
         other.commit()
         group.get()
@@ -134,21 +133,22 @@ class RecordAllSpec extends LedgerSpecification {
         then:
         def failed = thrown(java.util.concurrent.ExecutionException)
         failed.cause instanceof LedgerChangedException
-        idsOf('changed') + idsOf('changed', 'refused_transactions') + idsOf('fine', 'refused_transactions') == []
+        recorded(id('changed')) == []
+        refusals(id('changed')) + refusals(id('fine')) == 0
 
         when: 'the change is undone, so that the books are right again'
-        jdbc.sql('UPDATE balances SET posted_balance = starting_balance WHERE account_id = ?').param(alice).update()
+        jdbc.sql('UPDATE balances SET balance = starting_balance WHERE account_id = ?').param(alice).update()
 
         then:
-        balance(alice) == [100, 0]
+        balance(alice) == 100
 
         cleanup:
         other.close()
 
         where:
-        changes              | change                                    | amount
-        'to record on'       | 'posted_balance = posted_balance - 1'     | 40
-        'to refuse for'      | 'posted_balance = posted_balance + 1000'  | 400
+        changes              | change                     | amount
+        'to record on'       | 'balance = balance - 1'    | 40
+        'to refuse for'      | 'balance = balance + 1000' | 400
     }
 
     def "two writers at once give each payment one answer for good, although nothing stops the second one"() {
@@ -159,16 +159,16 @@ class RecordAllSpec extends LedgerSpecification {
         when:
         def answers = (1..30).collect { round ->
             def names = (1..10).collect { "round_${round}_$it" }
-            atOnce(2) { index -> again(both[index], names.collect { hold(it, alice, 3) }) }
+            atOnce(2) { index -> again(both[index], names.collect { send(it, alice, 3) }) }
         }
 
         then:
         answers.every { it[0] == it[1] }
-        def kept = jdbc.sql("SELECT count(*) FROM ledger_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
-        def refused = jdbc.sql("SELECT count(*) FROM refused_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        def kept = jdbc.sql("SELECT count(*) FROM ledger_transactions WHERE client_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        def refused = jdbc.sql("SELECT count(*) FROM refused_payments WHERE client_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
         kept == 166
         refused == 300 - 166
-        balance(alice) == [500, 498]
+        balance(alice) == 2
     }
 
     def "a payment that another writer records in the middle of a save is not refused"() {
@@ -177,20 +177,26 @@ class RecordAllSpec extends LedgerSpecification {
         def other = dataSource.connection
         other.autoCommit = false
         other.createStatement().execute('LOCK TABLE balances IN ACCESS EXCLUSIVE MODE')
-        def save = CompletableFuture.supplyAsync { saved(hold('both', alice, 70)) }
+        def save = CompletableFuture.supplyAsync { saved(send('both', alice, 70)) }
         waitingForARow()
 
         when: 'the other one records the same payment, and too little is left for a second one'
         other.createStatement().execute("""
-                UPDATE balances SET held_amount = 70 WHERE account_id = '$alice';
-                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('${id('both')}:HOLD', '${id('both')}', 'HOLD');
-                INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
-                VALUES ('${id('both')}:HOLD', '$alice', -70, 'USD'), ('${id('both')}:HOLD', 'bank_clearing_PARTNER_USD', 70, 'USD')""")
+                UPDATE balances SET balance = 30 WHERE account_id = '$alice';
+                INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('bob', 'OUTSIDE', '$BOB.name', '$BOB.bank', '$BOB.accountNumber')
+                ON CONFLICT DO NOTHING;
+                WITH sent AS (
+                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency)
+                    VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD') RETURNING id),
+                bob AS (SELECT id FROM accounts WHERE name = '$BOB.name' LIMIT 1)
+                INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
+                SELECT sent.id, '$alice', bob.id, 'Sent', -70, 'USD' FROM sent, bob
+                UNION ALL SELECT sent.id, 'in_transit', '$alice', 'Received', 70, 'USD' FROM sent""")
         other.commit()
 
         then:
         save.get() == [RECORDED]
-        idsOf('both', 'refused_transactions') == []
+        refusals(id('both')) == 0
 
         cleanup:
         other.close()
@@ -199,36 +205,36 @@ class RecordAllSpec extends LedgerSpecification {
     def "the second payment of a customer needs no read of the balance, and a new balance by hand is seen after one failed save"() {
         given:
         def alice = newAccount(USD: 100)
-        saved(hold('first', alice, 40))
+        saved(send('first', alice, 40))
 
         expect:
-        writers[0].remembered.of([dollarsOf(alice)] as Set)*.held() == [40.0]
+        writers[0].remembered.of([dollarsOf(alice)] as Set)*.balance() == [60.0]
 
         when: 'someone changes the balance by hand'
-        jdbc.sql('UPDATE balances SET starting_balance = 200, posted_balance = 200 WHERE account_id = ?').param(alice).update()
-        saved(hold('second', alice, 100))
+        jdbc.sql('UPDATE balances SET starting_balance = 200, balance = 160 WHERE account_id = ?').param(alice).update()
+        saved(send('second', alice, 100))
 
         then:
         thrown(LedgerChangedException)
         writers[0].remembered.of([dollarsOf(alice)] as Set) == []
 
         expect:
-        saved(hold('second', alice, 100)) == [RECORDED]
-        balance(alice) == [200, 140]
+        saved(send('second', alice, 100)) == [RECORDED]
+        balance(alice) == 60
     }
 
     def "a balance that is remembered wrongly refuses nobody"() {
         given:
         def alice = newAccount(USD: 10)
-        saved(hold('first', alice, 1))
-        jdbc.sql('UPDATE balances SET starting_balance = 500, posted_balance = 500 WHERE account_id = ?').param(alice).update()
+        saved(send('first', alice, 1))
+        jdbc.sql('UPDATE balances SET starting_balance = 500, balance = 499 WHERE account_id = ?').param(alice).update()
 
         when:
-        saved(hold('second', alice, 100))
+        saved(send('second', alice, 100))
 
         then:
         thrown(LedgerChangedException)
-        saved(hold('second', alice, 100)) == [RECORDED]
+        saved(send('second', alice, 100)) == [RECORDED]
     }
 
     def "a balance that would not fit in the table is a wrong request, and the rest is saved"() {
@@ -236,12 +242,12 @@ class RecordAllSpec extends LedgerSpecification {
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 9999999999999999.0)]
 
         when:
-        def answers = saved(pay('large', alice, bob, 1), hold('fine', alice, 40))
+        def answers = saved(pay('large', alice, bob, 1), send('fine', alice, 40))
 
         then:
         answers[0].cause() instanceof InvalidLedgerRequestException
         answers[1] == RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
     }
 
     def "a group cannot be saved inside a transaction that could still be undone"() {
@@ -250,12 +256,12 @@ class RecordAllSpec extends LedgerSpecification {
 
         when:
         new Database(new DataSourceTransactionManager(writers[0].connection)).inTransaction({ tx ->
-            saved(hold('inside', alice, 40))
+            saved(send('inside', alice, 40))
         } as Consumer)
 
         then:
         thrown(OpenTransactionException)
-        idsOf('inside') == []
+        recorded(id('inside')) == []
     }
 
     def "a group sees what others commit, whatever the default of the database"() {
@@ -273,26 +279,56 @@ class RecordAllSpec extends LedgerSpecification {
         one.destroy()
     }
 
-    def "two groups at once for the same transfers save each of them once: #first.simpleName and #second.simpleName"() {
+    def "two writers at once, one with #first and one with #second: each payment goes one way"() {
         given:
         def alice = newAccount(USD: 1000)
         def names = (1..20).collect { "both_$it".toString() }
-        saved(*names.collect { hold(it, alice, 10) })
-        saved(*names.collect { new LedgerRequest.Post(id(it)) }.findAll { first == LedgerRequest.Reverse })
+        saved(*names.collect { send(it, alice, 10) })
+        if (first == 'giveBackAfterDeliver') {
+            saved(*names.collect { deliver(it, 10) })
+        }
 
         when: 'the second has them in the other order'
-        def groups = [names.collect { first.newInstance(id(it)) }, names.reverse().collect { second.newInstance(id(it)) }]
+        def groups = [names.collect { "$first"(it) }, names.reverse().collect { "$second"(it) }]
         def both = [writers[0], writers[1]]
         atOnce(2) { index -> again(both[index], groups[index]) }
 
         then:
-        names.every { idsOf(it).size() == steps }
+        names.every { recorded(id(it)).size() == transactions }
 
         where:
-        first                 | second                || steps
-        LedgerRequest.Post    | LedgerRequest.Cancel  || 2
-        LedgerRequest.Post    | LedgerRequest.Post    || 2
-        LedgerRequest.Reverse | LedgerRequest.Reverse || 3
+        first                  | second                 || transactions
+        'deliver'              | 'giveBack'             || 2
+        'deliver'              | 'deliverByAnotherBank' || 2
+        'deliver'              | 'deliver'              || 2
+        'giveBackAfterDeliver' | 'giveBackAfterDeliver' || 3
+    }
+
+    def "two writers at once, one that sends dollars and one that pays euros: each payment takes money once"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 10000, EUR: 10000), newAccount(EUR: 0)]
+        def both = [writers[0], writers[1]]
+        def euros = { String name ->
+            new LedgerRequest.Pay(id(name), new SentMoney(alice, new Amount(1.0, Currency.EUR), 0.0), bob, new Amount(1.0, Currency.EUR))
+        }
+
+        when:
+        def names = (1..40).collect { round -> (1..10).collect { "euros_${round}_$it" } }
+        names.each { group -> atOnce(2) { index -> again(both[index], group.collect { index ? euros(it) : send(it, alice, 1) }) } }
+
+        then:
+        names.flatten().every { recorded(id("$it")).size() == 1 }
+        balance(alice) + balance(alice, 'EUR') == 19600
+    }
+
+    def "an error of the database does not say who was paid"() {
+        when:
+        JdbcClient.create(writers[0].connection)
+                .sql("INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('wrong', 'OUTSIDE', 'Mallory', NULL, '12345')").update()
+
+        then:
+        def refused = thrown(DataIntegrityViolationException)
+        !refused.mostSpecificCause.message.contains('Mallory')
     }
 
     def "groups at once that spend the same money, or pay each other, take no more than there is"() {
@@ -307,8 +343,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         then:
         answers.every { it == RECORDED || it instanceof LedgerAnswer.Refused }
-        balance(alice)[0] + balance(bob)[0] == 200
-        balance(alice)[0] >= 0 && balance(bob)[0] >= 0
+        balance(alice) + balance(bob) == 200
     }
 
     def "a save on a connection without the lock is refused, while another connection has it"() {
@@ -320,12 +355,12 @@ class RecordAllSpec extends LedgerSpecification {
         other.createStatement().execute('SELECT pg_advisory_lock(100)')
 
         when:
-        writer.save([hold('refused', alice, 40)])
+        writer.save([send('refused', alice, 40)])
 
         then:
         def lost = thrown(WriterLockLostException)
         lost.message.contains('ANOTHER_CONNECTION_HAS_THE_LOCK')
-        idsOf('refused') == []
+        recorded(id('refused')) == []
 
         when: 'it stays lost, also when the other one is gone'
         other.close()
@@ -345,27 +380,51 @@ class RecordAllSpec extends LedgerSpecification {
         (writers[0].connection.connection as ConnectionProxy).targetConnection.addWarning(new SQLWarning('an old one'))
 
         expect:
-        saved(hold('warned', alice, 40)) == [RECORDED]
+        saved(send('warned', alice, 40)) == [RECORDED]
     }
 
     private static AccountBalanceId dollarsOf(String account) {
         new AccountBalanceId(account, Currency.USD)
     }
 
-    private String id(String name) {
-        "${transfer}_$name"
+    private ClientId id(String name) {
+        new ClientId(Product.TRANSFER, "${transfer}_$name")
     }
 
-    private LedgerRequest hold(String name, String sender, Object amount) {
-        new LedgerRequest.Hold(id(name), dollars(sender, new Receiver.AtBank(Bank.PARTNER), amount))
+    private LedgerRequest send(String name, String sender, Object amount) {
+        new LedgerRequest.Send(id(name), dollars(sender, amount), new Receiver.Outside(BOB), Currency.USD)
     }
 
     private LedgerRequest pay(String name, String sender, String receiver, Object amount) {
-        new LedgerRequest.Pay(id(name), dollars(sender, new Receiver.Customer(receiver), amount))
+        new LedgerRequest.Pay(id(name), dollars(sender, amount), receiver, new Amount(amount as BigDecimal, Currency.USD))
     }
 
-    private static Payment dollars(String sender, Receiver receiver, Object amount) {
-        new Payment(sender, amount as BigDecimal, 0.0, Currency.USD, receiver, amount as BigDecimal, Currency.USD)
+    private LedgerRequest deliver(String name, Object amount = 10, Bank bank = Bank.PARTNER) {
+        new LedgerRequest.Deliver(id(name), new Amount(amount as BigDecimal, Currency.USD), Optional.of(bank))
+    }
+
+    private LedgerRequest deliverByAnotherBank(String name) {
+        deliver(name, 10, Bank.NORTH)
+    }
+
+    private LedgerRequest giveBack(String name, boolean afterDeliver = false) {
+        new LedgerRequest.Return(id(name), afterDeliver)
+    }
+
+    private LedgerRequest giveBackAfterDeliver(String name) {
+        giveBack(name, true)
+    }
+
+    private static SentMoney dollars(String sender, Object amount) {
+        new SentMoney(sender, new Amount(amount as BigDecimal, Currency.USD), 0.0)
+    }
+
+    private List<List> recorded(ClientId id) {
+        recorded(id.id())
+    }
+
+    private int refusals(ClientId id) {
+        refusals(id.id())
     }
 
     private List<LedgerAnswer> saved(LedgerRequest... requests) {
@@ -383,10 +442,4 @@ class RecordAllSpec extends LedgerSpecification {
             }
         }
     }
-
-    private List<String> idsOf(String name, String table = 'ledger_transactions') {
-        jdbc.sql("SELECT id FROM $table WHERE transfer_id = ? ORDER BY id").param(id(name)).query(String).list()
-                .collect { it - "${id(name)}:" }
-    }
-
 }

@@ -9,10 +9,10 @@ class LedgerContractSpec extends Specification {
     def "an amount of #amount #currency keeps its value and decimals through the contract"() {
         given:
         def exact = currency.exact(new BigDecimal(amount))
-        def payment = Payment.newBuilder().setSentAmount(exact.toPlainString()).build()
+        def payment = Pay.newBuilder().setSentAmount(exact.toPlainString()).build()
 
         when:
-        def received = Payment.parseFrom(payment.toByteArray())
+        def received = Pay.parseFrom(payment.toByteArray())
 
         then:
         new BigDecimal(received.sentAmount) == exact
@@ -24,13 +24,13 @@ class LedgerContractSpec extends Specification {
 
     def "the smallest amount of #currency keeps its decimals"() {
         given:
-        def balance = Balance.newBuilder().setCurrency(currency.name()).setPosted(amount).build()
+        def balance = Balance.newBuilder().setCurrency(currency.name()).setAmount(amount).build()
 
         when:
         def received = Balance.parseFrom(balance.toByteArray())
 
         then:
-        currency.exact(new BigDecimal(received.posted)).toPlainString() == amount
+        currency.exact(new BigDecimal(received.amount)).toPlainString() == amount
 
         where:
         currency     | amount
@@ -43,8 +43,8 @@ class LedgerContractSpec extends Specification {
 
     def "a request without anything to do can be told from every real one"() {
         expect:
-        RecordRequest.newBuilder().setTransferId('7').build().requestCase == RecordRequest.RequestCase.REQUEST_NOT_SET
-        RecordRequest.newBuilder().setTransferId('7').setPost(Post.getDefaultInstance()).build().requestCase == RecordRequest.RequestCase.POST
+        RecordRequest.newBuilder().setClientId('7').build().requestCase == RecordRequest.RequestCase.REQUEST_NOT_SET
+        RecordRequest.newBuilder().setClientId('7').setDeliver(Deliver.getDefaultInstance()).build().requestCase == RecordRequest.RequestCase.DELIVER
     }
 
     def "an outcome that this version does not know, or that is missing, can be told from every real one"() {

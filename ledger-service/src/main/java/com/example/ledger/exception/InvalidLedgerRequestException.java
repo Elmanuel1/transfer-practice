@@ -5,10 +5,14 @@ public final class InvalidLedgerRequestException extends WrongRequestException {
     private static final int MAX_LOGGED = 100;
 
     public enum Field {
-        TRANSFER_ID,
+        PRODUCT,
+        CLIENT_ID,
         REQUEST,
         SENDER_ACCOUNT_ID,
         RECEIVER,
+        RECEIVER_NAME,
+        RECEIVER_BANK,
+        RECEIVER_ACCOUNT_NUMBER,
         BANK,
         AMOUNT,
         CURRENCY

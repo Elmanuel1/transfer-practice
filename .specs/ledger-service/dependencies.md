@@ -110,7 +110,7 @@ No traffic numbers exist. The estimate assumes 100 new transfers a second at the
 
 | What | Per transfer | At 100 a second |
 |---|---|---|
-| Ledger calls that change money | 2: `HOLD`, `POST` | 200 calls a second |
+| Ledger calls that change money | 2: `SEND`, `DELIVER` | 200 calls a second |
 | Row changes, so Kafka messages. The consumer skips the 2 without a step | 4: created, answered, bank event, answered | 400 messages, about 0.4 MB a second |
 | Ledger rows | 2 transactions, 6 entries, about 2 KB | about 17 GB a day if the peak lasted all day |
 
