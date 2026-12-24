@@ -2,6 +2,7 @@ package com.example.ledger.services.ledger;
 
 import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidStepException;
+import com.example.ledger.models.step.MoneyCheck;
 import com.example.ledger.models.step.RefusalReason;
 import com.example.ledger.models.step.Step;
 import com.example.ledger.models.step.StepAnswer;
@@ -39,16 +40,19 @@ class LedgerServiceImpl implements LedgerService {
                     return first.get();
                 }
                 step.checkAgainst(ledger.findAllByIds(step.resolvedIds()));
-                Optional<List<AccountBalance>> changed = step.applyTo(locked);
-                if (changed.isEmpty()) {
-                    ledger.insertRefusal(tx, step, RefusalReason.INSUFFICIENT_FUNDS);
-                    log.info("Refused {}, there is too little money", step.transactionIds());
-                    return new StepAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS);
-                }
-                balances.saveAll(tx, changed.get());
-                ledger.insertAll(tx, step.transactions());
-                log.info("Recorded {}", step.transactionIds());
-                return new StepAnswer.Recorded();
+                return switch (step.checkMoney(locked)) {
+                    case MoneyCheck.Enough(List<AccountBalance> newBalances) -> {
+                        balances.saveAll(tx, newBalances);
+                        ledger.insertAll(tx, step.transactions());
+                        log.info("Recorded {}", step.transactionIds());
+                        yield new StepAnswer.Recorded();
+                    }
+                    case MoneyCheck.NotEnough() -> {
+                        ledger.insertRefusal(tx, step, RefusalReason.INSUFFICIENT_FUNDS);
+                        log.info("Refused {}, there is too little money", step.transactionIds());
+                        yield new StepAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS);
+                    }
+                };
             });
         } catch (DataIntegrityViolationException refused) {
             // A step without a customer's balance locks nothing, so the same step can be recorded between the look and

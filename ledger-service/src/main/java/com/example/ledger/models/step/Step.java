@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -81,10 +80,9 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
     }
 
     /**
-     * The balances once this step is recorded, or empty when one has too little money. Only a step that takes money can
-     * have too little: one that finishes a hold spends what is already set aside.
+     * Only a step that takes money can have too little: one that finishes a hold spends what is already set aside.
      */
-    public Optional<List<AccountBalance>> applyTo(List<AccountBalance> balances) {
+    public MoneyCheck checkMoney(List<AccountBalance> balances) {
         // A hold that adds money would lower the sum of all holds, and so free the money of another transfer.
         for (LedgerTransaction transaction : transactions) {
             if (transaction.kind() == LedgerTransactionKind.HOLD
@@ -94,14 +92,14 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
             }
         }
         try {
-            return Optional.of(balances.stream()
+            return new MoneyCheck.Enough(balances.stream()
                     .map(balance -> balance.afterAll(transactions))
                     .toList());
         } catch (InsufficientFundsException tooLittle) {
             if (transactions.stream().anyMatch(transaction -> transaction.resolvesId() != null)) {
                 throw new InvalidStepException(transferId, tooLittle);
             }
-            return Optional.empty();
+            return new MoneyCheck.NotEnough();
         }
     }
 
