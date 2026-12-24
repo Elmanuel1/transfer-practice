@@ -54,6 +54,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
 | L43 | The ledger shall report the length of the queue, the size of a group, the time of a save, the groups that a check refused, and whether it is the writer, as metrics. | 21 |
+| L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. | 21 |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22 |
 
 ## For the bank connection

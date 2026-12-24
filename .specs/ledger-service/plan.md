@@ -30,7 +30,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
 | 19 | Let one copy write, with a lock and a queue | 4 | L36, L37, L38, L41 |
 | 20 | Remember the balances in the writer | 2 | L39 |
-| 21 | Handle a bad request and a slow caller, and send metrics | 3 | L40, L42, L43 |
+| 21 | Handle a bad request and a slow caller, and send metrics | 3 | L40, L42, L43, L45 |
 | 22 | Add the app that reads balances and entries | 3 | L44 |
 | 4 | Let the ledger service say what it has for a request | 2 | L15, L16, L26 |
 | 5 | Add the columns for a waiting step | 2 | none, not used yet |
@@ -185,12 +185,16 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 21. Bad requests and slow callers
 
 - **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others
-- **Accepted risk:** a request that ends the thread each time stops the writer at each repeat, 3 times in every 5 minutes, because the
-  job of 14 goes on. The signal is the number of restarts. No such request is known
+- **A request that breaks the writer:** requests are worked out one at a time, before anything is saved, so the writer knows which one it
+  was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
+  stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with
+  `UNAVAILABLE`, and the app stops, because Java may not be sound any more
+- **Accepted risk:** when the app is killed from outside while it works one out, it cannot answer. The request comes again. The signal is
+  the number of restarts
 - **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
 - **Metrics:** length of the queue, size of a group, time of a save, groups that a check refused, and whether this copy is the writer. `Metrics` gets a
   timer and a value that is read. No alarm is defined here
-- **Tests:** a request that always fails among good ones; a deadline that passes in the queue; each metric
+- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue; each metric
 
 ### 22. The app that reads
 
