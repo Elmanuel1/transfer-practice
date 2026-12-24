@@ -17,8 +17,9 @@ public class Metrics {
 
     private final MeterRegistry registry;
 
-    public Counter counter(String name, String description) {
-        return Counter.builder(name).description(description).register(registry);
+    /** The tags are pairs of a name and a value, to tell counters with the same name apart. */
+    public Counter counter(String name, String description, String... tags) {
+        return Counter.builder(name).description(description).tags(tags).register(registry);
     }
 
     /** Sends the time since that moment, in milliseconds. The moment is read again each time. */

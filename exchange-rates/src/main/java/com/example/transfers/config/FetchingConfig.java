@@ -12,7 +12,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 class FetchingConfig {
 
     @Bean
-    JobLease fetchLease(StringRedisTemplate redis, RateSourceProperties source) {
-        return new RedisJobLease(redis, "exchange-rates", source.fetchEvery());
+    JobLease fetchLease(StringRedisTemplate redis, Metrics metrics, RateSourceProperties source) {
+        // Fetching twice does no harm. Not fetching would stop the quotes.
+        return new RedisJobLease(redis, metrics, "exchange-rates", source.fetchEvery(), JobLease.WithoutRedis.RUN);
     }
 }

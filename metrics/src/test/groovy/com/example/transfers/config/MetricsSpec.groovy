@@ -25,6 +25,19 @@ class MetricsSpec extends Specification {
         registry.get('things.failed').counter().count() == 1
     }
 
+    def "counters with the same name and other tags count apart"() {
+        given:
+        def good = metrics.counter('things', 'Things', 'result', 'good')
+        metrics.counter('things', 'Things', 'result', 'bad')
+
+        when:
+        good.increment()
+
+        then:
+        registry.get('things').tag('result', 'good').counter().count() == 1
+        registry.get('things').tag('result', 'bad').counter().count() == 0
+    }
+
     def "an age follows the moment, also when nobody else keeps the lambda"() {
         given:
         def since = Instant.now().minusSeconds(600)

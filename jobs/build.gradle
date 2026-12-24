@@ -1,5 +1,6 @@
 // For a job that only one copy of an app may run at a time. The app makes a JobLease for each such job.
 
 dependencies {
+    api project(':metrics')
     api libs.spring.boot.starter.data.redis
 }

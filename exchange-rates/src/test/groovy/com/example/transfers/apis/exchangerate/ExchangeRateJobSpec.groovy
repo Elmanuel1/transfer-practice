@@ -19,7 +19,7 @@ class ExchangeRateJobSpec extends Specification {
 
     def registry = new SimpleMeterRegistry()
     def lease = Mock(JobLease) {
-        take() >> new JobLease.Result.Taken()
+        run(_) >> { Runnable work -> work.run() }
     }
     def provider = Mock(ExchangeRateProvider)
     def rates = Mock(ExchangeRateService)
@@ -50,21 +50,11 @@ class ExchangeRateJobSpec extends Specification {
         job.fetch()
 
         then:
-        1 * lease.take() >> new JobLease.Result.HeldByAnotherCopy()
+        1 * lease.run(_) >> {}
         0 * provider._
         0 * rates._
         0 * cache._
         failedFetches() == 0
-    }
-
-    def "without Redis it fetches anyway"() {
-        when:
-        job.fetch()
-
-        then:
-        1 * lease.take() >> new JobLease.Result.Unavailable(new IllegalStateException('down'))
-        1 * provider.fetchAll(_) >> [toEuro]
-        1 * rates.save([toEuro])
     }
 
     def "a failed delete is counted, and the next run tries again"() {
