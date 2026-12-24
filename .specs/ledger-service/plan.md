@@ -422,6 +422,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
 - **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
   its connections, the writer still gets one
+- **The lock of the writer:** by default PostgreSQL lets every user take advisory locks, also one that can only read. In the database of the ledger, only
+  `ledger-service` and `migrations` keep that right, because Flyway takes one too. All others lose it with `REVOKE EXECUTE` on every function of advisory locks.
+  So neither the reader nor Debezium can stop the writer. CI tests that each of them is refused
 - **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the writer
   has room for two instances, a rollout, and a connection that is still waiting for the standby. That of the reader is 50, which is enough for 10 instances. More instances need a higher one, or the new instance is refused
 
@@ -490,7 +493,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Passwords | environment variables, none in the repository | the same, or a token of AWS IAM for each login of the ledger |
 | Message to Kafka | only an id and a step | the same |
 | Call to the ledger | account ids and amounts, no names or addresses | the same |
-| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot | the same, and no pooler such as PgBouncer between them |
+| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-migrations), and no pooler such as PgBouncer between them |
 | Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
 | New libraries | fixed versions, checksums, and the existing scan in CI | the same |
 
