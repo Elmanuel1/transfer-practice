@@ -1,13 +1,14 @@
 package com.example.transfers.services.bankevent;
 
 import com.example.transfers.database.Database;
-import com.example.transfers.exception.BankEventIdReusedException;
 import com.example.transfers.models.bankevent.BankEvent;
+import com.example.transfers.models.bankevent.RecordedBankEvent;
 import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.repositories.bankevent.BankEventRepository;
 import com.example.transfers.services.transfer.TransferService;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,14 +29,13 @@ class BankEventServiceImpl implements BankEventService {
             Transfer found = transfers.findForUpdate(tx, event.transferId());
             // This bank must be the one that sends it.
             BankTransfer transfer = found.sentThrough(event.bank());
-            boolean isNew = events.insertIfNew(tx, event);
-            if (!isNew && !events.exists(event)) {
-                throw new BankEventIdReusedException(event.bank().name(), event.eventId());
-            }
-            if (!isNew) {
+            Optional<RecordedBankEvent> earlier = events.findByBankAndEventId(event.bank(), event.eventId());
+            if (earlier.isPresent()) {
+                earlier.get().requireRepeatedBy(event);
                 log.info("Skipped repeated event {} from {}", event.eventId(), event.bank());
                 return;
             }
+            events.insert(tx, event);
             // The state must allow it: a rejected transfer cannot settle.
             TransferOutcome<?> outcome = transfer.apply(event.type(), event.reasonCode());
             transfers.save(tx, outcome);
