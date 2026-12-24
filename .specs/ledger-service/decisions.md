@@ -183,22 +183,26 @@ No bank is called yet. These rules are for later, and no pull request of this pl
 
 Payments go by an instant system, one at a time and at any time. Only a **bank proxy** talks to a bank.
 
-**One module, one app for each bank.** `bank-proxy` is a module that stands on its own. It has all the rules below: the table,
-the tries, the polling, the claim, the final result, the webhook endpoint, the circuit breaker and the metrics. It knows
-nothing of a certain bank. The app of a bank imports it, and adds only a `BankClient` and its settings:
+**One module, one project for each bank.** `bank-proxy` is a library with its own versions. A bank gets a standalone project,
+which can be in a repository of its own. It imports the library, and adds only the translation and its settings.
 
-| `BankClient` | What the app of a bank writes |
+| The same for every bank, in the library | Different for each bank, in its project |
 |---|---|
-| send | one call with the id of the payment, and the answer as paid, failed, in progress or nothing |
-| status | the same answers, or "does not have it" |
-| block | blocked, or not |
-| webhook | checks the signature, and reads the message as one of the same answers |
-| abilities | whether the bank pays only once for an id, and whether it can block an id |
+| the tables and their migrations | the body of a request: to send, to ask for the status, to block an id |
+| the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
+| the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
+| the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, and whether the bank pays once for an id and can block one |
 
-- **A new bank** is a new small app. The module, the transfer service and the apps of other banks do not change.
-- **Each app has its own database and its own keys** for the bank. When one bank or its app is down, the others go on.
-- **The transfer service** finds the app by the bank of the transfer, from a setting. All of them have the same gRPC contract.
-- **One set of tests** in the module runs against every `BankClient`, so each bank is held to the same rules.
+- **Our answers** are paid, failed, in progress, "does not have it", and blocked. The library knows only these.
+- **The project implements one interface,** `BankTranslator`. It calls nothing, saves nothing and decides nothing.
+- **A code that the translator does not know** is never taken as paid or failed. It counts as in progress, with an `ERROR` log,
+  so the polling goes on and no money moves.
+- **Each project has its own database,** with the same tables, and its own keys. When one bank or its app is down, the others
+  go on.
+- **A fix in the library** reaches a bank when its project takes the new version.
+- **The transfer service** finds the app by the bank of the transfer, from a setting.
+- **The library brings its tests.** Each project runs them with its own translator and examples of the messages of its bank.
 
 | Step on the row of the transfer | What the consumer does | Then |
 |---|---|---|

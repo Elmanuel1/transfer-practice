@@ -70,7 +70,8 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B19 | When the transfer service repeats a payment, the proxy shall send nothing new, and answer with what it has. |
 | B20 | If a payment comes again with the same id and another amount or receiver, then the proxy shall answer with an error, and send nothing. |
 | B21 | When a bank repeats a webhook message, the proxy shall change nothing, and give the same reply. |
-| B22 | The `bank-proxy` module shall have no code of a certain bank. The app of a bank shall add only its `BankClient` and its settings. |
+| B22 | The `bank-proxy` library shall have no code of a certain bank. The project of a bank shall add only its `BankTranslator` and its settings. |
+| B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
 
 ## Service levels
 
