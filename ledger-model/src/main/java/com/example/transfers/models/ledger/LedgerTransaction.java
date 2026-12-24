@@ -8,13 +8,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One movement of money. Its entries always add up to zero: what leaves one account arrives in another.
+ * One movement of money. Its entries always add up to zero: what leaves one account arrives in another. The parent is
+ * the transaction that this one finishes or takes back, such as the HOLD of a POST. A HOLD and a MOVE have none.
  */
 public record LedgerTransaction(
         String id,
         String transferId,
         LedgerTransactionKind kind,
-        @Nullable String resolvesId,
+        @Nullable String parentLedgerTransactionId,
         Currency currency,
         List<LedgerEntry> entries) {
 

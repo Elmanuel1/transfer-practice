@@ -13,6 +13,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew :transfer-service:bootRun   # the API, which also creates the tables
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
+./gradlew :ledger-service:bootRun      # records money, on port 9090
 ./gradlew test                        # tests and architecture rules
 ./gradlew spotlessApply               # fix imports and whitespace
 ./gradlew build                       # everything the pre-commit hook and CI check
@@ -26,9 +27,10 @@ Run `git config core.hooksPath .githooks` once after cloning.
 |---|---|
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
-| `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto`. No app uses it yet |
+| `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
-| `transfer-service` | The app that customers and banks call. Only this one changes the database tables |
+| `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
@@ -36,7 +38,8 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
-The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
+its own, and creates its tables. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
 ## What fails the build
 

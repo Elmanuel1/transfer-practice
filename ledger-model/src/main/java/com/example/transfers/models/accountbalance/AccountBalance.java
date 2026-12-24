@@ -1,6 +1,5 @@
 package com.example.transfers.models.accountbalance;
 
-import com.example.transfers.exception.InsufficientFundsException;
 import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.ledger.LedgerTransaction;
 import java.math.BigDecimal;
@@ -24,28 +23,45 @@ public record AccountBalance(AccountBalanceId id, BigDecimal posted, BigDecimal 
         return posted.subtract(held);
     }
 
-    /** Returns the balance as it is once the ledger transactions are recorded. Those of other balances do not count. */
+    /** Sets money aside. It can no longer be spent, and is still here. */
+    public AccountBalance hold(BigDecimal amount) {
+        return withHeld(held.add(amount));
+    }
+
+    public AccountBalance release(BigDecimal amount) {
+        return withHeld(held.subtract(amount));
+    }
+
+    /** The money that was set aside leaves. */
+    public AccountBalance payHeld(BigDecimal amount) {
+        return withHeld(held.subtract(amount)).withPosted(posted.subtract(amount));
+    }
+
+    public AccountBalance pay(BigDecimal amount) {
+        return withPosted(posted.subtract(amount));
+    }
+
+    public AccountBalance receive(BigDecimal amount) {
+        return withPosted(posted.add(amount));
+    }
+
+    /** The balance once these are recorded, overdrawn when there is too little money. Those of other balances do not count. */
     public AccountBalance afterAll(List<LedgerTransaction> transactions) {
         AccountBalance balance = this;
         for (LedgerTransaction transaction : transactions) {
             if (transaction.concerns(id)) {
                 BigDecimal amount = transaction.amountFor(id);
                 balance = switch (transaction.kind()) {
-                    case HOLD -> balance.requireAvailable(amount.negate()).withHeld(balance.held.subtract(amount));
+                    case HOLD, CANCEL -> balance.withHeld(balance.held.subtract(amount));
                     case POST -> balance.withHeld(balance.held.add(amount)).withPosted(balance.posted.add(amount));
-                    case CANCEL -> balance.withHeld(balance.held.subtract(amount));
-                    case REVERSE, MOVE ->
-                        balance.requireAvailable(amount.negate()).withPosted(balance.posted.add(amount));
+                    case REVERSE, MOVE -> balance.withPosted(balance.posted.add(amount));
                 };
             }
         }
         return balance;
     }
 
-    private AccountBalance requireAvailable(BigDecimal amount) {
-        if (available().compareTo(amount) < 0) {
-            throw new InsufficientFundsException(id.accountId(), id.currency().name());
-        }
-        return this;
+    public boolean isOverdrawn() {
+        return available().signum() < 0;
     }
 }

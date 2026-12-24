@@ -40,7 +40,7 @@ class ArchitectureRulesSpec extends Specification {
         production.contain("${BASE_PACKAGE}.$name")
 
         where:
-        name << ['models.transfer.Transfer', 'TransferServiceApplication', 'SchedulerApplication', 'ExchangeRatesApplication', 'config.Metrics']
+        name << System.getProperty('architecture.expectedClasses').tokenize(',')
     }
 
     def "#rule.description"() {
@@ -114,7 +114,7 @@ class ArchitectureRulesSpec extends Specification {
             classes().that(SERVICE).and().areNotInterfaces().should(useExactlyOneRepository())
                     .as('A service class uses exactly one repository'),
 
-            noClasses().that(CONTROLLER).should().dependOnClassesThat().resideInAPackage("${BASE_PACKAGE}.database")
+            noClasses().that(CONTROLLER).should().dependOnClassesThat().resideInAPackage(DATABASE_PACKAGE)
                     .as('Controllers do not open or pass on database transactions'),
 
             classes().that(SERVICE_NAMED_OR_PLACED).should(beNamedForOneEntity('Service'))
@@ -147,7 +147,7 @@ class ArchitectureRulesSpec extends Specification {
                     .should(takeAnOpenTransaction())
                     .as('A repository method that locks or writes takes the open DbTransaction, except the inserts of a quote and of exchange rates'),
 
-            noClasses().that().resideOutsideOfPackage("${BASE_PACKAGE}.database")
+            noClasses().that().resideOutsideOfPackage(DATABASE_PACKAGE)
                     .should().dependOnClassesThat().resideInAPackage('org.springframework.transaction..')
                     .as('Only the database package opens transactions, so there is no @Transactional'),
 

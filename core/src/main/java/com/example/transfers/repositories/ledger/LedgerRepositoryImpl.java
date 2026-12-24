@@ -29,7 +29,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                             transaction.id(),
                             transaction.transferId(),
                             transaction.kind().name(),
-                            transaction.resolvesId()
+                            transaction.parentLedgerTransactionId()
                         })
                         .toList());
         batch.batchUpdate(

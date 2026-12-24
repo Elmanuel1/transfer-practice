@@ -2,7 +2,6 @@ package com.example.ledger
 
 import com.example.ledger.generated.*
 import com.example.transfers.models.currency.Currency
-import com.example.transfers.models.ledger.LedgerTransactionKind
 import spock.lang.Specification
 
 class LedgerContractSpec extends Specification {
@@ -10,17 +9,17 @@ class LedgerContractSpec extends Specification {
     def "an amount of #amount #currency keeps its value and decimals through the contract"() {
         given:
         def exact = currency.exact(new BigDecimal(amount))
-        def entry = Entry.newBuilder().setAccountId('acc').setAmount(exact.toPlainString()).build()
+        def payment = Payment.newBuilder().setSentAmount(exact.toPlainString()).build()
 
         when:
-        def received = Entry.parseFrom(entry.toByteArray())
+        def received = Payment.parseFrom(payment.toByteArray())
 
         then:
-        new BigDecimal(received.amount) == exact
-        new BigDecimal(received.amount).scale() == exact.scale()
+        new BigDecimal(received.sentAmount) == exact
+        new BigDecimal(received.sentAmount).scale() == exact.scale()
 
         where:
-        [currency, amount] << [Currency.values().toList(), ['0', '1', '-300', '9999999999999999']].combinations()
+        [currency, amount] << [Currency.values().toList(), ['0', '1', '300', '9999999999999999']].combinations()
     }
 
     def "the smallest amount of #currency keeps its decimals"() {
@@ -42,15 +41,10 @@ class LedgerContractSpec extends Specification {
         Currency.USD | '10.50'
     }
 
-    def "the contract has every kind of ledger transaction"() {
+    def "a request without anything to do can be told from every real one"() {
         expect:
-        Kind.values()*.name() - ['UNRECOGNIZED', 'KIND_UNSPECIFIED'] == LedgerTransactionKind.values().collect { "KIND_$it".toString() }
-    }
-
-    def "a transaction that resolves nothing can be told from one with an empty id"() {
-        expect:
-        !Transaction.newBuilder().setId('7:HOLD').build().hasResolvesId()
-        Transaction.newBuilder().setId('7:POST').setResolvesId('7:HOLD').build().hasResolvesId()
+        RecordRequest.newBuilder().setTransferId('7').build().requestCase == RecordRequest.RequestCase.REQUEST_NOT_SET
+        RecordRequest.newBuilder().setTransferId('7').setPost(Post.getDefaultInstance()).build().requestCase == RecordRequest.RequestCase.POST
     }
 
     def "an outcome that this version does not know, or that is missing, can be told from every real one"() {

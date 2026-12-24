@@ -15,16 +15,16 @@ class TransferMovementSpec extends Specification {
     static final BankTransfer PLAIN = transfer(USD, 300)
     static final BankTransfer CONVERTED = transfer(EUR, 276)
 
-    def "#kind in one currency: #entries, resolving #resolves"() {
+    def "#kind in one currency: #entries, with parent #parent"() {
         expect:
         movement.size() == 1
         movement[0].kind() == kind
         movement[0].id() == "tr:$kind"
-        movement[0].resolvesId() == resolves
+        movement[0].parentLedgerTransactionId() == parent
         amounts(movement[0]) == entries
 
         where:
-        movement                         | kind                          | resolves  | entries
+        movement                         | kind                          | parent    | entries
         TransferMovement.hold(PLAIN)     | LedgerTransactionKind.HOLD    | null      | [acc: -303, bank_clearing_PARTNER_USD: 300, fee_income_USD: 3]
         TransferMovement.post(PLAIN)     | LedgerTransactionKind.POST    | 'tr:HOLD' | [acc: -303, bank_clearing_PARTNER_USD: 300, fee_income_USD: 3]
         TransferMovement.cancel(PLAIN)   | LedgerTransactionKind.CANCEL  | 'tr:HOLD' | [acc: 303, bank_clearing_PARTNER_USD: -300, fee_income_USD: -3]
@@ -36,9 +36,9 @@ class TransferMovementSpec extends Specification {
         def (euros, dollars) = TransferMovement.post(CONVERTED)
 
         then:
-        [euros.id(), euros.resolvesId(), amounts(euros)] ==
+        [euros.id(), euros.parentLedgerTransactionId(), amounts(euros)] ==
                 ['tr:POST:EUR', 'tr:HOLD:EUR', [exchange_EUR: -276, bank_clearing_PARTNER_EUR: 276]]
-        [dollars.id(), dollars.resolvesId(), amounts(dollars)] ==
+        [dollars.id(), dollars.parentLedgerTransactionId(), amounts(dollars)] ==
                 ['tr:POST', 'tr:HOLD', [acc: -303, exchange_USD: 300, fee_income_USD: 3]]
     }
 
