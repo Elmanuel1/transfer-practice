@@ -28,7 +28,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 3 | Add the ledger service, which records a request | 4 | L12, L13, L14, L32 |
 | 17 | Test the ledger on a real PostgreSQL | 2 | none, only tests |
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
-| 19 | Let one copy write, with a lock and a queue | 4 | L36, L37, L38, L41, L51 |
+| 19 | Let one copy write, with a lock and a queue | 4 | L35, L36, L37, L38, L41, L51 |
 | 20 | Remember the balances in the writer | 2 | L39 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
 | 24 | Add the logs and metrics of the ledger | 3 | L43, L48, L49 |
@@ -189,13 +189,17 @@ Points are an estimate, with 4 as the most for one pull request.
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
   An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
 - **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
-  two first requests of one transfer with other senders or currencies. PostgreSQL gives it to one connection only, and that same connection saves. So a second copy, started by
-  mistake, cannot save. The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  two first requests of one transfer with other senders or currencies. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
+  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
   transfers, and two writers whose own lock was switched off in 149 of 8,466
-- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait
+- **Each save asks for the lock again,** first of all, with `pg_try_advisory_xact_lock`. It gets it only on the connection that has it already. If not, this copy is not the writer,
+  and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
+- **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the copy, and PostgreSQL gives no warning
+- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait. Older
+  warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled; a shutdown with a full queue; two groups while one is saved
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save on a connection without the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved
 
 ### 20. Remember the balances
 
