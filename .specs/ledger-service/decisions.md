@@ -34,7 +34,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D2 | Save or call first | Save the transfer first, then call |
 | D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
 | D4 | Retries | Debezium on the `transfers` table is the only path that carries out a step again: 3 tries within 5 minutes. No outbox table, no retry in the request, and gRPC retries are off |
-| D5 | Repeats | A step has one answer, forever, also a refusal. The same step with other amounts is an error |
+| D5 | Repeats | A step has one answer, forever, also a refusal. The same recorded step with other amounts is an error |
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
 | D8 | Names of steps | The ledger movement. The status says whether the transfer is scheduled |
