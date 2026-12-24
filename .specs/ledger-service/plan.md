@@ -475,4 +475,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
 | 17 to 22 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23](#23-test-load-and-failures) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
-| A separate reviewer, against the code | Four rounds, 42 findings, all fixed in this text. For 17 to 23: six rounds, 53 findings, all fixed |
+| A separate reviewer, against the code | Five rounds, 45 findings, all fixed in this text. For 17 to 23: six rounds, 53 findings, all fixed |
