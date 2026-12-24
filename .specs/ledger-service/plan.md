@@ -174,6 +174,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Lost connection:** say "not the writer" first, then empty the queue and answer all with `UNAVAILABLE`, connect again after a second, and ask for
   the lock as a spare. A call that joined the queue looks once more whether this instance is the writer, so none is left behind. The writer
   checks its connection before each batch, and every second while it is idle. A group that was being saved is not tried one by one, because its result is not known
+- **The login and the driver** are the settings `spring.datasource.*`, and a password is not required. A class that makes the password at each login, such as a token of AWS IAM, is named in the URL with `authenticationPluginClassName`. The URL has to start with `jdbc:postgresql:`. The AWS wrapper driver, `jdbc:aws-wrapper:`, is refused, because it reads the time limits in milliseconds and not in seconds
 - **The URL of the database** cannot change a setting that the writer needs: the app does not start. A statement ends after 10 seconds, whatever the URL says. The loggers that
   write the URL are off, because it can have a password
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
@@ -486,7 +487,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | A send of the ledger to PostgreSQL that hangs | Linux gives up after about 15 minutes, `tcp_retries2=15`. Until then the stuck instance still says that it is the writer | `net.ipv4.tcp_retries2=5` for the container of the ledger, which was 14 seconds in a test with a network that was cut |
 | Apps and Debezium to PostgreSQL | as today | TLS with a checked certificate. Debezium's default, `prefer`, falls back to plain text |
 | Apps and Debezium to Kafka | plain, for tests only | TLS and a user per app |
-| Passwords | environment variables, none in the repository | the same |
+| Passwords | environment variables, none in the repository | the same, or a token of AWS IAM for each login of the ledger |
 | Message to Kafka | only an id and a step | the same |
 | Call to the ledger | account ids and amounts, no names or addresses | the same |
 | The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot | the same, and no pooler such as PgBouncer between them |
