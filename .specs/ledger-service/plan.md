@@ -75,7 +75,8 @@ Points are an estimate, with 4 as the most for one pull request.
   the request can follow what is recorded for the transfer
 - **Statements:** read what is recorded for the transfer, to know its customers. Then, in one transaction: lock their balances in
   order; read the transfer again; read its refusal; then either update the balances and insert the transactions and
-  entries, or insert the refusals. Every request locks the sender, so two requests of one transfer never decide at once
+  entries, or insert the refusals. Every request locks the sender, so two requests with the same sender never decide at once. When
+  a hold was recorded just before the locks, the call fails, and its repeat locks the right customers
 - **Build rules:** gRPC joins the list of libraries that services must not use
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Order:** `hold`, `hold_sent` and `pay` must be the first request of a transfer. `hold_payout`, `pay_held`, `post` and `cancel`
@@ -84,11 +85,13 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Holds stay apart:** a `POST` and a `CANCEL` take the amounts of their `HOLD`, and a `REVERSE` those of its `POST`, without the
   fee. `pay_held` must name everything that is held. Only a hold for a bank can be posted, and only one for a customer can be
   paid with `pay_held`
+- **Not checked:** two first requests of one transfer at the same moment, with different senders or currencies. They lock
+  different balances. The transfer service cannot send them, because a transfer has one sender that never changes
 - **Not checked:** a hold for a customer does not store who that is, so the ledger cannot tell when `pay_held` names another one
 - **Ids:** the sender's side is `7:HOLD`, and what our exchange account pays out is `7:HOLD:PAYOUT`. The currency is not in the id,
   so the same request in another currency is an error, and not a second payment
 - **Accounts:** a customer needs a balance in the currency of the payment. Our own accounts cannot send or receive one
-- **Refused stays refused:** a refused request gets the same refusal whatever its amounts, because a refusal stores none. An
+- **Refused stays refused:** after a refusal, a `hold`, `hold_sent` or `pay` of the transfer is refused too, whatever its amounts. An
   error for other amounts is for a recorded request
 - **Names:** what a transfer asks the ledger to do at one moment is a *request*. In the code it is a `LedgerRequest`, and in the
   contract a `RecordRequest`

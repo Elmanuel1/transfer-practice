@@ -1,5 +1,6 @@
 package com.example.ledger.services.ledger;
 
+import com.example.ledger.exception.TransferChangedException;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.models.ledger.RefusalReason;
 import com.example.ledger.models.ledger.LedgerRequest;
@@ -36,18 +37,21 @@ class LedgerServiceImpl implements LedgerService {
         Set<AccountBalanceId> customers = customersOf(request, ledger.findAllByTransferId(transferId));
         return database.inTransaction(tx -> {
             List<AccountBalance> before = balances.findAllForUpdate(tx, customers);
-            // Every request of a transfer locks its sender, so nothing else is recorded for it after this look.
+            // Requests of one transfer lock the same sender, so nothing else is recorded for it after this look.
             List<LedgerTransaction> recorded = ledger.findAllByTransferId(transferId);
             LedgerTransactions transactions = Bookkeeping.transactionsOf(request, recorded);
             if (transactions.areAmong(recorded)) {
                 return new LedgerAnswer.Recorded();
             }
             Bookkeeping.requireInOrder(request, recorded);
+            if (!customers.containsAll(customersOf(request, recorded))) {
+                throw new TransferChangedException(transferId);
+            }
             Optional<RefusalReason> refusal = ledger.findRefusalByTransferId(transferId);
             if (refusal.isPresent()) {
                 return new LedgerAnswer.Refused(refusal.get());
             }
-            Set<AccountBalanceId> unknown = customersOf(request, recorded);
+            Set<AccountBalanceId> unknown = new HashSet<>(customers);
             before.forEach(balance -> unknown.remove(balance.id()));
             if (!unknown.isEmpty()) {
                 throw new UnknownAccountException(unknown);

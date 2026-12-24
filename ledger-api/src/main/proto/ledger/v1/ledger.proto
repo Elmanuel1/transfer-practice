@@ -147,7 +147,7 @@ enum Outcome {
   OUTCOME_UNSPECIFIED = 0;
   // The money moved, now or before.
   OUTCOME_RECORDED = 1;
-  // The money will never move for this request.
+  // The money will never move for this transfer.
   OUTCOME_REFUSED = 2;
   // Only for Confirm: the ledger does not have the request, and did not close it.
   OUTCOME_MISSING = 3;

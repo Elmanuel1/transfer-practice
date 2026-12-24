@@ -434,6 +434,37 @@ class RecordSpec extends LedgerSpecification {
         'payout'       || [['CANCEL', 'HOLD'], ['CANCEL', 'CANCEL:PAYOUT', 'HOLD', 'HOLD:PAYOUT']]
     }
 
+    def "a held payment that was made is an error when it is repeated with other amounts"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        record(hold: payment(alice, bob, 40, 1))
+        record(payHeld: payment(alice, bob, 40, 1))
+
+        expect:
+        record(payHeld: payment(alice, bob, 41, 1)).reason == REASON_DIFFERENT_AMOUNTS
+        record(payHeld: payment(alice, bob, 40, 1)).outcome == OUTCOME_RECORDED
+        balance(alice) == [59, 0]
+    }
+
+    def "a cancel that comes together with its hold never says that the account is unknown"() {
+        given:
+        def alice = newAccount(USD: 100)
+
+        when: 'a call can fail, when the hold is recorded just before the locks'
+        def reasons = atOnce(20) { index ->
+            try {
+                (index % 2 ? record(hold: payment(alice, BANK, 40)) : cancel()).reason
+            } catch (StatusRuntimeException ignored) {
+                null
+            }
+        }
+
+        then:
+        !(REASON_UNKNOWN_ACCOUNT in reasons)
+        cancel().outcome == OUTCOME_RECORDED
+        balance(alice) == [100, 0]
+    }
+
     def "a hold and a payment at once, 10 times each: the money is taken once"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]

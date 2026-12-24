@@ -61,7 +61,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
     // The first request is a hold or a move, so the primary key finds it.
     @Override
     public Optional<RefusalReason> findRefusalByTransferId(String transferId) {
-        return jdbc.sql("SELECT reason FROM refused_transactions WHERE id IN (:hold, :move)")
+        return jdbc.sql("SELECT DISTINCT reason FROM refused_transactions WHERE id IN (:hold, :move)")
                 .param("hold", transferId + ":" + LedgerTransactionKind.HOLD)
                 .param("move", transferId + ":" + LedgerTransactionKind.MOVE)
                 .query(RefusalReason.class)
