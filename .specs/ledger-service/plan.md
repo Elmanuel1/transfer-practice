@@ -1,6 +1,6 @@
 # Plan: the ledger as its own service
 
-Sixteen pull requests, each stacked on the one before. Each keeps the build green and can be deployed on its own. The
+Sixteen pull requests, each stacked on the one before. Each keeps the build green and can be deployed on its own, except 13, see below. The
 code they start from is `main` at `07601b4`.
 
 ## Order
@@ -14,7 +14,8 @@ code they start from is `main` at `07601b4`.
 
 In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and manual
 confirm is not needed before 13. The job comes after the switch, because before it the ledger service does not have the
-holds, and would close them. Between 13 and 14 a step without an answer keeps waiting, and the metric shows it. Each pull request that changes the API also changes `TASK.md` and the other documents.
+holds, and would close them. Between 13 and 14 a step whose 3 tries got no answer keeps waiting, the
+metric shows it, and nothing settles it. So real customers use 13 only together with 14. Each pull request that changes the API also changes `TASK.md` and the other documents.
 
 ## Pull requests
 
@@ -35,7 +36,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 11 | Carry out scheduled transfers through the consumer | 3 | L6, L7 |
 | 12 | Add the client of the ledger service, with a circuit breaker | 3 | L30, not used yet |
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
-| 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L31 |
+| 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L30, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
 | 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22 |
 
@@ -101,7 +102,9 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 7. Consumer
 
 - **Adds:** module `steps` with the [retry rule](decisions.md#retries): the listener, one retry topic for each delay, and the
-  limit. An app gives it a `StepHandler`, as it gives a `Job` to the `jobs` module. Without one, there is no listener
+  limit. An app gives it a `StepHandler` with its delays, as it gives a `Job` to the `jobs` module. Without one, there is no listener
+- **Topics:** the main topic and each retry topic get 3 copies and `min.insync.replicas=2`, from settings. A test and a local
+  run use 1
 - **Build:** `steps` joins `architecture/build.gradle` and `gradle/coverage.gradle`, and its `config` package counts for
   coverage, as in `jobs` and `metrics`
 - **Adds:** app `transfer-consumer`, whose only handler calls `TransferService.carryOut(id)`
@@ -146,12 +149,15 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** `LedgerClient` in `clients`: one channel, a deadline per call from a setting (200 ms), retries off. Its answers are recorded,
   refused, error, or no answer. A [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
-  without its Spring starter, stands before each call for a step. It counts errors and missing answers through the `metrics` module
+  without its Spring starter, stands before each call, also before reads. It counts all calls, errors and missing answers through the `metrics` module.
+  The ledger service reports how long each call took there, because the client stops looking after 200 ms
 - **Tests**, with a ledger inside the test: too slow, down, answered after the deadline, an error; the breaker opens, tests with 3
   calls and closes; a refusal does not open it
 
 ### 13. Switch
 
+- **Starts empty:** no balance or entry is copied, because nothing is deployed. An environment that has transfers needs a
+  copy of both first, which is not part of this plan
 - **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
   from 5 to 4 dependencies. Accounts and the currencies of a quote are read from the ledger
 - **Statements of a step:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
@@ -169,8 +175,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first step older than 15 minutes
 - **Statements:** read the steps that have waited for more than 5 minutes, 100 at a time by id; call; for each answer
-  lock the transfer, and save it if it still waits for that step. No transaction is open during the call. Count the steps past
-  their limit
+  lock the transfer, and save it if it still waits for that step. No transaction is open during the call. The count of the steps past
+  their limit comes first
 - **Tests:** each row of [manual confirm](decisions.md#manual-confirm); a missing first step just under and
   just over 15 minutes; the limit of each step; a late hold after the close; the job and the consumer
   at the same moment; the ledger down; the start of both apps; more than 100 rows; a full call slower than 200 ms; a step long past its limit is still asked for; a lost message

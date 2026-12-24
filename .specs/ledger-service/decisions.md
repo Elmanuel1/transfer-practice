@@ -85,7 +85,8 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 | error | other amounts for the same step, or an unknown account | keeps waiting, with an `ERROR` log and a metric |
 | none | too late, or not reachable | keeps waiting, and is tried again |
 
-An error ends the message, and no other try follows. The customer's request answers as when there is no answer.
+An error ends the message, and no other try follows. The first message of a new transfer can still make one more call after its
+request got an error. That is safe, because the ledger answers with the same error and changes nothing. The customer's request answers as when there is no answer.
 
 ## Retries
 
@@ -105,7 +106,7 @@ A payment has a result, or a person has it, within about **1 hour**. Each step h
 | Hold the money: `HOLD`, `MOVE`, `HOLD_PAYOUT` | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
 | Give it to the proxy: `SEND` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the hold is released. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
-| Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person |
+| Record the result: `POST`, `CANCEL`, `REVERSE` | 5 minutes | A person, at the next run of the job |
 
 - **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
 - **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to 5 minutes later.
@@ -116,7 +117,7 @@ metrics. An app adds only what is its own: how to make the call, and how to ask.
 the ledger. The proxy and the bank use the same module later.
 
 There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go. Every app
-that uses the module gets its own topics, with the same delays.
+that uses the module has its own topics. It gives the delays with its handler, because a bank needs longer ones.
 
 | Try | Starts after | From |
 |---|---|---|
@@ -145,6 +146,7 @@ has a circuit breaker, also between our own apps: before the ledger now, and lat
 - **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
 - **An open breaker never rejects a transfer.** The customer sees `PENDING` at once, and not after 200 ms. The tries and the
   job go on as in [retries](#retries).
+- **Reads of accounts and quotes** go through it too. When it is open, they answer `503` at once.
 - **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
 - **Each copy of an app has its own,** in memory. After a restart a few calls are enough to open it again.
 - **Settings:** the 20 calls, the half, the 10 seconds and the 3 calls. A metric shows the state.
@@ -169,8 +171,12 @@ call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes 
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
   transfers whose hold never arrived are `REJECTED`, and their customers can send again. No money was held.
-- **The person:** each run counts the steps that are past their limit after its answers are saved. It reports the number in
-  one `ERROR` log and a metric.
+- **The person:** each run starts with counting the steps that are past their limit, and reports the number in one `ERROR` log
+  and a metric. So the report does not wait for the calls. A step with a limit of 5 minutes counts from 10 minutes on, because
+  the job asks for it at 5 minutes for the first time.
+- **A long run:** the next run starts when this one ends. After an outage of an hour a run can take about an hour, see the
+  [estimate](dependencies.md). A first step can then be closed later than after 15 minutes, which is safe. The age of the
+  oldest step is a metric of its own, and does not wait for the run.
 - **No end:** the job polls until there is a final answer. A step that waits long costs one more entry in a call of 100.
 - **Without Redis** the job still runs, maybe in two copies at once. That is safe, because the ledger gives the same answer
   again, and an answer is saved only if the transfer still waits for that step.
@@ -192,14 +198,14 @@ which can be in a repository of its own. It imports the library, and adds only t
 | the gRPC contract with the transfer service | the codes and the body of a response, as one of our answers |
 | the HTTP calls, the tries, the polling and the circuit breaker | the body of a webhook message, as one of our answers |
 | the claim, the final result and the idempotency rules | how a request is signed, and how the signature of a webhook is checked |
-| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank takes a cancellation request |
+| the webhook endpoint, the messages to the transfer service, the metrics | settings: address, keys, limits, how long "not found" is not trusted, and whether the bank also cancels a payment that it does not know |
 
 - **Our answers** have the names of ISO 20022. The library knows only these, also when a bank has its own codes:
 
 | What we do | ISO 20022 message | Answers |
 |---|---|---|
 | send the payment | `pacs.008` | `ACSC` paid, `RJCT` failed, `PDNG` in progress |
-| ask for the status | `pacs.028` | the same, or `NOOR`: the bank does not have it |
+| ask for the status | `pacs.028` | the same, or "not found". ISO 20022 has no answer of its own for that, so the translator knows how its bank says it |
 | ask for a cancellation | `camt.056` | `CNCL` cancelled, `RJCR` refused, `PDCR` in progress |
 | get money back after "paid" | `pacs.004` | none |
 
@@ -231,8 +237,9 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
      is known now. The same id with another amount or receiver is an error, and nothing is sent.
    - **To the bank:** each send has the same id, and the proxy checks before it sends again.
    - **From the bank:** the same webhook message again changes nothing, and gets the same reply.
-   - **Back to the transfer service:** a result is saved only while the transfer waits for it, so a second message does nothing.
-4. A try at the bank first saves "sending". When the payment was sent before, the try asks for the status first, and sends
+   - **Back to the transfer service:** a result is saved only while the transfer waits for it, and a `RETURNED` only once, so a second message does nothing.
+4. A try at the bank first saves "sending". It does that under the lock of the row, and only while the payment has no final
+   result and nobody asked to cancel it. A result and a cancellation take the same lock, so no send leaves after them. When the payment was sent before, the try asks for the status first, and sends
    again only when the bank says that it does not have it.
 5. While a copy of the proxy works on a payment, it holds a claim on the row that runs out. Two copies do not send the same
    payment, and after a crash the next one sees "sending" and asks first.
@@ -244,9 +251,9 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 | The bank says | The proxy |
 |---|---|
 | paid | saves "paid", and that is final |
-| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released |
+| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the hold is released. After a second or third send, "failed" can be about an earlier one. So it counts only when the status still says it 3 minutes after the last send |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
-| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the bank takes them. Once the bank answers `CNCL`, it saves "not paid". No answer to that counts as nothing |
+| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the setting of the bank allows it. Once the bank answers `CNCL`, it saves "not paid". No answer to that counts as nothing |
 
 ### When "not found" is trusted
 
@@ -275,16 +282,16 @@ same answers in both places:
 
 | From | To | Taken |
 |---|---|---|
-| Transfer service | Proxy | always, by the library. The proxy looks and saves the cancellation in one transaction, also when it never saw the id. A `SEND` that comes later is refused |
+| Transfer service | Proxy | always, by the library, also for an id that it does not know. The proxy looks and saves the cancellation in one transaction. A `SEND` that comes later is refused |
 | Proxy | Bank | when the setting of the bank says so |
 
 | Answer | From the proxy | From the bank |
 |---|---|---|
 | `CNCL` | it was not sent yet, and will not be. The hold is released | the proxy saves "not paid" |
-| `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on |
+| `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on. With the reason `NOOR`, the bank never had the payment: a person is told at once |
 | `PDCR`, or nothing | the job asks again | the polling goes on |
 
-- **A bank that takes no cancellation requests:** the proxy stops sending and goes on polling, and a person checks before the
+- **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person checks before the
   hold is released.
 - **Not the same as the step `CANCEL`.** That step releases the hold in our ledger, after the payment is known as not paid.
 
@@ -296,7 +303,9 @@ same answers in both places:
   second look, because the money is then still with us.
 - **When the bank does not confirm "failed":** nothing is final. The money stays held, the polling goes on, and a person is told
   30 minutes after sending. A second alert comes 12 hours after sending.
-- **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today.
+- **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today, and a `SETTLED` transfer
+  accepts it. That transfer waits for nothing, so no job would ask for a lost message. So the proxy keeps the return as a
+  waiting step of its own, and gives it to the transfer service with the same [retry rule](#retries), until that has saved it.
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
   their holds are released. They need no cancellation at the bank, and no person has to look.
@@ -324,7 +333,7 @@ same answers in both places:
   refused, can have either route.
 - **Accounts:** the transfer database keeps them with their holder. The ledger has only the id and kind. No code creates
   accounts today, so the migrations and the test data fill both.
-- **No data is copied**, because nothing is deployed.
+- **No data is copied**, because nothing is deployed. The switch must not go to an environment that has transfers.
 
 ## What changes for the API
 

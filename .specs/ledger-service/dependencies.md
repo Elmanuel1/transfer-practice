@@ -30,7 +30,7 @@ signal that reopens it. *Probe* is the test described at the end.
 | 2d | The delays can be 30 s and 3 min | [Features](https://docs.spring.io/spring-kafka/reference/retrytopic/features.html): no list of delays, but "you can also provide a custom `BackOff` implementation" | VERIFIED |
 | 2e | A failure after the last try is not lost | [DLT strategies](https://docs.spring.io/spring-kafka/reference/retrytopic/dlt-strategies.html): by default "the record is forwarded back to the DLT topic" | VERIFIED |
 | 2f | A message is done only after it was handled | [Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html): `RECORD` commits "when the listener returns". The default is `BATCH` | VERIFIED |
-| 2g | Retry topics get enough copies | Features: "autocreated with one partition and a replication factor of -1". The plan sets the partitions | VERIFIED |
+| 2g | Retry topics get enough copies | Features: "autocreated with one partition and a replication factor of -1", which is the default of the broker, and that can be 1. The plan sets 3 copies, `min.insync.replicas=2` and the partitions for the main topic and each retry topic | VERIFIED |
 
 ## gRPC 1.84.1 and Spring gRPC 1.1.2, as managed by Spring Boot 4.2.1
 
@@ -56,8 +56,8 @@ signal that reopens it. *Probe* is the test described at the end.
 | 6c | Asking for the status is normal | Canada: a receiver without an outcome "must send a Payment Status Request Message", [Rule 6](https://www.payments.ca/sites/default/files/rtr_rule6.pdf), section 17 | VERIFIED |
 | 6d | 24 hours is the limit for a refund in Nigeria | The same regulation, section 11: a fine for each failed transfer not reversed in 24 hours, based on complaints. The text is of 2018. Summaries of the update of March 2026 name no new time | ACCEPTED RISK. Signal: a check with a licensed partner before launch |
 | 6e | ISO 20022 has a request to cancel a payment, with three answers | [BNY guide](https://www.bny.com/assets/corporate/documents/pdf/iso-20022/learning-guide-module-7.pdf): `camt.056`, answered by `camt.029` with `CNCL`, `PDCR` or `RJCR` | VERIFIED |
-| 6f | It has a request for the status, and codes for the answers | [Payments Canada](https://www.payments.ca/sites/default/files/RTR_FItoFI_PaymentStatusReport_pacs.002.pdf): `ACSC`, `RJCT`, and `PDNG` in response to a `pacs.028`. [EPC](https://europeanpaymentscouncil.eu/sites/default/files/kb/file/2018-11/EPC115-06%20SCT%20Interbank%20IG%202019%20V1.0.pdf): `NOOR`, no original transaction received | VERIFIED |
-| 6g | Not each bank takes a cancellation request | No source covers every bank. Each one is asked before it is connected | ACCEPTED RISK. Signal: payments that wait for a person for this reason |
+| 6f | It has a request for the status, and codes for the answers | [Payments Canada](https://www.payments.ca/sites/default/files/RTR_FItoFI_PaymentStatusReport_pacs.002.pdf): `ACSC`, `RJCT`, and `PDNG` in response to a `pacs.028` | VERIFIED |
+| 6g | A bank cancels a payment that it does not know | [EPC](https://europeanpaymentscouncil.eu/sites/default/files/kb/file/2018-11/EPC115-06%20SCT%20Interbank%20IG%202019%20V1.0.pdf): the reasons to refuse a recall include `NOOR`, the original payment was never received. So a bank can refuse. Each one is asked before it is connected | ACCEPTED RISK. Signal: payments that wait for a person for this reason |
 
 ## PostgreSQL 17
 
