@@ -2,6 +2,8 @@ package com.example.ledger
 
 import com.example.ledger.config.AppStop
 import com.example.ledger.database.CutSocketFactory
+import com.example.ledger.database.WriterConnection
+import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.ledger.LedgerService
@@ -10,6 +12,7 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
@@ -315,7 +318,7 @@ class WriterSpec extends LedgerSpecification {
                 { -> blocked[2].lock.commit { goodbyeThatHangs(blocked[2], networks[2]) } }]
         def seconds = atOnce(3) { index ->
             def began = System.nanoTime()
-            def save = CompletableFuture.supplyAsync { saves[index]() }
+            def save = CompletableFuture.supplyAsync({ saves[index]() }, { Thread.ofPlatform().daemon().start(it) })
             try {
                 save.get(20, TimeUnit.SECONDS)
             } catch (ExecutionException ignored) {
@@ -360,15 +363,35 @@ class WriterSpec extends LedgerSpecification {
         throw new IllegalStateException('closed')
     }
 
+    def "a URL that changes #setting is refused at the start"() {
+        when:
+        new WriterConnection(new DataSourceProperties(url: url(POSTGRES.port) + "&$setting=$value"))
+
+        then:
+        def refused = thrown(DatabaseUrlException)
+        refused.message.contains(setting)
+
+        where:
+        setting            | value
+        'socketFactory'    | 'javax.net.DefaultSocketFactory'
+        'socketFactoryArg' | 'another'
+        'socketTimeout'    | '0'
+        'targetServerType' | 'any'
+    }
+
     def "a database that cannot save gets no writer"() {
         given:
         jdbc.sql("ALTER DATABASE $name SET default_transaction_read_only = on").update()
+        def before = new HashSet(CutSocketFactory.OPENED.keySet())
 
         when:
         new TestWriter(1, url(POSTGRES.port))
 
         then:
         thrown(CannotGetJdbcConnectionException)
+
+        and: 'nothing is left of what was tried'
+        before.containsAll(CutSocketFactory.OPENED.keySet())
     }
 
     private String url(int port) {

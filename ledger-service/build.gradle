@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    implementation libs.postgresql
     implementation project(':ledger-model')
     implementation project(':database')
     implementation project(':ledger-api')
@@ -17,7 +18,6 @@ dependencies {
         exclude group: 'com.zaxxer'
     }
     runtimeOnly libs.flyway.database.postgresql
-    runtimeOnly libs.postgresql
 
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test

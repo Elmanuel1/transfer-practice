@@ -1,12 +1,16 @@
 package com.example.ledger.database;
 
+import com.example.ledger.exception.DatabaseUrlException;
 import com.example.ledger.exception.NoWriterConnectionException;
 import com.example.transfers.database.Database;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -62,7 +66,18 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("socketFactory", CutSocketFactory.class.getName());
         // A copy of the database gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
-        server = new DriverManagerDataSource(settings.determineUrl(), properties);
+        properties.setProperty("socketFactoryArg", "");
+        String url = settings.determineUrl();
+        // The driver prefers what the URL says.
+        Properties used = Objects.requireNonNullElse(Driver.parseURL(url, properties), properties);
+        List<String> changed = properties.stringPropertyNames().stream()
+                .filter(name -> !Objects.equals(used.getProperty(name), properties.getProperty(name)))
+                .sorted()
+                .toList();
+        if (!changed.isEmpty()) {
+            throw new DatabaseUrlException(changed);
+        }
+        server = new DriverManagerDataSource(url, properties);
         server.setUsername(settings.determineUsername());
         server.setPassword(settings.determinePassword());
         this.lock = lock;
@@ -72,9 +87,9 @@ public class WriterConnection extends AbstractDataSource {
     public WriterLock waitForLock() throws InterruptedException {
         String name = UUID.randomUUID().toString();
         properties.setProperty("socketFactoryArg", name);
-        open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
         boolean taken = false;
         try {
+            open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
             JdbcTemplate jdbc = new JdbcTemplate(this);
             jdbc.execute(SETTINGS);
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {

@@ -172,6 +172,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `WriterThread` | `apis.ledger` | the one thread that runs the writer |
 | `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
 | `CutSocketFactory` | `database` | remembers the sockets below TLS, so that the watchdog can close them: a close through TLS hangs when the network does |
+| `DatabaseUrlException` | `exception` | the URL of the database changes a setting that the writer needs, so the app does not start |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `AppStop` | `config` | ends the app when the thread is broken. A test counts instead |
 
