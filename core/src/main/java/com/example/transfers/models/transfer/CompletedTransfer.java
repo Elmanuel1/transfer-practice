@@ -1,6 +1,6 @@
 package com.example.transfers.models.transfer;
 
-import com.example.transfers.models.account.BalanceId;
+import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.quote.Counterparty;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
@@ -15,10 +15,10 @@ public record CompletedTransfer(String id, Quote quote, Price price) implements 
     }
 
     @Override
-    public List<BalanceId> customerBalances() {
-        BalanceId sender = new BalanceId(order().accountId(), order().currency());
+    public List<AccountBalanceId> customerBalances() {
+        AccountBalanceId sender = new AccountBalanceId(order().accountId(), order().currency());
         return order().counterparty() instanceof Counterparty.OurAccount(String receiver)
-                ? List.of(sender, new BalanceId(receiver, price.receivedCurrency()))
+                ? List.of(sender, new AccountBalanceId(receiver, price.receivedCurrency()))
                 : List.of(sender);
     }
 }

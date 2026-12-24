@@ -7,6 +7,7 @@ import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.quote.Price
 import com.example.transfers.repositories.ledger.LedgerRepository
 import com.example.transfers.services.account.AccountService
+import com.example.transfers.services.accountbalance.AccountBalanceService
 import spock.lang.Specification
 
 import static com.example.transfers.models.currency.Currency.*
@@ -19,8 +20,8 @@ class LedgerServiceSpec extends Specification {
 
     def tx = new DbTransaction()
     def repository = Mock(LedgerRepository)
-    def accounts = Mock(AccountService)
-    def ledger = new LedgerServiceImpl(repository, accounts)
+    def balances = Mock(AccountBalanceService)
+    def ledger = new LedgerServiceImpl(repository, Stub(AccountService), balances)
 
     def "several transactions save the balance once and are inserted together"() {
         given:
@@ -30,7 +31,7 @@ class LedgerServiceSpec extends Specification {
         ledger.record(tx, [Samples.balance(1000, 303)], transactions)
 
         then:
-        1 * accounts.save(tx, Samples.balance(997, 0))
+        1 * balances.save(tx, Samples.balance(997, 0))
         1 * repository.insertAll(tx, transactions)
         0 * _
     }

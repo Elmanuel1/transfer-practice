@@ -14,7 +14,7 @@ and `ExchangeRateJob` is in `exchange-rates`.
    `Quote.java`: what it costs, and until when.
 3. `models/ledger/LedgerTransaction.java`, `LedgerEntry.java`: one movement of money, which must add up to zero. The
    kinds are `HOLD`, `POST`, `CANCEL` and `REVERSE` through a bank, `MOVE` inside.
-4. `models/account/Account.java`, `Balance.java`: an account has one balance per currency. `afterAll` has the rules: it
+4. `models/account/Account.java`, `models/accountbalance/AccountBalance.java`: an account has one balance per currency. `afterAll` has the rules: it
    says what each kind does to posted and held.
 5. `models/transfer/Transfer.java`: what all transfers share. `start` turns a quote into one, and picks the route.
    `CompletedTransfer.java` and `BankTransfer.java`: where it leads. One record per state, with only its legal moves.
@@ -87,11 +87,11 @@ have a list each, because ISO keeps them apart.
 
 **Why a folder per layer, with a folder per entity inside?**
 The path says what a class is and what it is about, and one rule can check it. The cost is that a change to one entity
-touches a folder in each layer. Folders per feature would keep those together, but here one transfer uses four
+touches a folder in each layer. Folders per feature would keep those together, but here one transfer uses five
 entities, so there would be only one feature.
 
 **Why does a service use only its own entity's repository?**
-The rules for saving an entity then live in one place. `AccountService.save` only writes the balance row.
+The rules for saving an entity then live in one place. `AccountBalanceService.save` only writes the balance row.
 `LedgerService.record` is its only caller, and it saves the balance and the entries that explain it in one transaction.
 The compiler does not stop another service from calling `save`, but the check after every API test finds a balance that
 its entries do not explain.
@@ -216,7 +216,7 @@ the balances in order of account and then currency. A quote only inserts its own
 such as clearing.
 
 **What does it cost?**
-A quote is four statements: look up the key, read the account and its balances, insert the quote. Between our accounts
+A quote is four statements: look up the key, read the account and its currencies, insert the quote. Between our accounts
 it also reads the receiver, which is two more. A transfer through a bank is seven: lock the quote, look for an earlier
 transfer, insert the transfer, lock the balance, then three for the hold (update the balance, insert the ledger
 transactions, insert their entries). Inside, the second balance adds a lock and an update. An event is seven too. Two
@@ -257,10 +257,10 @@ If it means the same as an event we have, only that bank's `toEvent` changes. If
 `switch` in `BankTransfer.apply` stops compiling until each state that accepts events has a case for it. Write the
 method on the states it is legal from, and a new state if it needs one. If it only releases the hold, it returns
 `LedgerTransaction.cancel` and the services, tables and controller stay as they are. If it moves money in a new way, it
-needs a new `LedgerTransactionKind`, a case in `Account.after`, and a migration for the check on `kind`.
+needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a migration for the check on `kind`.
 
 **Add a daily limit per account. Where?**
-The rule is a new method on `Balance`, given the day's total and the new amount, with the limit as a column on
+The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on
 `balances`, so it is one limit per currency. The total comes from `LedgerService`: the `HOLD` and `MOVE` entries of that
 account and currency since midnight. `TransferService.create` calls both once the balance is locked, which makes the
 check safe. A repeated request returns before it, so a retry is never refused. Ask first whose midnight counts, and
@@ -344,7 +344,7 @@ currency can pay. As text, `USDD` compiles and nothing knows the decimals. `java
 accepts every currency in the world, and we have accounts and rates for five.
 
 **Two transfers in opposite directions. Can they deadlock?**
-No. `AccountService.findBalancesForUpdate` always locks in the same order: the lower account id first, and in one
+No. `AccountBalanceService.findAllForUpdate` always locks in the same order: the lower account id first, and in one
 account the currencies in the order of the enum. `SimultaneousRequestsSpec` runs both directions at once.
 
 **Who gets the fee when the bank rejects or returns the money?**

@@ -2,14 +2,14 @@ package com.example.transfers.services.transfer;
 
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
-import com.example.transfers.models.account.Balance;
+import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
 import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.repositories.transfer.TransferRepository;
-import com.example.transfers.services.account.AccountService;
+import com.example.transfers.services.accountbalance.AccountBalanceService;
 import com.example.transfers.services.ledger.LedgerService;
 import com.example.transfers.services.quote.QuoteService;
 import java.math.BigDecimal;
@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 class TransferServiceImpl implements TransferService {
 
     private final TransferRepository transfers;
-    private final AccountService accounts;
+    private final AccountBalanceService balances;
     private final QuoteService quotes;
     private final LedgerService ledger;
     private final Database database;
@@ -98,7 +98,7 @@ class TransferServiceImpl implements TransferService {
     }
 
     private void moveMoney(DbTransaction tx, TransferOutcome<?> outcome) {
-        List<Balance> locked = accounts.findBalancesForUpdate(tx, outcome.transfer().customerBalances());
+        List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().customerBalances());
         ledger.record(tx, locked, outcome.ledgerTransactions());
     }
 }
