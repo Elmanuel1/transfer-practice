@@ -192,8 +192,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this instance is not the writer,
   and saves nothing. A pooler could otherwise give two instances the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the standby, and PostgreSQL gives no warning
-- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives `01000` when someone cancels the wait,
-  so the reason is `MAYBE_NOT_ON_THE_STANDBY`. Any other code is `UNKNOWN_COMMIT_WARNING`. The warning is in the log. See [4q](dependencies.md) for all warnings of a commit. Older
+- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives
+  one when someone cancels the wait. The lock is not lost, so this instance stays the writer. The cached balances are cleared, as after every save that fails. The log
+  has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
   of `error` would hide it
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16

@@ -1,5 +1,6 @@
 package com.example.ledger
 
+import com.example.ledger.exception.CommitNotConfirmedException
 import com.example.ledger.exception.DifferentAmountsException
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
@@ -385,8 +386,7 @@ class RecordAllSpec extends LedgerSpecification {
         writer.save([send('refused', alice, 40)])
 
         then:
-        def lost = thrown(WriterLockLostException)
-        lost.message.contains('ANOTHER_CONNECTION_HAS_THE_LOCK')
+        thrown(WriterLockLostException)
         recorded(id('refused')) == []
 
         when: 'it stays lost, also when the other one is gone'
@@ -400,7 +400,7 @@ class RecordAllSpec extends LedgerSpecification {
         writer.close()
     }
 
-    def "a commit with the warning #code is not an answer, and the log can say why"() {
+    def "a commit with the warning #code is not an answer, and the writer stays the writer"() {
         given: 'a trigger that gives the warning when the commit has begun'
         def table = "warned_${UUID.randomUUID().toString().replace('-', '')}".toString()
         jdbc.sql("CREATE TABLE $table (id INT)".toString()).update()
@@ -414,10 +414,10 @@ class RecordAllSpec extends LedgerSpecification {
         writer.lock.commit { JdbcClient.create(writer.connection).sql("INSERT INTO $table VALUES (1)".toString()).update() }
 
         then:
-        def lost = thrown(WriterLockLostException)
-        lost.message.contains(reason)
-        lost.cause.message == 'from the commit'
-        !writer.lock.held
+        def notConfirmed = thrown(CommitNotConfirmedException)
+        notConfirmed.message.contains(code)
+        notConfirmed.cause.message == 'from the commit'
+        writer.lock.held
 
         cleanup:
         writer?.close()
@@ -425,9 +425,7 @@ class RecordAllSpec extends LedgerSpecification {
         jdbc.sql("DROP FUNCTION IF EXISTS ${table}_warn()".toString()).update()
 
         where:
-        code    | reason
-        '01000' | 'MAYBE_NOT_ON_THE_STANDBY'
-        '01234' | 'UNKNOWN_COMMIT_WARNING'
+        code << ['01000', '57P01', '25P01', '01234', 'XX001']
     }
 
     def "a warning from before the commit does not count"() {
