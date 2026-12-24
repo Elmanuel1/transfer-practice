@@ -13,6 +13,7 @@ import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 
 import javax.sql.DataSource
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 
 // Calls the running app over the network, as another app does.
@@ -22,8 +23,8 @@ abstract class LedgerSpecification extends Specification {
     static final AtomicInteger NEXT = new AtomicInteger()
     static final String BANK = 'PARTNER'
 
-    // One server for all the tests of this module. It stops with the JVM.
-    static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.start()
+    // One server for all the tests of this module. It stops when the JVM ends, and a later run stops one that a killed JVM left.
+    static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start()
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
