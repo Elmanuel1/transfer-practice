@@ -22,9 +22,7 @@ record WaitingGroup(List<Waiting> all) {
     void saveWith(LedgerService ledger, WriterLock lock) {
         try {
             List<LedgerAnswer> answers = ledger.recordAll(
-                            lock, all.stream().map(Waiting::request).toList())
-                    .value()
-                    .answers();
+                            lock, all.stream().map(Waiting::request).toList());
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             for (int i = 0; i < all.size(); i++) {
                 all.get(i).answer().complete(answers.get(i));

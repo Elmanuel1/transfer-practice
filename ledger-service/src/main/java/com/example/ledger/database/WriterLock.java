@@ -3,7 +3,6 @@ package com.example.ledger.database;
 import com.example.ledger.database.Watchdog.Watch;
 import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.exception.WriterLockLostException.Reason;
-import com.example.transfers.database.Committed;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
 import java.sql.SQLWarning;
@@ -27,9 +26,9 @@ public final class WriterLock implements AutoCloseable {
     private @Nullable Reason lost;
 
     /** When it throws, {@link #requireHeld} says whether this copy is still the writer. */
-    public <T> Committed<T> commit(Function<DbTransaction, T> work) {
+    public <T> T commit(Function<DbTransaction, T> work) {
         try (Watch _ = jdbc.execute((ConnectionCallback<Watch>) open -> watchdog.watch(open, name))) {
-            Committed<T> committed = database.commit(tx -> {
+            T saved = database.inTransaction(tx -> {
                 // In a statement of its own, so that what the work reads is from after it. Another connection is refused, also
                 // when a pooler has given two copies the lock through one shared connection.
                 if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, lock))) {
@@ -49,7 +48,7 @@ public final class WriterLock implements AutoCloseable {
                 lost = Reason.COMMIT_WITH_A_WARNING;
                 requireHeld();
             }
-            return committed;
+            return saved;
         }
     }
 

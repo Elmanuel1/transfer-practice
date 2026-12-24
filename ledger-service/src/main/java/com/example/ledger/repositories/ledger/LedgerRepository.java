@@ -9,9 +9,9 @@ import java.util.Set;
 
 public interface LedgerRepository {
 
-    LedgerRecords findRecords(Set<String> transferIds);
+    LedgerRecords findByTransferIds(Set<String> transferIds);
 
-    void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
+    void insertTransactions(DbTransaction tx, List<LedgerTransaction> transactions);
 
     void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals);
 
