@@ -131,6 +131,7 @@ class WriterSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
         def request = request(hold: payment(alice, BANK, 40))
         waitForTheStandby(true)
+        def process = writerProcess()
 
         when:
         def call = CompletableFuture.supplyAsync { failure { app.record(request) } }
@@ -148,6 +149,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         soon.eventually { assert waitsForTheStandby() }
         !repeat.done
+        (writerProcess() == process) == keepsTheLock
 
         when: 'the standby is back'
         waitForTheStandby(false)
@@ -157,7 +159,9 @@ class WriterSpec extends LedgerSpecification {
         balance(alice) == [100, 40]
 
         where:
-        how << ['pg_cancel_backend', 'pg_terminate_backend']
+        how                    | keepsTheLock
+        'pg_cancel_backend'    | true
+        'pg_terminate_backend' | false
     }
 
     def "a commit waits for the standby, whatever the default of the database, and an error does not"() {
