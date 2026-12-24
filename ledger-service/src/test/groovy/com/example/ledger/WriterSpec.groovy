@@ -13,6 +13,7 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
@@ -50,7 +51,7 @@ class WriterSpec extends LedgerSpecification {
         @Bean
         @Primary
         LedgerService brokenLedger() {
-            { lock, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
+            { lock, remembered, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
         }
     }
 
@@ -390,7 +391,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "a URL that changes #setting is refused at the start"() {
         when:
-        new WriterConnection(new DataSourceProperties(url: url(POSTGRES.port) + "&$setting=$value"))
+        new WriterConnection(new DataSourceProperties(url: url(POSTGRES.port) + "&$setting=$value"), TestWriter.LIMITS)
 
         then:
         def refused = thrown(DatabaseUrlException)
@@ -421,6 +422,23 @@ class WriterSpec extends LedgerSpecification {
         writer?.close()
     }
 
+    def "the app does not start with a #limit of #value"() {
+        when:
+        def (failed, log) = started(url(POSTGRES.port), "--ledger.writer.$limit=$value")
+
+        then:
+        Throwables.getRootCause(failed) instanceof BindValidationException
+
+        where:
+        limit               | value
+        'lock-timeout'      | '0s'
+        'lock-timeout'      | '5s'
+        'statement-timeout' | '1s'
+        'idle-timeout'      | '0s'
+        'idle-timeout'      | '1s'
+        'idle-timeout'      | '1h'
+    }
+
     def "a database that cannot save gets no writer"() {
         given:
         jdbc.sql("ALTER DATABASE $name SET default_transaction_read_only = on").update()
@@ -441,7 +459,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private TestApp start(String url, Class<?>... extra) {
-        def app = new TestApp(url, CountStops, *extra)
+        def app = new TestApp(url, [], CountStops, *extra)
         copies << app
         app
     }
@@ -506,14 +524,14 @@ class WriterSpec extends LedgerSpecification {
     }
 
     /** What stopped the app from starting, if anything, and all that it wrote. */
-    private static List started(String url) {
+    private static List started(String url, String... settings) {
         def (out, err) = [System.out, System.err]
         def written = new ByteArrayOutputStream()
         def both = new PrintStream(written, true)
         System.out = both
         System.err = both
         try {
-            new TestApp(url).close()
+            new TestApp(url, settings.toList()).close()
             return [null, written.toString()]
         } catch (Exception failed) {
             return [failed, written.toString()]

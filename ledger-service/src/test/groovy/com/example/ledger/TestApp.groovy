@@ -18,8 +18,9 @@ class TestApp implements AutoCloseable {
     final ConfigurableApplicationContext context
     final ManagedChannel channel
 
-    TestApp(String url, Class<?>... extra) {
-        context = new SpringApplicationBuilder(LedgerServiceApplication).sources(extra).run("--spring.datasource.url=$url")
+    TestApp(String url, List<String> settings = [], Class<?>... extra) {
+        context = new SpringApplicationBuilder(LedgerServiceApplication).sources(extra)
+                .run("--spring.datasource.url=$url", *settings)
         channel = ManagedChannelBuilder.forAddress('127.0.0.1', context.getBean(GrpcServerLifecycle).port).usePlaintext().build()
     }
 

@@ -1,5 +1,6 @@
 package com.example.ledger.database;
 
+import com.example.ledger.config.WriterTimeLimits;
 import com.example.ledger.exception.DatabaseUrlException;
 import com.example.ledger.exception.NoWriterConnectionException;
 import com.example.transfers.database.Database;
@@ -31,36 +32,35 @@ public class WriterConnection extends AbstractDataSource {
     private static final long ASK_AGAIN_MILLIS = 100;
 
     // A commit waits for the copy of the database, whatever its default is.
-    // A row that someone else has locked fails the group after 2 seconds, and the connection stays.
-    // A shorter limit for a statement would let no save end, while this copy keeps the lock.
     // PostgreSQL says when a wait for the copy was cancelled, also where warnings are switched off.
-    // It ends the connection of a dead machine after about 6 seconds, and of a frozen app after 10, and so frees the lock.
+    // It ends the connection of a dead machine after about 6 seconds, and so frees the lock.
     private static final String SETTINGS =
             """
             SET synchronous_commit = on;
-            SET lock_timeout = '2s';
-            SET statement_timeout = '10s';
             SET client_min_messages = warning;
-            SET idle_session_timeout = '10s';
-            SET idle_in_transaction_session_timeout = '10s';
             SET tcp_keepalives_idle = 3;
             SET tcp_keepalives_interval = 1;
             SET tcp_keepalives_count = 3;
-            SET tcp_user_timeout = '6s'
+            SET tcp_user_timeout = '6s';
+            SET lock_timeout = %d;
+            SET statement_timeout = %d;
+            SET idle_session_timeout = %d;
+            SET idle_in_transaction_session_timeout = %d
             """;
 
     private final Properties properties = new Properties();
     private final DriverManagerDataSource server;
+    private final WriterTimeLimits limits;
     private final long lock;
     private volatile @Nullable SingleConnectionDataSource open;
 
     @Autowired
-    public WriterConnection(DataSourceProperties settings) {
-        this(settings, LOCK);
+    public WriterConnection(DataSourceProperties settings, WriterTimeLimits limits) {
+        this(settings, limits, LOCK);
     }
 
     /** Only a test needs another lock, to have two writers at once. */
-    WriterConnection(DataSourceProperties settings, long lock) {
+    WriterConnection(DataSourceProperties settings, WriterTimeLimits limits, long lock) {
         properties.setProperty("ApplicationName", "ledger-writer");
         properties.setProperty("connectTimeout", "2");
         // In seconds. An answer that takes longer is lost, and so is the connection.
@@ -91,6 +91,7 @@ public class WriterConnection extends AbstractDataSource {
         server = new DriverManagerDataSource(url, properties);
         server.setUsername(settings.determineUsername());
         server.setPassword(settings.determinePassword());
+        this.limits = limits;
         this.lock = lock;
     }
 
@@ -102,7 +103,9 @@ public class WriterConnection extends AbstractDataSource {
         try {
             open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
             JdbcTemplate jdbc = new JdbcTemplate(this);
-            jdbc.execute(SETTINGS);
+            long idle = limits.idleTimeout().toMillis();
+            jdbc.execute(SETTINGS.formatted(
+                    limits.lockTimeout().toMillis(), limits.statementTimeout().toMillis(), idle, idle));
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }

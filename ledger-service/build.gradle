@@ -10,6 +10,7 @@ dependencies {
     implementation project(':database')
     implementation project(':ledger-api')
     implementation libs.spring.boot.starter.grpc.server
+    implementation libs.spring.boot.starter.validation
     implementation(libs.spring.boot.starter.jdbc) {
         // The one connection of the writer has the lock, so there is no pool.
         exclude group: 'com.zaxxer'

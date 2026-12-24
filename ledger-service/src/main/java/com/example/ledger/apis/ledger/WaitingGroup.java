@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.apis.ledger.LedgerQueue.Waiting;
 import com.example.ledger.database.WriterLock;
+import com.example.ledger.models.accountbalance.RememberedBalances;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.services.ledger.LedgerService;
 import io.grpc.Status;
@@ -19,10 +20,10 @@ record WaitingGroup(List<Waiting> all) {
     }
 
     /** Each caller gets its answer, or a failed call. Throws only when this copy is not the writer any more. */
-    void saveWith(LedgerService ledger, WriterLock lock) {
+    void saveWith(LedgerService ledger, WriterLock lock, RememberedBalances remembered) {
         try {
             List<LedgerAnswer> answers = ledger.recordAll(
-                            lock, all.stream().map(Waiting::request).toList());
+                            lock, remembered, all.stream().map(Waiting::request).toList());
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             for (int i = 0; i < all.size(); i++) {
                 all.get(i).answer().complete(answers.get(i));

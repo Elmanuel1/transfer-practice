@@ -130,12 +130,6 @@ public final class Batch {
         return balancesNowOf(customersWithTooLittle);
     }
 
-    /** All that the ledger must have for these transfers once the batch is saved. */
-    public LedgerRecords allRecords() {
-        return new LedgerRecords(
-                transactionsOfTransfer.values().stream().flatMap(List::stream).collect(Collectors.toSet()), refusalOfTransfer);
-    }
-
     /** Nothing to save, and an answer that stands for something saved before. */
     public boolean onlyRepeats() {
         return newTransactions.isEmpty()

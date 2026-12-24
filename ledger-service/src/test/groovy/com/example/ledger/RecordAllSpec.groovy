@@ -12,6 +12,7 @@ import com.example.ledger.models.ledger.Payment
 import com.example.ledger.models.ledger.Receiver
 import com.example.transfers.database.Database
 import com.example.transfers.exception.OpenTransactionException
+import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import org.springframework.dao.ConcurrencyFailureException
@@ -150,30 +151,84 @@ class RecordAllSpec extends LedgerSpecification {
         'to refuse for'      | 'posted_balance = posted_balance + 1000'  | 400
     }
 
-    def "nothing of a group is saved when another writer refuses one of its transfers in the meantime"() {
-        given: 'the other one has the balance of the sender, as each writer has'
+    def "two writers at once give each payment one answer for good, although nothing stops the second one"() {
+        given: 'money for some of the payments, and no lock that the two share'
+        def alice = newAccount(USD: 500)
+        def both = [writers[0], writers[1]]
+
+        when:
+        def answers = (1..30).collect { round ->
+            def names = (1..10).collect { "round_${round}_$it" }
+            atOnce(2) { index -> again(both[index], names.collect { hold(it, alice, 3) }) }
+        }
+
+        then:
+        answers.every { it[0] == it[1] }
+        def kept = jdbc.sql("SELECT count(*) FROM ledger_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        def refused = jdbc.sql("SELECT count(*) FROM refused_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        kept == 166
+        refused == 300 - 166
+        balance(alice) == [500, 498]
+    }
+
+    def "a payment that another writer records in the middle of a save is not refused"() {
+        given: 'the save cannot read the balance yet'
         def alice = newAccount(USD: 100)
         def other = dataSource.connection
         other.autoCommit = false
-        other.createStatement().execute("UPDATE balances SET held_amount = held_amount WHERE account_id = '$alice'")
-        other.createStatement().execute("INSERT INTO refused_transactions VALUES ('${id('both')}:MOVE', '${id('both')}', 'INSUFFICIENT_FUNDS')")
-
-        when:
-        def group = CompletableFuture.supplyAsync { saved(hold('both', alice, 40)) }
+        other.createStatement().execute('LOCK TABLE balances IN ACCESS EXCLUSIVE MODE')
+        def save = CompletableFuture.supplyAsync { saved(hold('both', alice, 70)) }
         waitingForARow()
+
+        when: 'the other one records the same payment, and too little is left for a second one'
+        other.createStatement().execute("""
+                UPDATE balances SET held_amount = 70 WHERE account_id = '$alice';
+                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('${id('both')}:HOLD', '${id('both')}', 'HOLD');
+                INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
+                VALUES ('${id('both')}:HOLD', '$alice', -70, 'USD'), ('${id('both')}:HOLD', 'bank_clearing_PARTNER_USD', 70, 'USD')""")
         other.commit()
-        group.get()
 
         then:
-        def failed = thrown(java.util.concurrent.ExecutionException)
-        failed.cause instanceof LedgerChangedException
-        failed.cause.message.contains('TRANSFERS')
-        idsOf('both') == []
-        balance(alice) == [100, 0]
-        saved(hold('both', alice, 40))[0] instanceof LedgerAnswer.Refused
+        save.get() == [RECORDED]
+        idsOf('both', 'refused_transactions') == []
 
         cleanup:
         other.close()
+    }
+
+    def "the second payment of a customer needs no read of the balance, and a new balance by hand is seen after one failed save"() {
+        given:
+        def alice = newAccount(USD: 100)
+        saved(hold('first', alice, 40))
+
+        expect:
+        writers[0].remembered.of([dollarsOf(alice)] as Set)*.held() == [40.0]
+
+        when: 'someone changes the balance by hand'
+        jdbc.sql('UPDATE balances SET starting_balance = 200, posted_balance = 200 WHERE account_id = ?').param(alice).update()
+        saved(hold('second', alice, 100))
+
+        then:
+        thrown(LedgerChangedException)
+        writers[0].remembered.of([dollarsOf(alice)] as Set) == []
+
+        expect:
+        saved(hold('second', alice, 100)) == [RECORDED]
+        balance(alice) == [200, 140]
+    }
+
+    def "a balance that is remembered wrongly refuses nobody"() {
+        given:
+        def alice = newAccount(USD: 10)
+        saved(hold('first', alice, 1))
+        jdbc.sql('UPDATE balances SET starting_balance = 500, posted_balance = 500 WHERE account_id = ?').param(alice).update()
+
+        when:
+        saved(hold('second', alice, 100))
+
+        then:
+        thrown(LedgerChangedException)
+        saved(hold('second', alice, 100)) == [RECORDED]
     }
 
     def "a balance that would not fit in the table is a wrong request, and the rest is saved"() {
@@ -291,6 +346,10 @@ class RecordAllSpec extends LedgerSpecification {
 
         expect:
         saved(hold('warned', alice, 40)) == [RECORDED]
+    }
+
+    private static AccountBalanceId dollarsOf(String account) {
+        new AccountBalanceId(account, Currency.USD)
     }
 
     private String id(String name) {

@@ -29,7 +29,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 17 | Test the ledger on a real PostgreSQL | 2 | none, only tests |
 | 18 | Save a group of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
 | 19 | Let one copy write, with a lock and a queue | 4 | L35, L36, L37, L38, L41, L51 |
-| 20 | Remember the balances in the writer | 2 | L39 |
+| 20 | Remember the balances in the writer, in one pull request with 19 | 2 | L39 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
 | 24 | Add the logs and metrics of the ledger | 3 | L43, L48, L49 |
 | 22 | Add the app that reads balances and entries | 3 | L44 |
@@ -128,23 +128,19 @@ Points are an estimate, with 4 as the most for one pull request.
 | Class | Where | Does |
 |---|---|---|
 | `Batch` | `models.ledger` | decides about the requests in order, in memory. A later request sees the ones before it. It has one answer for each request, and what has to be saved: changed balances, new transactions and new refusals. It uses `Bookkeeping` as it is |
-| `LedgerRecords` | `models.ledger` | what the ledger has for the transfers of the group: read before, worked out, and compared at the end |
+| `LedgerRecords` | `models.ledger` | what the ledger has for the transfers of the group |
 | `LedgerChangedException` | `exception` | a check found a difference |
 | `WrongRequestException` | `exception` | what the exceptions for a wrong request have in common. `LedgerAnswer.Wrong` carries one |
 
 - **Statements for a group, in one transaction:**
-  1. Lock all its transfers in one statement, in the order of their hashes, as in 3. Then read their transactions, refusals and balances: one
-     statement each
+  1. Read the balances of the customers that the requests name, and after them the transactions and refusals of the transfers: one statement each
   2. Update the balances of the customers of all requests that it records, in one statement, each only if it is still what was read. A sender whose balance stays
      the same is in it too, so its row is locked
   3. Insert the transactions, the entries and the refusals: one statement each
   4. For each refusal, lock the balance of the sender and compare it
-  5. Read the transactions and refusals of the same transfers again
-- **The checks:** a difference in 2, 4 or 5 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
-- **The lock of a transfer** stays until 19, because until then many groups are saved at the same time. With it, two requests of one transfer take turns before
-  they reach the checks, so 19 is where the tests prove check 5 with two real writers
-- **Order matters:** 5 comes after the balances are locked. Another writer has then saved its answer, or waits for ours. 5 looks at
-  refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
+- **The checks:** a difference in 2 or 4 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
+- **Order matters:** the balances are read before the transactions. A payment that another writer records in between is then either among the
+  transactions, or it has changed a balance and the check fails. In the other order, one writer could refuse what the other has recorded
 - **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
   such an error
@@ -183,7 +179,7 @@ Points are an estimate, with 4 as the most for one pull request.
   write the URL are off, because it can have a password
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
   gets no answer for 5 seconds: the connection is closed. That limit is for answers only, so the watchdog covers a send that hangs. An app that is
-  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds, as today
+  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a row, for a statement and for a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
 - **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **When the thread ends** for any reason that is not a shutdown, the app stops, and the spare takes over. Otherwise it would keep
   the lock and save nothing. It stops also when the log cannot be written. A shutdown waits 15 seconds for the last save
@@ -196,8 +192,8 @@ Points are an estimate, with 4 as the most for one pull request.
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
   An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
 - **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
-  two first requests of one transfer with other senders or currencies. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
-  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  two first requests of one transfer with other senders or currencies, and a payout next to a cancel. On one server, PostgreSQL gives it to one connection only. So a second copy, started by
+  mistake, cannot save. For two servers, see [the database](decisions.md#the-database-of-the-ledger). The checks of 18 alone do not see such a pair, because it changes no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
   transfers, and two writers whose own lock was switched off in 149 of 8,466
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this copy is not the writer,
   and saves nothing. A pooler could otherwise give two copies the lock through one shared connection, and let them save through others
@@ -211,12 +207,13 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 20. Remember the balances
 
-- **Adds:** `RememberedBalances` in `models.accountbalance`. It needs a `WriterLock` to be created, and lives in the block that has
-  the lock, so a new lock starts with none. Balances are remembered only after the transaction has returned
-- **Changes:** a group reads only the balances that are not remembered
-- **Limit:** a setting, 100,000 balances. The one used longest ago goes first. There is no time limit, because only the writer changes a balance
+- **Class:** `RememberedBalances` in `models.accountbalance`. It lives in the block that has the lock, so a new lock starts with none. What a save
+  changes is remembered only after the transaction has returned
+- **Reads:** a group reads only the balances that are not remembered
+- **Limit:** 100,000 balances. The one used longest ago goes first. There is no time limit, because only the writer changes a balance
 - **A failed save** throws all of them away. A balance that was changed by hand is an `ERROR` in the log, and the next try reads the new one
-- **Tests:** a second payment reads no balance; a failed save; a balance changed by hand; the limit; a new lock
+- **Remembered wrongly:** a balance is changed, and a payment refused, only if the database still has the remembered one. So a wrong one costs a failed save and never money
+- **Tests:** a second payment; a failed save; a balance changed by hand, for a payment that is recorded and for one that would be refused; the limit
 
 ### 21. Bad requests and slow callers
 
