@@ -1,6 +1,6 @@
 # Decisions: the ledger as its own service
 
-The ledger entries and the balances live in `ledger-service`, an internal app with its own database. The transfer app
+The ledger entries and the balances live in a database of their own. One internal app writes it, `ledger-service`, and one reads it, `ledger-reader`. The transfer app
 says what happens to a payment. Only the ledger changes a balance, and only the ledger decides which of our own accounts
 the money passes through. A customer still hears "not enough money" in the same
 request, and no crash or lost reply loses money or moves it twice.
@@ -9,6 +9,7 @@ request, and no crash or lost reply loses money or moves it twice.
 - [dependencies.md](dependencies.md): the facts the design relies on, with their sources
 - [plan.md](plan.md): the pull requests, the code they touch, and the audit
 - [adr/0001-split-the-ledger.md](adr/0001-split-the-ledger.md): why, and what else was considered
+- [adr/0002-one-writer.md](adr/0002-one-writer.md): why one copy writes
 
 ## Flow
 
@@ -42,6 +43,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
+| D12 | How the ledger saves | One copy writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of copies. See [ADR 0002](adr/0002-one-writer.md) |
 
 ## Steps
 
@@ -174,7 +176,7 @@ that uses the module has its own topics. It gives the delays with its handler, b
 ## Circuit breaker
 
 When the other side is down, calling it for every transfer only makes customers wait. So every call to another system
-has a circuit breaker, also between our own apps: before the ledger now, and later before the proxy and before each bank.
+has a circuit breaker, also between our own apps: before the writer and the reader of the ledger now, and later before the proxy and before each bank.
 
 | State | What happens | Changes when |
 |---|---|---|
@@ -397,10 +399,13 @@ same answers in both places:
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first step that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
+| P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
+| P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
+| P11 | At most 500 requests in a group, 10,000 in the queue and 100,000 remembered balances | The first is the tested value. All are settings |
 
 ## Smaller design that was considered
 
-Moving parts added: two apps, one database, Debezium, Kafka, two retry topics, one table and two columns.
+Moving parts added: three apps, one database, Debezium, Kafka, two retry topics, one table and two columns.
 
 The smallest design with a separate ledger has no Kafka and no Debezium: the scheduler looks for waiting rows and calls
 again. It gives up quick repeats and quick bank events, because each waits for the next run. D4 chooses Debezium.

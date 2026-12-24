@@ -43,10 +43,12 @@ signal that reopens it. *Probe* is the test described at the end.
 | 3e | One channel is reused | [Performance](https://grpc.io/docs/guides/performance/): "Always re-use stubs and channels when possible" | VERIFIED |
 | 3f | A stopping server can cut off a call | Not documented on the Spring Boot and Spring gRPC pages. To the caller it is a missing answer, which L3 and L9 handle | VERIFIED |
 | 3g | Fields can be added later | [Protobuf](https://protobuf.dev/best-practices/dos-donts/): never reuse a field number, and start each enum with an unspecified value | VERIFIED |
-| 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. Nothing is measured yet. At an estimated 5 ms per step, 200 ms leaves room for about 40 steps in a row on one balance. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
+| 3h | 200 ms is long enough to start with | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): choose "an acceptable rate of false timeouts (such as 0.1%)", and use that percentile of the measured time. No real traffic is measured yet. A request waits for the group before it and for its own. In a test the longest wait was about 300 ms, when the writer was killed. A deadline that is too short is safe: the customer gets `PENDING`, and the step is repeated | ACCEPTED RISK. Signal: share of requests without an answer above 0.1%. The setting then follows the measured p99.9 |
 | 3i | A circuit breaker stops calls to a server that is down, and tests it with a few | [Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker) 2.4.0: opens at a failure rate, then permits a set number of calls. When it is open, a call fails with `CallNotPermittedException`. It is safe with many threads | VERIFIED |
 | 3j | The breaker opens only after enough calls | Same page: below `minimumNumberOfCalls` it stays closed "even if all" fail. With little traffic each call waits its 200 ms, as without a breaker | VERIFIED |
 | 3k | Generated code works with the library that Spring Boot manages | [Protobuf](https://protobuf.dev/support/cross-version-runtime-guarantee/): code from a newer compiler never works with an older library. The compilers have the same versions as the libraries, 4.36.2 and 1.84.1 | VERIFIED |
+| 3l | The server learns that a caller stopped waiting | [Cancellation](https://grpc.io/docs/guides/cancellation/): the library does not stop the work, so the server must check | VERIFIED |
+| 3m | A client can send calls only to the writer | [Health checking](https://grpc.io/docs/guides/health-checking/): a client stops sending to a server that says it is not healthy. `pick_first` does not do this, `round_robin` does | VERIFIED in the docs, to be tested in 12 |
 
 ## Instant payments
 
@@ -68,8 +70,14 @@ signal that reopens it. *Probe* is the test described at the end.
 | 4b | A user who locks a row needs an update right | [SELECT](https://www.postgresql.org/docs/current/sql-select.html): `FOR UPDATE` needs `UPDATE` on at least one column | VERIFIED |
 | 4c | The migrations create the publication | [CREATE PUBLICATION](https://www.postgresql.org/docs/current/sql-createpublication.html): the creator must own the table | VERIFIED |
 | 4d | The published columns include the primary key | [Column lists](https://www.postgresql.org/docs/current/logical-replication-col-lists.html): "must include the table's replica identity columns" | VERIFIED |
-| 4e | Two steps cannot block each other forever | [Locking](https://www.postgresql.org/docs/current/explicit-locking.html): lock in one order. The balances are locked in the order of account and currency | VERIFIED |
+| 4e | Two saves cannot block each other forever | [Locking](https://www.postgresql.org/docs/current/explicit-locking.html): PostgreSQL ends one of two transactions that wait for each other. This can happen only with two writers. The group that was ended is saved again | VERIFIED, seen in a test |
 | 4f | A transfer lock also locks its quote | `findByIdForUpdate` joins both tables, and 4b holds for each. Every app that locks a transfer gets the one-column right on `quotes` | VERIFIED |
+| 4g | The lock of the writer ends with its connection, and not with a transaction | [Locking](https://www.postgresql.org/docs/17/explicit-locking.html): "held until explicitly released or the session ends" | VERIFIED |
+| 4h | The lock does not work through a pooler that shares connections | [PgBouncer](https://www.pgbouncer.org/features.html): session-level advisory locks are "Never" supported in transaction pooling | VERIFIED. The writer connects directly |
+| 4i | A client can set the TCP keepalive of its own connection | [Connections](https://www.postgresql.org/docs/17/runtime-config-connection.html) has the settings. Tested: a client can set all of them, and a writer without a network lost the lock after 6 seconds. With the defaults it still had it after 25 | VERIFIED |
+| 4j | With one database server, a commit waits only for the disk of that server | [Log settings](https://www.postgresql.org/docs/17/runtime-config-wal.html): without `synchronous_standby_names`, it waits for the local disk | ACCEPTED RISK until there is a second server: when the disk is lost, so are the payments since the last backup |
+| 4k | With a second server, waiting for it can stop all payments | [Standby servers](https://www.postgresql.org/docs/17/warm-standby.html): commits "may never be completed" if a synchronous standby crashes | To decide with the second server |
+| 4l | A real PostgreSQL 17 starts in the tests without Docker | [embedded-postgres](https://github.com/zonkyio/embedded-postgres) runs the programs of PostgreSQL directly, Apache 2.0. Version 2.2.3, with PostgreSQL 17.12, is on [Maven Central](https://repo1.maven.org/maven2/io/zonky/test/postgres/) for Linux and for Macs with an Apple processor | FIRST CHECK of 17. If it does not start, CI gets a container |
 
 H2, the database of most tests, has no logical log. Debezium is therefore tested on PostgreSQL only.
 
@@ -90,7 +98,8 @@ No traffic numbers exist. The estimate assumes 100 new transfers a second at the
 | Ledger rows | 2 transactions, 6 entries, about 2 KB | about 17 GB a day if the peak lasted all day |
 
 - **First limit:** the disk of the ledger database. Rows are never deleted, so splitting the table by month comes first.
-- **One busy customer:** the steps of one balance run one after the other. At 5 ms each, that is about 200 a second.
+- **One busy customer:** all payments go through one writer, so a busy balance is not slower than others. It saved about 5,300 a second in a
+  [test](adr/0002-one-writer.md#measured).
 - **An outage of one hour:** each of the 100 new transfers a second gets 3 tries, one of them in its request, so 300 calls a second. That
   does not grow with the length of the outage. The job makes one failing call in each run. Afterwards about 360,000
   transfers are in manual confirm, which is 3,600 calls of 100. At an estimated 10 ms for each transfer, to ask and to
