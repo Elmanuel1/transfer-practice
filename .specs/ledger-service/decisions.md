@@ -506,6 +506,11 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 - **Never while a commit waits:** an empty `synchronous_standby_names`. It ends the wait without a warning, and the caller is told that the payment is
   recorded. The setting is emptied only on a server that has just taken over.
 - **How the writer finds the new server:** its address lists all servers, and the driver picks the one that takes writes.
+- **Switching to or from a version of the ledger without the writer lock:** the two versions never run at the same time, because the older one does not
+  ask for the lock, and both could save a first payment of one transfer. All instances of the old version are stopped first, and the new one starts when
+  `pg_stat_activity` shows no connection of theirs. So this deployment is a stop and a start, and not a rolling update.
+- **Going back to such a version, with two or more servers:** it answers a repeat without waiting for the copy. So it starts only after the copy has
+  everything: with all instances stopped, `flush_lsn` of the copy in `pg_stat_replication` has reached `pg_current_wal_lsn()`.
 - **Restoring a backup:** the ledger and the transfers go back to the same moment, so both databases are in one backup. With only the ledger back, a
   completed transfer would have no entries, and its money could be spent again. What banks paid since then is compared by hand.
 - **Who does it:** whoever deploys the database, before real customers. No pull request here covers it, and the code is the same.

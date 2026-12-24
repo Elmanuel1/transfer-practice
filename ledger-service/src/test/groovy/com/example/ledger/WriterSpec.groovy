@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** Whole copies of the app, which start, lose their connection and stop, each test in a database of its own. */
 @Timeout(60)
@@ -337,14 +338,22 @@ class WriterSpec extends LedgerSpecification {
     private static void goodbyeThatHangs(TestWriter writer, SilentNetwork network) {
         network.silent = true
         def raw = CutSocketFactory.OPENED[writer.lock.name].last()
+        def sent = new AtomicLong()
         Thread.startDaemon {
             try {
-                raw.outputStream.write(new byte[20_000_000])
+                while (true) {
+                    raw.outputStream.write(new byte[1024])
+                    sent.addAndGet(1024)
+                }
             } catch (IOException ignored) {
                 // The watchdog has closed it.
             }
         }
-        sleep(500)
+        new PollingConditions(timeout: 5, delay: 0).eventually {
+            def before = sent.get()
+            sleep(200)
+            assert before > 0 && sent.get() == before
+        }
         (writer.connection.connection as ConnectionProxy).targetConnection.abort { it.run() }
         throw new IllegalStateException('closed')
     }
