@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -27,7 +26,6 @@ class LedgerRepositoryImpl implements LedgerRepository {
     private record Entry(String transactionId, LedgerEntry entry) {}
 
     private final JdbcClient jdbc;
-    private final JdbcTemplate batches;
 
     // The entries of a parent have the money as it was first moved or held, so they are read for every kind.
     @Override
@@ -92,41 +90,41 @@ class LedgerRepositoryImpl implements LedgerRepository {
 
     @Override
     public void insertTransactions(DbTransaction tx, List<LedgerTransaction> transactions) {
-        batches.batchUpdate(
-                "INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)",
-                transactions,
-                transactions.size(),
-                (row, transaction) -> {
-                    row.setString(1, transaction.id());
-                    row.setString(2, transaction.transferId());
-                    row.setString(3, transaction.kind().name());
-                    row.setString(4, transaction.parent().map(LedgerTransaction::id).orElse(null));
-                });
+        jdbc.sql(
+                        """
+                        INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id)
+                        SELECT * FROM unnest(:ids, :transferIds, :kinds, :parents)
+                        """)
+                .param("ids", transactions.stream().map(LedgerTransaction::id).toArray(String[]::new))
+                .param("transferIds", transactions.stream().map(LedgerTransaction::transferId).toArray(String[]::new))
+                .param("kinds", transactions.stream().map(transaction -> transaction.kind().name()).toArray(String[]::new))
+                .param("parents", transactions.stream().map(transaction -> transaction.parent().map(LedgerTransaction::id).orElse(null)).toArray(String[]::new))
+                .update();
         List<Entry> entries = transactions.stream()
                 .flatMap(transaction -> transaction.entries().stream().map(entry -> new Entry(transaction.id(), entry)))
                 .toList();
-        batches.batchUpdate(
-                "INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency) VALUES (?, ?, ?, ?)",
-                entries,
-                entries.size(),
-                (row, entry) -> {
-                    row.setString(1, entry.transactionId());
-                    row.setString(2, entry.entry().accountId());
-                    row.setBigDecimal(3, entry.entry().amount());
-                    row.setString(4, entry.entry().currency().name());
-                });
+        jdbc.sql(
+                        """
+                        INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
+                        SELECT * FROM unnest(:transactionIds, :accountIds, :amounts::numeric[], :currencies)
+                        """)
+                .param("transactionIds", entries.stream().map(Entry::transactionId).toArray(String[]::new))
+                .param("accountIds", entries.stream().map(row -> row.entry().accountId()).toArray(String[]::new))
+                .param("amounts", entries.stream().map(row -> row.entry().amount().toPlainString()).toArray(String[]::new))
+                .param("currencies", entries.stream().map(row -> row.entry().currency().name()).toArray(String[]::new))
+                .update();
     }
 
     @Override
     public void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals) {
-        batches.batchUpdate(
-                "INSERT INTO refused_transactions (id, transfer_id, reason) VALUES (?, ?, ?)",
-                refusals,
-                refusals.size(),
-                (row, refusal) -> {
-                    row.setString(1, refusal.transaction().id());
-                    row.setString(2, refusal.transaction().transferId());
-                    row.setString(3, refusal.reason().name());
-                });
+        jdbc.sql(
+                        """
+                        INSERT INTO refused_transactions (id, transfer_id, reason)
+                        SELECT * FROM unnest(:ids, :transferIds, :reasons)
+                        """)
+                .param("ids", refusals.stream().map(refusal -> refusal.transaction().id()).toArray(String[]::new))
+                .param("transferIds", refusals.stream().map(refusal -> refusal.transaction().transferId()).toArray(String[]::new))
+                .param("reasons", refusals.stream().map(refusal -> refusal.reason().name()).toArray(String[]::new))
+                .update();
     }
 }

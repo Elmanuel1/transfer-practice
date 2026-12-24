@@ -1,23 +1,40 @@
 package com.example.transfers.database;
 
+import com.example.transfers.exception.OpenTransactionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Everything inside an {@code inTransaction} block is saved together, or not at all. */
+/**
+ * Everything inside an {@code inTransaction} block is saved together, or not at all. When it returns, the save is final. So
+ * it throws inside another transaction, because undoing that one would undo this one too.
+ */
 @Component
-@RequiredArgsConstructor
 public class Database {
 
     private final TransactionTemplate transactions;
 
+    public Database(PlatformTransactionManager manager) {
+        transactions = new TransactionTemplate(manager);
+        // Each statement sees what others have saved by then, whatever the default of the database is.
+        transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+
     public <T> T inTransaction(Function<DbTransaction, T> work) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new OpenTransactionException();
+        }
         return transactions.execute(status -> work.apply(new DbTransaction()));
     }
 
     public void inTransaction(Consumer<DbTransaction> work) {
-        transactions.executeWithoutResult(status -> work.accept(new DbTransaction()));
+        inTransaction(tx -> {
+            work.accept(tx);
+            return true;
+        });
     }
 }

@@ -1,5 +1,11 @@
 package com.example.ledger
 
+import com.example.transfers.exception.OpenTransactionException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import java.util.function.Consumer
+import java.util.function.Function
 import com.example.ledger.exception.DifferentAmountsException
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
@@ -181,6 +187,35 @@ class RecordAllSpec extends LedgerSpecification {
         answers[0].cause() instanceof InvalidLedgerRequestException
         answers[1] == RECORDED
         balance(alice) == [100, 40]
+    }
+
+    def "a group cannot be saved inside a transaction that could still be undone"() {
+        given:
+        def alice = newAccount(USD: 100)
+
+        when:
+        database.inTransaction({ tx ->
+            saved(hold('inside', alice, 40))
+        } as Consumer)
+
+        then:
+        thrown(OpenTransactionException)
+        idsOf('inside') == []
+    }
+
+    def "a group sees what others commit, whatever the default of the database"() {
+        given:
+        def one = new SingleConnectionDataSource(POSTGRES.getJdbcUrl('postgres', 'postgres'), true)
+        def client = JdbcClient.create(one)
+        client.sql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ").update()
+        def isolation = { client.sql('SHOW transaction_isolation').query(String).single() }
+
+        expect:
+        isolation() == 'repeatable read'
+        new Database(new DataSourceTransactionManager(one)).inTransaction({ isolation() } as Function) == 'read committed'
+
+        cleanup:
+        one.destroy()
     }
 
     def "two groups at once for the same transfers save each of them once: #first.simpleName and #second.simpleName"() {

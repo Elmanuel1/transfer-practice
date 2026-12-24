@@ -10,6 +10,7 @@ import com.example.ledger.models.ledger.LedgerTransaction;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.transfers.database.Database;
+import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.HashSet;
 import java.util.List;
@@ -32,12 +33,16 @@ class LedgerServiceImpl implements LedgerService {
     public List<LedgerAnswer> recordAll(List<LedgerRequest> requests) {
         Set<String> transferIds = requests.stream().map(LedgerRequest::transferId).collect(Collectors.toSet());
         Batch saved = database.inTransaction(tx -> {
-            LedgerRecords alreadyRecorded = ledger.findByTransferIdsForUpdate(tx, transferIds);
-            Set<AccountBalanceId> customers = new HashSet<>(alreadyRecorded.customers());
+            LedgerRecords savedEarlier = ledger.findByTransferIdsForUpdate(tx, transferIds);
+            Set<AccountBalanceId> customers = new HashSet<>(savedEarlier.customers());
             requests.forEach(request -> customers.addAll(request.customers()));
+            List<AccountBalance> customerBalances = balances.findAll(customers);
 
-            Batch batch = new Batch(alreadyRecorded, balances.findAll(customers));
-            requests.forEach(batch::record);
+            // Works out in memory what each request changes.
+            Batch batch = new Batch(savedEarlier, customerBalances);
+            for (LedgerRequest request : requests) {
+                batch.add(request);
+            }
 
             balances.saveAll(tx, batch.balanceChanges());
             ledger.insertTransactions(tx, batch.newTransactions());

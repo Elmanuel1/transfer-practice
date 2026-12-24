@@ -135,9 +135,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Statements for a group, in one transaction:**
   1. Lock all its transfers in one statement, in the order of their hashes, as in 3. Then read their transactions, refusals and balances: one
      statement each
-  2. Update the balances of the customers of all requests that it records, with one JDBC batch, each only if it is still what was read. A sender whose balance stays
+  2. Update the balances of the customers of all requests that it records, in one statement, each only if it is still what was read. A sender whose balance stays
      the same is in it too, so its row is locked
-  3. Insert the transactions, the entries and the refusals: one JDBC batch each
+  3. Insert the transactions, the entries and the refusals: one statement each
   4. For each refusal, lock the balance of the sender and compare it
   5. Read the transactions and refusals of the same transfers again
 - **The checks:** a difference in 2, 4 or 5 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
@@ -145,10 +145,10 @@ Points are an estimate, with 4 as the most for one pull request.
   they reach the checks, so 19 is where the tests prove check 5 with two real writers
 - **Order matters:** 5 comes after the balances are locked. Another writer has then saved its answer, or waits for ours. 5 looks at
   refusals too: without that, one writer refused and the other recorded the same payment in 5 of 635 tries
-- **Answers leave after the commit.** `inTransaction` returns only once the batch is committed, and throws when it is not
+- **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
   such an error
-- **Two groups can block each other,** because the balances of refused payments are locked after the changed ones. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
+- **Two groups can block each other,** because the balances of refused payments are locked after the changed ones, and PostgreSQL does not promise the order in which one `UPDATE` locks. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
   group is saved at a time
 - **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
