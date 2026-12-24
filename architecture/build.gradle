@@ -1,6 +1,7 @@
 // Only tests: the layering and naming rules, checked on the classes of every module together.
 
 dependencies {
+    testImplementation project(':money')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
     testImplementation project(':scheduler')

@@ -1,4 +1,4 @@
-// The money rules, the ledger and the database code. It never runs alone: each app is built from it.
+// The transfer rules, the ledger and the database code. It never runs alone: each app is built from it.
 
 plugins {
     id 'java-test-fixtures'
@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     api project(':cache')
+    api project(':money')
     implementation libs.spring.boot.starter.jdbc
     implementation libs.spring.boot.starter.validation
     runtimeOnly libs.postgresql
