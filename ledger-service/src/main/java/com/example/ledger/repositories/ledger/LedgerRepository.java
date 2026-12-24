@@ -11,10 +11,13 @@ public interface LedgerRepository {
 
     LedgerRecords findRecords(Set<String> transferIds);
 
-    /** Also locks a transfer that has nothing yet, so the requests of one transfer take turns until each commits. */
-    LedgerRecords findRecordsForUpdate(DbTransaction tx, Set<String> transferIds);
-
     void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
 
     void insertRefusals(DbTransaction tx, List<RefusedTransaction> refusals);
+
+    /**
+     * Writes to the log of the database, and to no table. PostgreSQL waits for the copy only at the end of a transaction that
+     * wrote something. So what an earlier transaction saved is on the copy too when this one ends.
+     */
+    void insertMark(DbTransaction tx);
 }

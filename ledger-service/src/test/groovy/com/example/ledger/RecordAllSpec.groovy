@@ -5,35 +5,38 @@ import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
 import com.example.ledger.exception.RequestOutOfOrderException
 import com.example.ledger.exception.UnknownAccountException
+import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Payment
 import com.example.ledger.models.ledger.Receiver
-import com.example.ledger.services.ledger.LedgerService
 import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.database.Database
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.ConcurrencyFailureException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.ConnectionProxy
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import spock.lang.Shared
 
+import java.sql.SQLWarning
 import java.util.concurrent.CompletableFuture
 import java.util.function.Consumer
 
-/** Groups of more than one, which no caller can send yet. */
+/** Groups that are chosen here, and writers that save at the same time, as after a mistake with the lock. */
 class RecordAllSpec extends LedgerSpecification {
 
     static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
 
-    @Autowired
-    LedgerService service
+    @Shared
+    List<TestWriter> writers = (1..6).collect { new TestWriter(it) }
 
-    @Autowired
-    Database database
+    def cleanupSpec() {
+        writers*.close()
+    }
 
     def cleanup() {
         booksAreRight()
@@ -193,7 +196,7 @@ class RecordAllSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
 
         when:
-        database.inTransaction({ tx ->
+        new Database(new DataSourceTransactionManager(writers[0].connection)).inTransaction({ tx ->
             saved(hold('inside', alice, 40))
         } as Consumer)
 
@@ -226,7 +229,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         when: 'the second has them in the other order'
         def groups = [names.collect { first.newInstance(id(it)) }, names.reverse().collect { second.newInstance(id(it)) }]
-        atOnce(2) { index -> again(groups[index]) }
+        atOnce(2) { index -> again(writers[index], groups[index]) }
 
         then:
         names.every { idsOf(it).size() == steps }
@@ -244,7 +247,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         when:
         def answers = atOnce(6) { index ->
-            again((1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
+            again(writers[index], (1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
         }.flatten()
 
         then:
@@ -253,12 +256,41 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice)[0] >= 0 && balance(bob)[0] >= 0
     }
 
-    def "transfers are locked in the order of their hashes"() {
-        expect: 'the sort comes before the function that locks'
-        def plan = jdbc.sql("EXPLAIN (VERBOSE) SELECT pg_advisory_xact_lock(hashtextextended(id, 0)) FROM unnest(ARRAY['a', 'b']) AS id ORDER BY hashtextextended(id, 0)")
-                .query(String).list()
-        def (locks, sorts) = [plan.findIndexValues { it.contains('pg_advisory_xact_lock') }, plan.findIndexOf { it =~ /^\W*Sort  / }]
-        locks.size() == 1 && locks[0] < sorts
+    def "a save on a connection without the lock is refused, while another connection has it"() {
+        given: 'as behind a pooler, which gave this writer another connection'
+        def alice = newAccount(USD: 100)
+        def writer = new TestWriter(100)
+        JdbcClient.create(writer.connection).sql('SELECT pg_advisory_unlock(100)').query(Boolean).single()
+        def other = dataSource.connection
+        other.createStatement().execute('SELECT pg_advisory_lock(100)')
+
+        when:
+        writer.save([hold('refused', alice, 40)])
+
+        then:
+        def lost = thrown(WriterLockLostException)
+        lost.message.contains('ANOTHER_CONNECTION_HAS_THE_LOCK')
+        idsOf('refused') == []
+
+        when: 'it stays lost, also when the other one is gone'
+        other.close()
+        writer.lock.requireHeld()
+
+        then:
+        thrown(WriterLockLostException)
+
+        cleanup:
+        other.close()
+        writer.close()
+    }
+
+    def "a warning from before the commit does not count"() {
+        given:
+        def alice = newAccount(USD: 100)
+        (writers[0].connection.connection as ConnectionProxy).targetConnection.addWarning(new SQLWarning('an old one'))
+
+        expect:
+        saved(hold('warned', alice, 40)) == [RECORDED]
     }
 
     private String id(String name) {
@@ -278,13 +310,13 @@ class RecordAllSpec extends LedgerSpecification {
     }
 
     private List<LedgerAnswer> saved(LedgerRequest... requests) {
-        service.recordAll(requests.toList()).value().answers()
+        writers[0].save(requests.toList())
     }
 
-    private List<LedgerAnswer> again(List<LedgerRequest> requests) {
+    private List<LedgerAnswer> again(TestWriter writer, List<LedgerRequest> requests) {
         for (int attempt = 1; ; attempt++) {
             try {
-                return saved(*requests)
+                return writer.save(requests)
             } catch (LedgerChangedException | ConcurrencyFailureException | DuplicateKeyException failed) {
                 if (attempt == 100) {
                     throw failed
@@ -298,12 +330,4 @@ class RecordAllSpec extends LedgerSpecification {
                 .collect { it - "${id(name)}:" }
     }
 
-    private void waitingForARow() {
-        def waiting = 0
-        for (int look = 0; look < 100 && !waiting; look++) {
-            sleep(10)
-            waiting = jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").query(Integer).single()
-        }
-        assert waiting
-    }
 }

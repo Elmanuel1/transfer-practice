@@ -1,5 +1,6 @@
 package com.example.ledger.services.ledger;
 
+import com.example.ledger.database.WriterLock;
 import com.example.ledger.exception.LedgerChangedException;
 import com.example.ledger.exception.LedgerChangedException.Changed;
 import com.example.ledger.models.ledger.LedgerRecords;
@@ -10,7 +11,6 @@ import com.example.ledger.models.ledger.RequestGroup;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.transfers.database.Committed;
-import com.example.transfers.database.Database;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.HashSet;
 import java.util.List;
@@ -25,15 +25,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class LedgerServiceImpl implements LedgerService {
 
-    private final Database database;
     private final LedgerRepository ledger;
     private final AccountBalanceService balances;
 
     @Override
-    public Committed<Prepared> recordAll(List<LedgerRequest> requests) {
+    public Committed<Prepared> recordAll(WriterLock lock, List<LedgerRequest> requests) {
         Set<String> transferIds = requests.stream().map(LedgerRequest::transferId).collect(Collectors.toSet());
-        Committed<Prepared> saved = database.commit(tx -> {
-            LedgerRecords before = ledger.findRecordsForUpdate(tx, transferIds);
+        Committed<Prepared> saved = lock.commit(tx -> {
+            LedgerRecords before = ledger.findRecords(transferIds);
             Set<AccountBalanceId> customers = new HashSet<>(before.customers());
             requests.forEach(request -> customers.addAll(request.customers()));
             RequestGroup group = new RequestGroup(before, balances.findAll(customers));
@@ -44,6 +43,9 @@ class LedgerServiceImpl implements LedgerService {
             ledger.insertAll(tx, prepared.transactions());
             ledger.insertRefusals(tx, prepared.refusals());
             balances.requireUnchanged(tx, prepared.refusedBalances());
+            if (prepared.onlyRepeats()) {
+                ledger.insertMark(tx);
+            }
             // Last, because the balances are locked now. Another writer has saved its answer by now, or waits for ours.
             if (!ledger.findRecords(transferIds).equals(prepared.after())) {
                 throw new LedgerChangedException(Changed.TRANSFERS, transferIds.size());

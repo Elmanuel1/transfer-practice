@@ -75,21 +75,6 @@ class LedgerRepositoryImpl implements LedgerRepository {
     }
 
     @Override
-    public LedgerRecords findRecordsForUpdate(DbTransaction tx, Set<String> transferIds) {
-        // A statement of its own: a statement does not see what was committed while it waited. PostgreSQL sorts before it
-        // calls a volatile function, so two groups lock in the same order.
-        jdbc.sql(
-                        """
-                        SELECT pg_advisory_xact_lock(hashtextextended(id, 0))
-                        FROM unnest(:transferIds) AS id
-                        ORDER BY hashtextextended(id, 0)
-                        """)
-                .param("transferIds", transferIds.toArray(String[]::new))
-                .query(row -> {});
-        return findRecords(transferIds);
-    }
-
-    @Override
     public void insertAll(DbTransaction tx, List<LedgerTransaction> transactions) {
         if (transactions.isEmpty()) {
             return;
@@ -136,5 +121,10 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .param("transferIds", Columns.of(refusals, refusal -> refusal.transaction().transferId()))
                 .param("reasons", Columns.of(refusals, RefusedTransaction::reason))
                 .update();
+    }
+
+    @Override
+    public void insertMark(DbTransaction tx) {
+        jdbc.sql("SELECT pg_logical_emit_message(true, 'ledger', '')").query(row -> {});
     }
 }

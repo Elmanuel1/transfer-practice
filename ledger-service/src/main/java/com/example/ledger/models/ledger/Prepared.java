@@ -17,4 +17,12 @@ public record Prepared(
         List<RefusedTransaction> refusals,
         List<AccountBalance> refusedBalances,
         LedgerRecords after,
-        List<LedgerAnswer> answers) {}
+        List<LedgerAnswer> answers) {
+
+    /** Nothing to save, and an answer that stands for something saved before. */
+    public boolean onlyRepeats() {
+        return transactions.isEmpty()
+                && refusals.isEmpty()
+                && answers.stream().anyMatch(answer -> !(answer instanceof LedgerAnswer.Wrong));
+    }
+}

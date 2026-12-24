@@ -167,22 +167,26 @@ Points are an estimate, with 4 as the most for one pull request.
 | `WriterLock` | `com.example.ledger.database` | the open connection that has the lock. Closing it frees the lock. It cannot be created without the lock |
 | `WriterConnection` | `com.example.ledger.database` | opens the connection, asks for the lock every 100 ms, and gives this one connection to the repositories |
 | `LedgerQueue` | `apis.ledger` | the requests that wait, each with its caller. At most 10,000 |
-| `LedgerWriter` | `apis.ledger` | the thread: get the lock, take all that wait, save, answer, repeat |
+| `LedgerWriter` | `apis.ledger` | get the lock, take a group, save, answer, repeat |
+| `WaitingGroup` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
+| `WriterThread` | `apis.ledger` | the one thread that runs the writer |
+| `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
+| `AppStop` | `config` | ends the app when the thread is broken. A test counts instead |
 
 - **`recordAll` takes the `WriterLock`**, so nothing can save without it
 - **Spare or full queue:** the call fails at once with `UNAVAILABLE`, which is no answer for the caller. A new transfer is then
   `PENDING`, and the consumer tries again after 30 seconds, see [when the writer changes](decisions.md#when-the-writer-changes)
-- **Lost connection:** say "not the writer" first, then empty the queue and answer all with `UNAVAILABLE`, connect again, and ask for
+- **Lost connection:** say "not the writer" first, then empty the queue and answer all with `UNAVAILABLE`, connect again after a second, and ask for
   the lock as a spare. A call that joined the queue looks once more whether this copy is the writer, so none is left behind. An idle
   writer checks its connection every second. A group that was being saved is not tried one by one, because its result is not known
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
   gets no answer for 5 seconds: the connection is closed. A row that someone else locks fails the group after 2 seconds, as today
-- **A group that fails** answers all its callers with a failed call. An answer that cannot be delivered does not stop the others
+- **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **When the thread ends** for any reason that is not a shutdown, the app stops, and the spare takes over. Otherwise it would keep
   the lock and save nothing
 - **Health:** the app says that it runs, and separately for `ledger.v1.Ledger` whether it is the writer. A spare is healthy, so
   a rollout does not wait for it
-- **Shutdown:** take no more calls, finish the queue, free the lock
+- **Shutdown:** the server takes no more calls and waits for the answers to those that it has. Then the thread ends and frees the lock
 - **Two writers in a test:** the lock has a number. The app always uses the same one, and only a test can create a second lock with another. So the two-writer
   tests of 18 go on without a switch in the app
 - **A repeat waits for the copy too:** a group that has nothing to save, but answers what was saved before, runs `pg_logical_emit_message(true, 'ledger', '')`

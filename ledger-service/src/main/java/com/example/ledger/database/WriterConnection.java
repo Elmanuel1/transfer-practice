@@ -1,0 +1,103 @@
+package com.example.ledger.database;
+
+import com.example.ledger.exception.NoWriterConnectionException;
+import com.example.transfers.database.Database;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Properties;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.AbstractDataSource;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.stereotype.Component;
+
+/** The one connection that all repositories of this app use. The lock belongs to it, so only the writer can save. */
+@Component
+public class WriterConnection extends AbstractDataSource {
+
+    /** The same in every copy, so that PostgreSQL gives the lock to one of them. */
+    private static final long LOCK = 7001;
+
+    private static final long ASK_AGAIN_MILLIS = 100;
+
+    // A commit waits for the copy of the database, whatever its default is.
+    // A row that someone else has locked fails the group after 2 seconds, and the connection stays.
+    // PostgreSQL ends the connection of a dead machine after about 6 seconds, and so frees the lock.
+    private static final String SETTINGS =
+            """
+            SET synchronous_commit = on;
+            SET lock_timeout = '2s';
+            SET tcp_keepalives_idle = 3;
+            SET tcp_keepalives_interval = 1;
+            SET tcp_keepalives_count = 3;
+            SET tcp_user_timeout = '6s'
+            """;
+
+    private final DriverManagerDataSource server;
+    private final long lock;
+    private volatile @Nullable SingleConnectionDataSource open;
+
+    @Autowired
+    public WriterConnection(DataSourceProperties settings) {
+        this(settings, LOCK);
+    }
+
+    /** Only a test needs another lock, to have two writers at once. */
+    WriterConnection(DataSourceProperties settings, long lock) {
+        Properties properties = new Properties();
+        properties.setProperty("ApplicationName", "ledger-writer");
+        properties.setProperty("connectTimeout", "2");
+        // In seconds. An answer that takes longer is lost, and so is the connection.
+        properties.setProperty("socketTimeout", "5");
+        server = new DriverManagerDataSource(settings.determineUrl(), properties);
+        server.setUsername(settings.determineUsername());
+        server.setPassword(settings.determinePassword());
+        this.lock = lock;
+    }
+
+    /** Opens the connection, and returns when this copy is the writer. */
+    public WriterLock waitForLock() throws InterruptedException {
+        open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
+        boolean taken = false;
+        try {
+            JdbcTemplate jdbc = new JdbcTemplate(this);
+            jdbc.execute(SETTINGS);
+            while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
+                Thread.sleep(ASK_AGAIN_MILLIS);
+            }
+            taken = true;
+            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock);
+        } finally {
+            if (!taken) {
+                close();
+            }
+        }
+    }
+
+    void close() {
+        SingleConnectionDataSource last = open;
+        open = null;
+        if (last != null) {
+            last.destroy();
+        }
+    }
+
+    @Override
+    public Connection getConnection() throws SQLException {
+        SingleConnectionDataSource current = open;
+        if (current == null) {
+            throw new NoWriterConnectionException();
+        }
+        return current.getConnection();
+    }
+
+    @Override
+    public Connection getConnection(String username, String password) throws SQLException {
+        return getConnection();
+    }
+}

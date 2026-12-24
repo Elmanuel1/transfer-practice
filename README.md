@@ -28,7 +28,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
-| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. It speaks gRPC, and no app calls it yet |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one copy writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
