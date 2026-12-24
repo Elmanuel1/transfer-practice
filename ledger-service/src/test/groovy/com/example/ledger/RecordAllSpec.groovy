@@ -10,6 +10,7 @@ import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Payment
 import com.example.ledger.models.ledger.Receiver
 import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.database.Database
@@ -187,19 +188,18 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice) == [100, 40]
     }
 
-    def "what is committed stays, also when the transaction around it is undone"() {
+    def "a group cannot be saved inside a transaction that could still be undone"() {
         given:
         def alice = newAccount(USD: 100)
 
         when:
         database.inTransaction({ tx ->
-            saved(hold('stays', alice, 40))
-            throw new IllegalStateException('undo')
+            saved(hold('inside', alice, 40))
         } as Consumer)
 
         then:
-        thrown(IllegalStateException)
-        idsOf('stays') == ['HOLD']
+        thrown(OpenTransactionException)
+        idsOf('inside') == []
     }
 
     def "a group sees what others commit, whatever the default of the database"() {

@@ -130,7 +130,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `RequestGroup` | `models.ledger` | works out the requests in order, in memory. A later request sees the ones before it. It uses `Bookkeeping` as it is |
 | `Prepared` | `models.ledger` | the result: balances before and after, transactions, refusals, and one answer for each request. Nothing is saved yet |
 | `LedgerRecords` | `models.ledger` | what the ledger has for the transfers of the group: read before, worked out, and compared at the end |
-| `Committed` | `database` | wraps a result. Only `Database` creates one, after the commit, in `commit`, a new method next to `inTransaction`. It always has a transaction of its own, with `READ COMMITTED`, which the checks need |
+| `Committed` | `database` | wraps a result. Only `Database` creates one, after the commit, in `commit`, a new method next to `inTransaction`. It always starts the transaction itself, and throws inside an open one. It uses `READ COMMITTED`, which the checks need |
 | `Columns` | `database` | turns many rows into one array for each column, so that one statement takes a group of any size |
 | `LedgerChangedException` | `exception` | a check found a difference |
 | `WrongRequestException` | `exception` | what the exceptions for a wrong request have in common. `LedgerAnswer.Wrong` carries one |
