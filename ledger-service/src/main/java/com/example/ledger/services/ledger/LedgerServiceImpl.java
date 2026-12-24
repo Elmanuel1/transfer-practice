@@ -35,6 +35,7 @@ class LedgerServiceImpl implements LedgerService {
                 if (first.isPresent()) {
                     return first.get();
                 }
+                step.checkAgainst(ledger.findAllByIds(step.resolvedIds()));
                 Optional<List<AccountBalance>> changed = step.applyTo(locked);
                 if (changed.isEmpty()) {
                     ledger.insertRefusal(tx, step, RefusalReason.INSUFFICIENT_FUNDS);

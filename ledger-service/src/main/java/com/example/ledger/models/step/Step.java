@@ -7,11 +7,16 @@ import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.ledger.LedgerEntry;
 import com.example.transfers.models.ledger.LedgerTransaction;
+import com.example.transfers.models.ledger.LedgerTransactionKind;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What one transfer asks the ledger to do at one moment: all of its transactions, or none. */
 public record Step(String transferId, List<LedgerTransaction> transactions) {
@@ -21,10 +26,43 @@ public record Step(String transferId, List<LedgerTransaction> transactions) {
         if (transactions.isEmpty()) {
             throw new InvalidStepException(Field.TRANSACTIONS, transactions.toString());
         }
+        for (LedgerTransaction transaction : transactions) {
+            boolean startsSomething = transaction.kind() == LedgerTransactionKind.HOLD
+                    || transaction.kind() == LedgerTransactionKind.MOVE;
+            if (startsSomething != (transaction.resolvesId() == null)) {
+                throw new InvalidStepException(Field.RESOLVES_ID, transaction.id());
+            }
+            if (transaction.entries().stream().anyMatch(entry -> entry.amount().signum() == 0)) {
+                throw new InvalidStepException(Field.AMOUNT, transaction.id());
+            }
+        }
     }
 
     public List<String> transactionIds() {
         return transactions.stream().map(LedgerTransaction::id).toList();
+    }
+
+    public List<String> resolvedIds() {
+        return transactions.stream()
+                .map(LedgerTransaction::resolvesId)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    /**
+     * Throws when a transaction does not match what it resolves. Without this check, one transfer could spend money that
+     * is held for another: the balance knows only the sum of all holds.
+     */
+    public void checkAgainst(List<LedgerTransaction> resolved) {
+        Map<String, LedgerTransaction> known = Stream.concat(transactions.stream(), resolved.stream())
+                .collect(Collectors.toMap(LedgerTransaction::id, Function.identity(), (first, second) -> first));
+        for (LedgerTransaction transaction : transactions) {
+            String resolvesId = transaction.resolvesId();
+            if (resolvesId != null
+                    && (!known.containsKey(resolvesId) || !transaction.matches(known.get(resolvesId)))) {
+                throw new InvalidStepException(Field.RESOLVES_ID, resolvesId);
+            }
+        }
     }
 
     public Set<AccountBalanceId> balanceIds() {

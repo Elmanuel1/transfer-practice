@@ -2,10 +2,13 @@ package com.example.ledger.exception;
 
 public class InvalidStepException extends RuntimeException {
 
+    private static final int MAX_LOGGED = 100;
+
     public enum Field {
         TRANSFER_ID,
         TRANSACTIONS,
         TRANSACTION_ID,
+        ENTRIES,
         KIND,
         RESOLVES_ID,
         CURRENCY,
@@ -13,8 +16,9 @@ public class InvalidStepException extends RuntimeException {
         AMOUNT
     }
 
+    // The value comes from outside, so it cannot start a new log line or fill the log.
     public InvalidStepException(Field field, String value) {
-        super("The ledger does not accept the %s '%s'".formatted(field, value));
+        super("The ledger does not accept the %s '%s'".formatted(field, value.substring(0, Math.min(value.length(), MAX_LOGGED)).replaceAll("[^ -~]", "?")));
     }
 
     public InvalidStepException(String transferId, Throwable cause) {

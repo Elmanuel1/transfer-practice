@@ -75,6 +75,7 @@ message ConfirmedStep {
 message Step {
   string transfer_id = 1;
   // In the order in which they apply. There can be several in one currency: 7:CANCEL frees the money that 7:MOVE sends.
+  // At most 10.
   repeated Transaction transactions = 2;
 }
 
@@ -86,7 +87,7 @@ message Transaction {
   optional string resolves_id = 3;
   // An ISO 4217 code, such as USD. It is the currency of every entry.
   string currency = 4;
-  // They add up to zero.
+  // They add up to zero. At most 100.
   repeated Entry entries = 5;
 }
 

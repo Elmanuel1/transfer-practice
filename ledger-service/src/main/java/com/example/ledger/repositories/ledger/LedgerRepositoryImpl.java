@@ -25,6 +25,9 @@ class LedgerRepositoryImpl implements LedgerRepository {
 
     @Override
     public List<LedgerTransaction> findAllByIds(List<String> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
         return jdbc
                 .sql(
                         """

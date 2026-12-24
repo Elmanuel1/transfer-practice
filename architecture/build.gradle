@@ -31,4 +31,4 @@ tasks.register('ledgerTest', Test) {
     systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.step.Step'
 }
 
-tasks.named('check') { dependsOn 'ledgerTest' }
+tasks.named('test') { dependsOn 'ledgerTest' }

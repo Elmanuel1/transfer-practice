@@ -5,6 +5,7 @@ import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,6 +31,26 @@ public record LedgerTransaction(
     public boolean concerns(AccountBalanceId balance) {
         return currency == balance.currency()
                 && entries.stream().map(LedgerEntry::accountId).anyMatch(balance.accountId()::equals);
+    }
+
+    /**
+     * Whether this one matches what it resolves. A post takes exactly what was held, and a cancel releases exactly that.
+     * A reversal gives back at most what was posted, because a fee can stay with us.
+     */
+    public boolean matches(LedgerTransaction resolved) {
+        return Stream.of(this, resolved)
+                .flatMap(transaction -> transaction.entries().stream())
+                .map(entry -> new AccountBalanceId(entry.accountId(), entry.currency()))
+                .allMatch(account -> {
+                    BigDecimal before = resolved.amountFor(account);
+                    BigDecimal now = amountFor(account);
+                    return switch (kind) {
+                        case HOLD, MOVE -> false;
+                        case POST -> now.compareTo(before) == 0;
+                        case CANCEL -> now.add(before).signum() == 0;
+                        case REVERSE -> now.signum() != before.signum() && now.abs().compareTo(before.abs()) <= 0;
+                    };
+                });
     }
 
     public BigDecimal amountFor(AccountBalanceId balance) {

@@ -1,5 +1,6 @@
 package com.example.ledger
 
+import com.example.ledger.exception.InvalidStepException
 import com.example.ledger.generated.Entry
 import com.example.ledger.generated.RecordRequest
 import com.example.ledger.generated.Transaction
@@ -163,7 +164,7 @@ class RecordSpec extends LedgerSpecification {
 
         when: 'the balance is changed and the hold inserted before the tables refuse the second transaction'
         def answer = record(hold((alice): -40, (BANK): 40),
-                transaction('POST', 'HOLD', [exchange_EUR: -1, in_transit_EUR: 1], 'EUR'))
+                transaction('REVERSE', 'HOLD', [(alice): 40, (BANK): -40]))
 
         then:
         answer.reason == REASON_INVALID_REQUEST
@@ -191,14 +192,95 @@ class RecordSpec extends LedgerSpecification {
         'CANCEL' | 40          | 'POST'
     }
 
-    def "more than the hold cannot be posted"() {
+    def "a #kind of #amount cannot follow a hold of 40, also when another transfer holds money"() {
+        given:
+        def alice = newAccount(USD: 100)
+        record(hold((alice): -40, (BANK): 40))
+        def first = transfer
+        transfer = "${first}b"
+        record(hold((alice): -60, (BANK): 60))
+        transfer = first
+
+        expect:
+        record(transaction(kind, 'HOLD', [(alice): amount, (BANK): -amount])).reason == REASON_INVALID_REQUEST
+        balance(alice) == [100, 100]
+
+        where:
+        kind     | amount
+        'POST'   | -41
+        'POST'   | -39
+        'POST'   | 40
+        'CANCEL' | 41
+        'CANCEL' | 30
+        'CANCEL' | -40
+    }
+
+    def "a post cannot send the held money to another account"() {
         given:
         def alice = newAccount(USD: 100)
         record(hold((alice): -40, (BANK): 40))
 
         expect:
-        record(transaction('POST', 'HOLD', [(alice): -41, (BANK): 41])).reason == REASON_INVALID_REQUEST
+        record(transaction('POST', 'HOLD', [(alice): -40, fee_income_USD: 40])).reason == REASON_INVALID_REQUEST
         balance(alice) == [100, 40]
+    }
+
+    def "a reversal can leave the fee with us, but gives back no more than was posted"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def money = [(alice): -41, (BANK): 40, fee_income_USD: 1]
+        record(hold(money))
+        record(transaction('POST', 'HOLD', money))
+
+        expect:
+        record(transaction('REVERSE', 'POST', [(alice): 42, (BANK): -42])).reason == REASON_INVALID_REQUEST
+        record(transaction('REVERSE', 'POST', [(alice): -1, (BANK): 1])).reason == REASON_INVALID_REQUEST
+        record(transaction('REVERSE', 'POST', [(alice): 40, (BANK): -40])).outcome == OUTCOME_RECORDED
+        balance(alice) == [99, 0]
+    }
+
+    def "a step with #problem is not refused for too little money"() {
+        given:
+        def alice = newAccount(USD: 39.99)
+        def step = resolves ? transaction('POST', resolves, [(alice): -40, (BANK): 40])
+                : hold((alice): -40, (BANK): 40, fee_income_USD: 0)
+
+        expect:
+        record(resolves == 'nothing' ? step.toBuilder().clearResolvesId().build() : step).reason == REASON_INVALID_REQUEST
+        jdbc.sql('SELECT COUNT(*) FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(Integer).single() == 0
+
+        where:
+        problem                          | resolves
+        'an amount of zero'              | null
+        'a post that names no hold'      | 'nothing'
+        'a post of a hold that is not there' | 'HOLD'
+    }
+
+    def "a step has at most 10 transactions, each with at most 100 entries"() {
+        given:
+        def many = (1..entries).collectMany { [entry('exchange_EUR', '-1'), entry('in_transit_EUR', '1')] }
+        def steps = (1..transactions).collect { number ->
+            Transaction.newBuilder().setId("$transfer:$number").setKindValue(1).setCurrency('EUR').addAllEntries(many).build()
+        }
+
+        expect:
+        record(steps as Transaction[]).outcome == outcome
+
+        where:
+        transactions | entries || outcome
+        10           | 1       || OUTCOME_RECORDED
+        11           | 1       || OUTCOME_ERROR
+        1            | 50      || OUTCOME_RECORDED
+        1            | 51      || OUTCOME_ERROR
+    }
+
+    def "a wrong value cannot start a new log line or fill the log"() {
+        when:
+        def message = new InvalidStepException(InvalidStepException.Field.TRANSFER_ID, 'a\nb' + 'x' * 5000).message
+
+        then:
+        message.contains('a?bx')
+        message.size() < 200
     }
 
     def "a step that finishes a hold is never refused for good"() {

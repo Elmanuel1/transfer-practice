@@ -21,12 +21,21 @@ final class StepMapper {
     // As many digits as the tables hold. BigDecimal itself would also read 1E+999999999, and run out of memory.
     private static final Pattern AMOUNT = Pattern.compile("-?[0-9]{1,16}(\\.[0-9]{1,3})?");
 
+    private static final int MAX_TRANSACTIONS = 10;
+    private static final int MAX_ENTRIES = 100;
+
     private StepMapper() {}
 
     static Step toStep(com.example.ledger.generated.Step step) {
         String transferId = checked(Field.TRANSFER_ID, step.getTransferId(), ID);
+        if (step.getTransactionsCount() > MAX_TRANSACTIONS) {
+            throw new InvalidStepException(Field.TRANSACTIONS, String.valueOf(step.getTransactionsCount()));
+        }
         List<LedgerTransaction> transactions = new ArrayList<>();
         for (Transaction transaction : step.getTransactionsList()) {
+            if (transaction.getEntriesCount() > MAX_ENTRIES) {
+                throw new InvalidStepException(Field.ENTRIES, String.valueOf(transaction.getEntriesCount()));
+            }
             Currency currency = Arrays.stream(Currency.values())
                     .filter(known -> known.name().equals(transaction.getCurrency()))
                     .findFirst()
