@@ -47,10 +47,10 @@ class LedgerContractSpec extends Specification {
         Kind.values()*.name() - ['UNRECOGNIZED', 'KIND_UNSPECIFIED'] == LedgerTransactionKind.values().collect { "KIND_$it".toString() }
     }
 
-    def "a transaction that resolves nothing can be told from one with an empty id"() {
+    def "a transaction without a parent can be told from one with an empty id"() {
         expect:
-        !Transaction.newBuilder().setId('7:HOLD').build().hasResolvesId()
-        Transaction.newBuilder().setId('7:POST').setResolvesId('7:HOLD').build().hasResolvesId()
+        !Transaction.newBuilder().setId('7:HOLD').build().hasParentLedgerTransactionId()
+        Transaction.newBuilder().setId('7:POST').setParentLedgerTransactionId('7:HOLD').build().hasParentLedgerTransactionId()
     }
 
     def "an outcome that this version does not know, or that is missing, can be told from every real one"() {

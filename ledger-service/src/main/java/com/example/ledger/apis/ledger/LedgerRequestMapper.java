@@ -56,7 +56,7 @@ final class LedgerRequestMapper {
                     checked(Field.TRANSACTION_ID, transaction.getId(), ID),
                     transferId,
                     kind,
-                    transaction.hasResolvesId() ? checked(Field.RESOLVES_ID, transaction.getResolvesId(), ID) : null,
+                    transaction.hasParentLedgerTransactionId() ? checked(Field.PARENT_LEDGER_TRANSACTION_ID, transaction.getParentLedgerTransactionId(), ID) : null,
                     currency,
                     transaction.getEntriesList().stream()
                             .map(entry -> new LedgerEntry(

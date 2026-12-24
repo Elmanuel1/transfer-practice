@@ -10,7 +10,7 @@ public class InvalidLedgerRequestException extends RuntimeException {
         TRANSACTION_ID,
         ENTRIES,
         KIND,
-        RESOLVES_ID,
+        PARENT_LEDGER_TRANSACTION_ID,
         CURRENCY,
         ACCOUNT_ID,
         AMOUNT

@@ -38,7 +38,7 @@ class LedgerServiceImpl implements LedgerService {
                 if (first.isPresent()) {
                     return first.get();
                 }
-                request.checkAgainst(ledger.findAllByIds(request.resolvedIds()));
+                request.checkAgainst(ledger.findAllByIds(request.parentIds()));
                 if (!request.senderHasEnough(locked)) {
                     ledger.insertRefusal(tx, request, RefusalReason.INSUFFICIENT_FUNDS);
                     log.info("Refused {}, there is too little money", request.transactionIds());

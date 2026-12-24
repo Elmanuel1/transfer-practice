@@ -117,7 +117,7 @@ public final class TransferMovement {
     private static List<LedgerTransaction> transactions(
             Transfer transfer,
             LedgerTransactionKind kind,
-            @Nullable LedgerTransactionKind resolves,
+            @Nullable LedgerTransactionKind parent,
             List<LedgerEntry> entries) {
         Currency home = transfer.order().currency();
         Map<Currency, Map<String, BigDecimal>> byCurrency = entries.stream()
@@ -138,7 +138,7 @@ public final class TransferMovement {
                         transfer.id() + ":" + kind + suffix,
                         transfer.id(),
                         kind,
-                        resolves == null ? null : transfer.id() + ":" + resolves + suffix,
+                        parent == null ? null : transfer.id() + ":" + parent + suffix,
                         currency,
                         moved));
             }

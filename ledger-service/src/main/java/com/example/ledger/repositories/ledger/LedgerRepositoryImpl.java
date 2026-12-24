@@ -31,7 +31,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
         return jdbc
                 .sql(
                         """
-                        SELECT t.id, t.transfer_id, t.kind, t.resolves_id, e.account_id, e.amount, e.currency
+                        SELECT t.id, t.transfer_id, t.kind, t.parent_ledger_transaction_id, e.account_id, e.amount, e.currency
                         FROM ledger_transactions t
                         JOIN ledger_entries e ON e.ledger_transaction_id = t.id
                         WHERE t.id IN (:ids)
@@ -44,7 +44,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                                     row.getString("id"),
                                     row.getString("transfer_id"),
                                     LedgerTransactionKind.valueOf(row.getString("kind")),
-                                    row.getString("resolves_id"),
+                                    row.getString("parent_ledger_transaction_id"),
                                     currency),
                             new LedgerEntry(
                                     row.getString("account_id"), currency.exact(row.getBigDecimal("amount")), currency));
@@ -59,7 +59,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         found.getKey().id(),
                         found.getKey().transferId(),
                         found.getKey().kind(),
-                        found.getKey().resolvesId(),
+                        found.getKey().parentLedgerTransactionId(),
                         found.getKey().currency(),
                         found.getValue()))
                 .toList();
@@ -77,13 +77,13 @@ class LedgerRepositoryImpl implements LedgerRepository {
     @Override
     public void insertAll(DbTransaction tx, List<LedgerTransaction> transactions) {
         batch.batchUpdate(
-                "INSERT INTO ledger_transactions (id, transfer_id, kind, resolves_id) VALUES (?, ?, ?, ?)",
+                "INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)",
                 transactions.stream()
                         .map(transaction -> new Object[] {
                             transaction.id(),
                             transaction.transferId(),
                             transaction.kind().name(),
-                            transaction.resolvesId()
+                            transaction.parentLedgerTransactionId()
                         })
                         .toList());
         batch.batchUpdate(
@@ -107,5 +107,5 @@ class LedgerRepositoryImpl implements LedgerRepository {
     private record EntryRow(Header header, LedgerEntry entry) {}
 
     private record Header(
-            String id, String transferId, LedgerTransactionKind kind, @Nullable String resolvesId, Currency currency) {}
+            String id, String transferId, LedgerTransactionKind kind, @Nullable String parentLedgerTransactionId, Currency currency) {}
 }

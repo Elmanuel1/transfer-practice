@@ -32,7 +32,7 @@ class LedgerTablesSpec extends LedgerSpecification {
         'FEE_INCOME' | null
     }
 
-    def "a transaction cannot resolve one of another transfer"() {
+    def "a transaction cannot have a parent of another transfer"() {
         given:
         insert('other:HOLD', 'other', 'HOLD', null)
 
@@ -62,8 +62,8 @@ class LedgerTablesSpec extends LedgerSpecification {
         thrown(DataIntegrityViolationException)
     }
 
-    private void insert(String id, String transferId, String kind, String resolves) {
-        jdbc.sql('INSERT INTO ledger_transactions (id, transfer_id, kind, resolves_id) VALUES (?, ?, ?, ?)')
-                .params(id, transferId, kind, resolves).update()
+    private void insert(String id, String transferId, String kind, String parent) {
+        jdbc.sql('INSERT INTO ledger_transactions (id, transfer_id, kind, parent_ledger_transaction_id) VALUES (?, ?, ?, ?)')
+                .params(id, transferId, kind, parent).update()
     }
 }

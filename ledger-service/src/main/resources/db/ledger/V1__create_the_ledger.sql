@@ -22,22 +22,23 @@ CREATE TABLE balances (
     CONSTRAINT only_customers_store_a_balance FOREIGN KEY (account_id, account_kind) REFERENCES accounts (id, kind)
 );
 
--- resolves_id is unique, so a hold is posted or cancelled once, and a post is reversed once. The database works out
--- resolved_kind, and the foreign key on it checks that a transaction resolves one of the same transfer and the right kind.
+-- parent_ledger_transaction_id is unique, so a hold is posted or cancelled once, and a post is reversed once. The
+-- database works out parent_kind, and the foreign key on it checks that the parent is of the same transfer and the right
+-- kind.
 CREATE TABLE ledger_transactions (
-    id            VARCHAR(80) PRIMARY KEY,
-    transfer_id   VARCHAR(64) NOT NULL,
-    kind          VARCHAR(16) NOT NULL,
-    resolves_id   VARCHAR(80),
-    resolved_kind VARCHAR(16)
+    id                           VARCHAR(80) PRIMARY KEY,
+    transfer_id                  VARCHAR(64) NOT NULL,
+    kind                         VARCHAR(16) NOT NULL,
+    parent_ledger_transaction_id VARCHAR(80),
+    parent_kind                  VARCHAR(16)
         GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN 'HOLD' WHEN kind = 'REVERSE' THEN 'POST' END) ${stored},
-    created_at    TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at                   TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT known_kind CHECK (kind IN ('HOLD', 'POST', 'CANCEL', 'REVERSE', 'MOVE')),
-    CONSTRAINT resolves_what_its_kind_says CHECK ((kind IN ('HOLD', 'MOVE')) = (resolves_id IS NULL)),
-    CONSTRAINT resolved_once UNIQUE (resolves_id),
+    CONSTRAINT parent_fits_the_kind CHECK ((kind IN ('HOLD', 'MOVE')) = (parent_ledger_transaction_id IS NULL)),
+    CONSTRAINT one_child_only UNIQUE (parent_ledger_transaction_id),
     CONSTRAINT one_id_transfer_and_kind UNIQUE (id, transfer_id, kind),
-    CONSTRAINT resolves_the_same_transfer
-        FOREIGN KEY (resolves_id, transfer_id, resolved_kind) REFERENCES ledger_transactions (id, transfer_id, kind)
+    CONSTRAINT parent_of_the_same_transfer
+        FOREIGN KEY (parent_ledger_transaction_id, transfer_id, parent_kind) REFERENCES ledger_transactions (id, transfer_id, kind)
 );
 
 CREATE TABLE ledger_entries (

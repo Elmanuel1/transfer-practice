@@ -7,7 +7,7 @@ import java.util.List;
 
 public interface LedgerRepository {
 
-    /** Keeps the order of the list: a transaction must come after the one it resolves. */
+    /** Keeps the order of the list: a transaction must come after its parent. */
     void insertAll(DbTransaction tx, List<LedgerTransaction> transactions);
 
     /** Leaves out holds and cancelled holds, which never change the posted balance. */

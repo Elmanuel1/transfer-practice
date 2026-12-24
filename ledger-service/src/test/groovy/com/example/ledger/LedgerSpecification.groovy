@@ -68,11 +68,11 @@ abstract class LedgerSpecification extends Specification {
         transaction('HOLD', null, amounts)
     }
 
-    Transaction transaction(String kind, String resolves, Map<String, Object> amounts, String currency = 'USD') {
+    Transaction transaction(String kind, String parent, Map<String, Object> amounts, String currency = 'USD') {
         def suffix = currency == 'USD' ? '' : ":$currency"
         def built = Transaction.newBuilder().setId("$transfer:$kind$suffix").setKind(Kind.valueOf("KIND_$kind")).setCurrency(currency)
-        if (resolves) {
-            built.setResolvesId("$transfer:$resolves$suffix")
+        if (parent) {
+            built.setParentLedgerTransactionId("$transfer:$parent$suffix")
         }
         amounts.each { account, amount ->
             built.addEntries(Entry.newBuilder().setAccountId(account).setAmount(amount.toString()))

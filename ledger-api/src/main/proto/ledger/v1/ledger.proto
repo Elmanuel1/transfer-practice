@@ -80,7 +80,7 @@ message Transaction {
   string id = 1;
   Kind kind = 2;
   // The transaction that this one finishes or takes back, such as the HOLD of a POST.
-  optional string resolves_id = 3;
+  optional string parent_ledger_transaction_id = 3;
   // An ISO 4217 code, such as USD. It is the currency of every entry.
   string currency = 4;
   // They add up to zero. At most 100.

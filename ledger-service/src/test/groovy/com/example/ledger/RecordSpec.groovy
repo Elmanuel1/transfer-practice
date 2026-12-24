@@ -31,8 +31,8 @@ class RecordSpec extends LedgerSpecification {
         this.balance(alice) == [100, 40]
 
         when:
-        def answers = requests.collect { kind, resolves, sign ->
-            record(transaction(kind, resolves, [(alice): 40 * sign, (BANK): -40 * sign])).outcome
+        def answers = requests.collect { kind, parent, sign ->
+            record(transaction(kind, parent, [(alice): 40 * sign, (BANK): -40 * sign])).outcome
         }
 
         then:
@@ -301,15 +301,15 @@ class RecordSpec extends LedgerSpecification {
     def "a request with #problem is not refused for too little money"() {
         given:
         def alice = newAccount(USD: 39.99)
-        def request = resolves ? transaction('POST', resolves, [(alice): -40, (BANK): 40])
+        def request = parent ? transaction('POST', parent, [(alice): -40, (BANK): 40])
                 : hold((alice): -40, (BANK): 40, fee_income_USD: 0)
 
         expect:
-        record(resolves == 'nothing' ? request.toBuilder().clearResolvesId().build() : request).reason == REASON_INVALID_REQUEST
+        record(parent == 'nothing' ? request.toBuilder().clearParentLedgerTransactionId().build() : request).reason == REASON_INVALID_REQUEST
         jdbc.sql('SELECT COUNT(*) FROM refused_transactions WHERE transfer_id = ?').param(transfer).query(Integer).single() == 0
 
         where:
-        problem                          | resolves
+        problem                          | parent
         'an amount of zero'              | null
         'a post that names no hold'      | 'nothing'
         'a post of a hold that is not there' | 'HOLD'
@@ -383,7 +383,7 @@ class RecordSpec extends LedgerSpecification {
         'an amount of zero'                 | { it.addEntries(entry('fee_income_USD', '0')) }
         'an account without an id'          | { it.setEntries(1, entry('', '40')) }
         'a zero byte in an id'              | { it.setId('a\u0000b') }
-        'a hold that resolves something'    | { it.setResolvesId('x') }
+        'a hold that has a parent'          | { it.setParentLedgerTransactionId('x') }
     }
 
     def "a request with #problem is an invalid request"() {

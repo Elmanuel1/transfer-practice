@@ -29,8 +29,8 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
         for (LedgerTransaction transaction : transactions) {
             boolean startsSomething = transaction.kind() == LedgerTransactionKind.HOLD
                     || transaction.kind() == LedgerTransactionKind.MOVE;
-            if (startsSomething != (transaction.resolvesId() == null)) {
-                throw new InvalidLedgerRequestException(Field.RESOLVES_ID, transaction.id());
+            if (startsSomething != (transaction.parentLedgerTransactionId() == null)) {
+                throw new InvalidLedgerRequestException(Field.PARENT_LEDGER_TRANSACTION_ID, transaction.id());
             }
             if (transaction.entries().stream().anyMatch(entry -> entry.amount().signum() == 0)) {
                 throw new InvalidLedgerRequestException(Field.AMOUNT, transaction.id());
@@ -42,25 +42,25 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
         return transactions.stream().map(LedgerTransaction::id).toList();
     }
 
-    public List<String> resolvedIds() {
+    public List<String> parentIds() {
         return transactions.stream()
-                .map(LedgerTransaction::resolvesId)
+                .map(LedgerTransaction::parentLedgerTransactionId)
                 .filter(Objects::nonNull)
                 .toList();
     }
 
     /**
-     * Throws when a transaction does not match what it resolves. Without this check, one transfer could spend money that
+     * Throws when a transaction does not match its parent. Without this check, one transfer could spend money that
      * is held for another: the balance knows only the sum of all holds.
      */
-    public void checkAgainst(List<LedgerTransaction> resolved) {
-        Map<String, LedgerTransaction> known = Stream.concat(transactions.stream(), resolved.stream())
+    public void checkAgainst(List<LedgerTransaction> parents) {
+        Map<String, LedgerTransaction> known = Stream.concat(transactions.stream(), parents.stream())
                 .collect(Collectors.toMap(LedgerTransaction::id, Function.identity(), (first, second) -> first));
         for (LedgerTransaction transaction : transactions) {
-            String resolvesId = transaction.resolvesId();
-            if (resolvesId != null
-                    && (!known.containsKey(resolvesId) || !transaction.matches(known.get(resolvesId)))) {
-                throw new InvalidLedgerRequestException(Field.RESOLVES_ID, resolvesId);
+            String parentId = transaction.parentLedgerTransactionId();
+            if (parentId != null
+                    && (!known.containsKey(parentId) || !transaction.matches(known.get(parentId)))) {
+                throw new InvalidLedgerRequestException(Field.PARENT_LEDGER_TRANSACTION_ID, parentId);
             }
         }
     }
@@ -96,7 +96,7 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
             newBalances(balances);
             return true;
         } catch (InsufficientFundsException tooLittle) {
-            if (transactions.stream().anyMatch(transaction -> transaction.resolvesId() != null)) {
+            if (transactions.stream().anyMatch(transaction -> transaction.parentLedgerTransactionId() != null)) {
                 throw new InvalidLedgerRequestException(transferId, tooLittle);
             }
             return false;
@@ -119,7 +119,7 @@ public record LedgerRequest(String transferId, List<LedgerTransaction> transacti
                         transaction.id(),
                         transaction.transferId(),
                         transaction.kind(),
-                        transaction.resolvesId(),
+                        transaction.parentLedgerTransactionId(),
                         transaction.currency(),
                         transaction.entries().stream()
                                 .sorted(Comparator.comparing(LedgerEntry::accountId).thenComparing(LedgerEntry::amount))
