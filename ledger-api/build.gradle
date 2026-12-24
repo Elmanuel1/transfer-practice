@@ -7,6 +7,11 @@ plugins {
 dependencies {
     api libs.grpc.protobuf
     api libs.grpc.stub
+    constraints {
+        api(libs.guava) {
+            because 'gRPC brings 33.6.0, which has CVE-2026-102554'
+        }
+    }
 
     testImplementation project(':ledger-model')
 }
