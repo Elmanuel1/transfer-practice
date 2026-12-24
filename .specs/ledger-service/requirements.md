@@ -45,7 +45,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
 | L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
-| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. The one exception, from 19 on, is two first requests that name other senders or currencies, see the accepted risk in [19](plan.md#19-one-writer). | 18 |
+| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18 |
 | L36 | While a copy of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
 | L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
 | L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |

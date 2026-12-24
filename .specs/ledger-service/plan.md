@@ -179,13 +179,14 @@ Points are an estimate, with 4 as the most for one pull request.
 - **A repeat waits for the copy too:** a group that has nothing to save, but answers what was saved before, runs `pg_logical_emit_message(true, 'ledger', '')`
   before its commit. PostgreSQL then waits as for a payment, see [the database](decisions.md#the-database-of-the-ledger). With one server it waits only for its own disk.
   An error that comes from what is saved, such as other amounts, does not need it, because it moves nothing on
-- **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. **Accepted risk:** two writers by mistake, and at the same moment two
-  first requests of one transfer with other senders or currencies, which the transfer service never sends. The checks of 18 do not see those,
-  because they touch no balance in common. Tested without this lock, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
-  transfers, and two writers in 149 of 8,466. Signal: the sum of `ledger.writer.active` is over 1
+- **Removes the lock of a transfer:** the queue makes all requests take turns, so nobody is left to wait for. The lock of the writer now stops
+  two first requests of one transfer with other senders or currencies. PostgreSQL gives it to one connection only, and that same connection saves. So a second copy, started by
+  mistake, cannot save. The checks of 18 alone do not see such a pair, because it touches no balance in common. Tested without the lock of a transfer, with a hold in USD and a payment in EUR of one transfer at once: one writer took money twice in 0 of 20,004
+  transfers, and two writers whose own lock was switched off in 149 of 8,466
+- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the copy. PostgreSQL gives one when someone cancels the wait
 - **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
 - **Tests:** the race tests of 3, through the queue; two copies, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a shutdown with a full queue; two groups while one is saved
+  and after a save; a full queue; a call that joins while the lock is lost; a thread that ends; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled; a shutdown with a full queue; two groups while one is saved
 
 ### 20. Remember the balances
 
@@ -252,9 +253,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Failures:** the writer is killed; its connection is cut; the database stops for 10 seconds
 - **A lost database**, with `synchronous_standby_names` set: the copy stops receiving, the first server is killed 2 seconds later, and the copy takes over with
   the setting emptied. In those 2 seconds no caller is told that a payment is recorded. None that a caller was told of may be missing, and the writer finds
-  the new server and saves again. Another case: a payment waits while the copy is away, the first server restarts, and the payment is repeated. It is not answered until the copy is back. Without
-  the mark it is answered at once, or the test proves nothing. The same case without the
-  setting must lose some, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
+  the new server and saves again. The same case without the
+  setting must lose some, or the test proves nothing. Another case: a payment waits while the copy is away, the first server restarts, and the payment is repeated. It is
+  not answered until the copy is back. Without the mark it is answered at once, or the test proves nothing. A third case: the copy stops, payments wait, and go on when it is back
 - **Not covered:** separate machines, the network between them, and which of two copies takes over
 
 ### 4. Ledger service: confirm
@@ -404,8 +405,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
 - **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
   its connections, the writer still gets one
-- **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the reader
-  is 50, which is enough for 10 copies. More copies need a higher one, or the new copy is refused
+- **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the writer
+  has room for two copies, a rollout, and a connection that is still waiting for the copy. That of the reader is 50, which is enough for 10 copies. More copies need a higher one, or the new copy is refused
 
 | User | Read | Write |
 |---|---|---|
