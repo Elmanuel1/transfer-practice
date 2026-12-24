@@ -14,6 +14,24 @@ class LedgerTablesSpec extends LedgerSpecification {
                 }*.toString() as Set
     }
 
+    def "each account of our own has the currency that its name ends with"() {
+        expect:
+        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER' AND id NOT LIKE '%' || currency").query(String).list() == []
+    }
+
+    def "#kind with the currency #currency is not an account"() {
+        when:
+        jdbc.sql('INSERT INTO accounts (id, kind, currency) VALUES (?, ?, ?)').params('wrong', kind, currency).update()
+
+        then:
+        thrown(DataIntegrityViolationException)
+
+        where:
+        kind         | currency
+        'CUSTOMER'   | 'USD'
+        'FEE_INCOME' | null
+    }
+
     def "a transaction cannot resolve one of another transfer"() {
         given:
         insert('other:HOLD', 'other', 'HOLD', null)

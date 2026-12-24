@@ -1,8 +1,11 @@
 -- Who holds an account is known by the transfer service. The ledger knows the id, and whether it stores a balance.
+-- An account of our own is for one currency. A customer has a balance for each currency instead.
 CREATE TABLE accounts (
-    id   VARCHAR(64) PRIMARY KEY,
-    kind VARCHAR(16) NOT NULL,
+    id       VARCHAR(64) PRIMARY KEY,
+    kind     VARCHAR(16) NOT NULL,
+    currency CHAR(3),
     CONSTRAINT known_account_kind CHECK (kind IN ('CUSTOMER', 'BANK_CLEARING', 'IN_TRANSIT', 'FEE_INCOME', 'EXCHANGE')),
+    CONSTRAINT only_our_own_accounts_have_one_currency CHECK ((kind = 'CUSTOMER') = (currency IS NULL)),
     CONSTRAINT one_id_and_kind UNIQUE (id, kind)
 );
 
@@ -57,8 +60,8 @@ CREATE TABLE refused_transactions (
 );
 
 -- Our own accounts, one for each currency, and for each bank its own clearing accounts.
-INSERT INTO accounts (id, kind)
-SELECT names.prefix || currencies.code, names.kind
+INSERT INTO accounts (id, kind, currency)
+SELECT names.prefix || currencies.code, names.kind, currencies.code
 FROM (VALUES ('bank_clearing_PARTNER_', 'BANK_CLEARING'),
              ('bank_clearing_NORTH_', 'BANK_CLEARING'),
              ('in_transit_', 'IN_TRANSIT'),

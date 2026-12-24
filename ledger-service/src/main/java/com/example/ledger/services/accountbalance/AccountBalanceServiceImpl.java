@@ -21,12 +21,11 @@ class AccountBalanceServiceImpl implements AccountBalanceService {
     public List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids) {
         List<AccountBalance> locked = balances.findAllForUpdate(tx, ids);
         Set<AccountBalanceId> stored = locked.stream().map(AccountBalance::id).collect(Collectors.toSet());
-        Set<String> unknown = ids.stream()
+        Set<AccountBalanceId> unknown = ids.stream()
                 .filter(id -> !stored.contains(id))
-                .map(AccountBalanceId::accountId)
                 .collect(Collectors.toSet());
         if (!unknown.isEmpty()) {
-            unknown.removeAll(balances.findOurOwnAccountIds(Set.copyOf(unknown)));
+            unknown.removeAll(balances.findOurOwnAccounts(Set.copyOf(unknown)));
         }
         if (!unknown.isEmpty()) {
             throw new UnknownAccountException(unknown);

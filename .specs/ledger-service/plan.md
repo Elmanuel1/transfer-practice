@@ -76,6 +76,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Address:** the app listens on `127.0.0.1` until it has encryption and a login. A deployment sets another address
 - **Holds stay apart:** a `POST` takes exactly what its `HOLD` holds, a `CANCEL` releases exactly that, and a `REVERSE`
   gives back at most what its `POST` took. Otherwise one transfer could spend money that is held for another
+- **One currency:** each account of our own has a currency, and an entry in another one is an unknown account. A customer
+  has a balance for each currency instead
 - **Size:** a step has at most 10 transactions, each with at most 100 entries
 - **Too little money** is a refusal only for a step that takes money. A step that finishes a hold gets an error instead,
   so a wrong amount can never block it for good

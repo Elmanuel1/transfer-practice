@@ -28,11 +28,7 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
                         ORDER BY account_id, currency
                         FOR UPDATE
                         """)
-                .param(
-                        "ids",
-                        ids.stream()
-                                .map(id -> new Object[] {id.accountId(), id.currency().name()})
-                                .toList())
+                .param("ids", rows(ids))
                 .query((row, rowNumber) -> new AccountBalance(
                         new AccountBalanceId(row.getString("account_id"), Currency.valueOf(row.getString("currency"))),
                         row.getBigDecimal("posted_balance"),
@@ -41,10 +37,11 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
     }
 
     @Override
-    public Set<String> findOurOwnAccountIds(Set<String> accountIds) {
-        return jdbc.sql("SELECT id FROM accounts WHERE id IN (:ids) AND kind <> 'CUSTOMER'")
-                .param("ids", accountIds)
-                .query((row, rowNumber) -> row.getString("id"))
+    public Set<AccountBalanceId> findOurOwnAccounts(Set<AccountBalanceId> ids) {
+        return jdbc.sql("SELECT id, currency FROM accounts WHERE (id, currency) IN (:ids)")
+                .param("ids", rows(ids))
+                .query((row, rowNumber) ->
+                        new AccountBalanceId(row.getString("id"), Currency.valueOf(row.getString("currency"))))
                 .set();
     }
 
@@ -57,5 +54,11 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
                             balance.posted(), balance.held(), balance.id().accountId(), balance.currency().name()
                         })
                         .toList());
+    }
+
+    private static List<Object[]> rows(Set<AccountBalanceId> ids) {
+        return ids.stream()
+                .map(id -> new Object[] {id.accountId(), id.currency().name()})
+                .toList();
     }
 }

@@ -158,6 +158,16 @@ class RecordSpec extends LedgerSpecification {
         'a customer without a balance in dollars'  | null
     }
 
+    def "euros cannot be recorded on our dollar account"() {
+        when:
+        def answer = record(transaction('HOLD', null, [exchange_USD: -40, in_transit_EUR: 40], 'EUR'))
+
+        then:
+        answer.outcome == OUTCOME_ERROR
+        answer.reason == REASON_UNKNOWN_ACCOUNT
+        recorded() == []
+    }
+
     def "a step that fails halfway leaves nothing behind"() {
         given:
         def alice = newAccount(USD: 100)

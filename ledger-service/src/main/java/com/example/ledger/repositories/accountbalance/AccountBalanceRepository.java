@@ -14,8 +14,8 @@ public interface AccountBalanceRepository {
      */
     List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids);
 
-    /** Which of these are accounts of our own, whose balance is not stored. */
-    Set<String> findOurOwnAccountIds(Set<String> accountIds);
+    /** Which of these are accounts of our own in their own currency. Their balance is not stored. */
+    Set<AccountBalanceId> findOurOwnAccounts(Set<AccountBalanceId> ids);
 
     void updateAll(DbTransaction tx, List<AccountBalance> balances);
 }

@@ -320,7 +320,7 @@ same answers in both places:
 
 ## Data
 
-- **Ledger database:** `accounts(id, kind)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
+- **Ledger database:** `accounts(id, kind, currency)`, `balances`, `ledger_transactions` and `ledger_entries`, with the constraints
   they have today, and `refused_transactions(id, transfer_id, reason)`. The primary key is the ledger transaction id.
 - **Transfer database:** two new columns on `transfers`. `waiting_step` is empty when nothing is waiting.
   `waiting_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
