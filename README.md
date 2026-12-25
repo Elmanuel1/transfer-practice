@@ -46,8 +46,8 @@ its own, and creates its tables. It has no login and no encryption yet, so it li
 ## The transfer database
 
 The image in `flyway/transfers` creates and changes the tables, and exits. It is the official Flyway image with the SQL
-files of this database. It takes `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`. `ledger-service` has a database of
-its own, which this image never touches.
+files of this database, and without the parts for other databases. It takes `FLYWAY_URL`, `FLYWAY_USER` and
+`FLYWAY_PASSWORD`. `ledger-service` has a database of its own, which this image never touches.
 
 The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
 migration. So two rules hold for every change of the tables:
@@ -94,6 +94,13 @@ table is deployed after that.
 | A production file over 200 lines | `gradle/file-size.gradle` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |
 | Unused imports, trailing whitespace | `gradle/spotless.gradle` |
+
+## The security scan
+
+`.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
+libraries the apps ship and the image of the migrations, every day and when a pull request changes one of them. It is not
+part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
+library, or a newer Flyway image in `flyway/transfers/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 
