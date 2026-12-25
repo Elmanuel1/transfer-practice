@@ -41,20 +41,26 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
 
-  transfer-migrations-image:
+  migrations-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [transfers, ledger]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build the image
-        run: docker build -t transfer-migrations flyway/transfers
+        run: docker build -t migrations -f flyway/Dockerfile "flyway/$DATABASE"
+        env:
+          DATABASE: ${{ matrix.database }}
 
       - name: Scan the image for vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: transfer-migrations
+          image-ref: migrations
           scanners: vuln
           severity: CRITICAL,HIGH
           ignore-unfixed: true

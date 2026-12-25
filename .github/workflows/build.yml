@@ -38,6 +38,10 @@ jobs:
           TEST_REDIS_URL: redis://localhost:6379
 
   migrations:
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [transfers, ledger]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -50,24 +54,25 @@ jobs:
     env:
       PGHOST: localhost
       PGUSER: postgres
-      FLYWAY_URL: jdbc:postgresql://localhost:5432/transfers
-      FLYWAY_USER: transfer_migrations
+      FLYWAY_URL: jdbc:postgresql://localhost:5432/${{ matrix.database }}
+      FLYWAY_USER: owner_of_tables
+      DATABASE: ${{ matrix.database }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build the image
-        run: docker build -t transfer-migrations flyway/transfers
+        run: docker build -t migrations -f flyway/Dockerfile "flyway/$DATABASE"
 
       - name: Create an empty database and its owner
         run: |
-          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE transfer_migrations LOGIN'
-          psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE transfers OWNER transfer_migrations'
+          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE owner_of_tables LOGIN'
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DATABASE OWNER owner_of_tables"
 
       - name: Create the tables, and change nothing the second time
         run: |
-          migrate() { docker run --rm --network host -e FLYWAY_URL -e FLYWAY_USER transfer-migrations; }
-          applied() { psql -v ON_ERROR_STOP=1 -d transfers -tAc 'SELECT count(*) FROM flyway_schema_history WHERE success'; }
+          migrate() { docker run --rm --network host -e FLYWAY_URL -e FLYWAY_USER migrations; }
+          applied() { psql -v ON_ERROR_STOP=1 -d "$DATABASE" -tAc 'SELECT count(*) FROM flyway_schema_history WHERE success'; }
           migrate
-          test "$(applied)" = "$(ls flyway/transfers/*.sql | wc -l)"
+          test "$(applied)" = "$(ls flyway/"$DATABASE"/*.sql | wc -l)"
           migrate
-          test "$(applied)" = "$(ls flyway/transfers/*.sql | wc -l)"
+          test "$(applied)" = "$(ls flyway/"$DATABASE"/*.sql | wc -l)"

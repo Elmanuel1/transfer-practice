@@ -404,6 +404,7 @@ class RecordAllSpec extends LedgerSpecification {
         given: 'a trigger that gives the warning when the commit has begun'
         def table = "warned_${UUID.randomUUID().toString().replace('-', '')}".toString()
         jdbc.sql("CREATE TABLE $table (id INT)".toString()).update()
+        jdbc.sql("GRANT INSERT ON $table TO $LedgerDatabase.APP".toString()).update()
         jdbc.sql("""CREATE FUNCTION ${table}_warn() RETURNS trigger LANGUAGE plpgsql AS
                     'BEGIN RAISE WARNING USING ERRCODE = ''$code'', MESSAGE = ''from the commit''; RETURN NULL; END'""".toString()).update()
         jdbc.sql("""CREATE CONSTRAINT TRIGGER warn AFTER INSERT ON $table DEFERRABLE INITIALLY DEFERRED

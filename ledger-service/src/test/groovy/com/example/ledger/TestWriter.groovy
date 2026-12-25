@@ -9,7 +9,6 @@ import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.accountbalance.AccountBalanceService
 import com.example.ledger.services.ledger.LedgerService
-import com.example.transfers.database.PostgresServer
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -27,7 +26,7 @@ class TestWriter implements AutoCloseable {
     final WriterConnection connection
     final WriterLock lock
 
-    TestWriter(long number, String url = PostgresServer.url()) {
+    TestWriter(long number, String url = LedgerDatabase.url()) {
         this.number = number
         def settings = new DataSourceProperties(url: url)
         connection = new WriterConnection(settings, LIMITS, number)

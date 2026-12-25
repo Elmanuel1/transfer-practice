@@ -48,6 +48,7 @@ class WriterSpec extends LedgerSpecification {
 
     def setup() {
         JDBC.sql("CREATE DATABASE $name").update()
+        LedgerDatabase.createTables(name)
         dataSource = PostgresServer.dataSource(name)
         jdbc = JdbcClient.create(dataSource)
     }
@@ -363,23 +364,28 @@ class WriterSpec extends LedgerSpecification {
     def "the login and the driver are settings, and no password is needed in them"() {
         given: 'a user that PostgreSQL asks for a password'
         def user = PostgresServer.USER_WITH_PASSWORD
-        jdbc.sql("CREATE ROLE $user SUPERUSER LOGIN PASSWORD 'made-at-login'").update()
+        jdbc.sql("CREATE ROLE $user LOGIN PASSWORD 'made-at-login' IN ROLE $LedgerDatabase.APP").update()
         def address = url(PostgresServer.port).replaceFirst(/[?].*/, '')
         def login = "$address?authenticationPluginClassName=$PasswordAtLogin.name".toString()
         def (asked, opened) = [PasswordAtLogin.ASKED.get(), OtherDriver.OPENED.get()]
 
         when: 'nothing makes the password'
-        def (refused, _) = started(address, "--spring.datasource.username=$user")
+        new WriterConnection(new DataSourceProperties(url: address, username: user), TestWriter.LIMITS, 1).waitForLock()
+
+        then:
+        def refused = thrown(CannotGetJdbcConnectionException)
+        refused.rootCause.SQLState == '08004'
+
+        when: 'the driver makes it'
         def lock = new WriterConnection(
                 new DataSourceProperties(url: login, username: user, driverClassName: OtherDriver.name), TestWriter.LIMITS, 1).waitForLock()
 
         then:
-        refused != null
         lock.held
         PasswordAtLogin.ASKED.get() > asked
         OtherDriver.OPENED.get() == opened + 1
 
-        when: 'the whole app logs in that way, with its migrations'
+        when: 'the whole app logs in that way'
         def (failed, log) = started(login, "--spring.datasource.username=$user")
 
         then:
@@ -388,7 +394,6 @@ class WriterSpec extends LedgerSpecification {
 
         cleanup:
         lock?.close()
-        jdbc.sql("REASSIGN OWNED BY $user TO postgres").update()
         jdbc.sql("DROP ROLE $user").update()
     }
 
@@ -438,7 +443,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private String url(int port) {
-        PostgresServer.url('postgres', name, port)
+        LedgerDatabase.url(name, port)
     }
 
     private TestApp start(String url, Class<?>... extra) {
@@ -506,7 +511,7 @@ class WriterSpec extends LedgerSpecification {
         }
     }
 
-    /** What stopped the app from starting, if anything, and all that it wrote. */
+    /** What stopped the app from becoming the writer, if anything, and all that it wrote. */
     private static List started(String url, String... settings) {
         def (out, err) = [System.out, System.err]
         def written = new ByteArrayOutputStream()
@@ -514,7 +519,7 @@ class WriterSpec extends LedgerSpecification {
         System.out = both
         System.err = both
         try {
-            new TestApp(url, settings.toList()).close()
+            new TestApp(url, settings.toList()).withCloseable { waitForTheWriter(it.channel) }
             return [null, written.toString()]
         } catch (Exception failed) {
             return [failed, written.toString()]

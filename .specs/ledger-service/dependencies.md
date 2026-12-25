@@ -99,11 +99,11 @@ H2, the database of the tests outside `ledger-service`, has no logical log. Debe
 | 7f | What must stay out of logs | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html): personal data, bank account data, passwords and tokens. It prefers formats such as JSON, against forged lines | VERIFIED |
 | 7g | The error of a failed check holds the whole row | The [driver](https://jdbc.postgresql.org/documentation/use/) adds the detail of the server by default. Tested with PostgreSQL 17 and driver 42.7.15, which the build uses: a failed `CHECK` or `NOT NULL` has the row, with long values cut at 64 characters. A duplicate has only its key. With `logServerErrorDetail=false` neither is there | TESTED |
 
-## Flyway 12.11.0
+## Flyway 13.12.2
 
 | # | The design relies on | Evidence | Status |
 |---|---|---|---|
-| 5a | It can use another user than the app | [Spring Boot](https://docs.spring.io/spring-boot/how-to/data-initialization.html): `spring.flyway.user` and `spring.flyway.url` | VERIFIED |
+| 5a | It runs without an app, with a user of its own | The [official image](https://hub.docker.com/r/flyway/flyway) takes `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`. CI runs it twice on an empty PostgreSQL 17 for each database | TESTED |
 
 ## Size
 

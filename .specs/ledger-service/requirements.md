@@ -38,7 +38,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L19 | The message to Kafka shall have only the id and the step of the transfer. | 8 |
 | L20 | If Kafka, Debezium or the consumer stops, then every waiting step shall be carried out after it runs again, as long as Debezium's slot exists and the step is not in manual confirm. | 8 |
 | L21 | Each app shall use its own database user, which cannot change the schema, drop or delete. | 16 |
-| L22 | The migrations shall run as their own process, before the apps. | 16 |
+| L22 | The migrations of each database shall run in a container of their own, which is deployed separately from the apps. | 16 |
 | L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, not repeat that message, write an `ERROR` log and count it in a metric. | 13 |
 | L24 | If a bank reports an event of its own transfer before the first step is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
 | L25 | If `RETURNED` arrives while `DELIVER` waits, then the transfer service shall save it, and the consumer shall carry out `RETURN` after `DELIVER`. | 10 |

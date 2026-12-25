@@ -10,7 +10,7 @@ code they start from is `main` at `07601b4`.
 3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
    database. Here the behaviour changes.
 4. **12 to 14** switch to the ledger service, and add the job for manual confirm.
-5. **15 and 16** remove the old tables, and take the migrations out of the apps.
+5. **15 and 16** remove the old tables, and limit what each user of the databases can do.
 
 In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and manual
 confirm is not needed before 13. The job comes after the switch, because before it the ledger service does not have the
@@ -47,7 +47,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
 | 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L30, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
-| 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22, L44, L52 |
+| 16 | Limit the locks and connections of each database user | 2 | L21, L22, L44, L52 |
 
 ### 1. Shared types
 
@@ -73,7 +73,7 @@ Points are an estimate, with 4 as the most for one pull request.
   `ledger_entries`, `refused_payments`, and our own accounts
 - **Bookkeeping:** `Bookkeeping` turns a request into ledger transactions, as [decisions.md](decisions.md#bookkeeping) says.
   `Bank` moves to `ledger-model`, because both sides name a bank
-- **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
+- **Package:** `com.example.ledger`, with its migrations in `flyway/ledger`. `core` has classes and migrations of the same
   names until 13 and 15
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
@@ -195,7 +195,7 @@ Points are an estimate, with 4 as the most for one pull request.
   has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
   of `error` would hide it
-- **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
+- **Removes:** the connection pool of this app.
 - **Tests:** the race tests of 3, through the queue; two instances, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
   and after a save; a full queue; a call that joins while the lock is lost; an error of Java during a save; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send; an app that is frozen; a database that takes no writes
 
@@ -417,13 +417,13 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Migration:** drop `ledger_entries`, `ledger_transactions`, `balances`
 - **Tests:** `UpgradeSpec`
 
-### 16. Migrations
+### 16. Database users
 
-- **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
-- **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
-  its connections, the writer still gets one
+- **Migrations:** each database has a container of its own, made from `flyway/Dockerfile`. No app has Flyway
+- **Users:** they are created outside the repository. The README lists what each one needs, and `PermissionsSpec` tests it
+- **Tests:** when the reader has all its connections, the writer still gets one
 - **The lock of the writer:** by default PostgreSQL lets every user take advisory locks, also one that can only read. In the database of the ledger, only
-  `ledger-service` and `migrations` keep that right, because Flyway takes one too. All others lose it with `REVOKE EXECUTE` on every function of advisory locks.
+  `ledger-service` and the migrations keep that right, because Flyway takes one too. All others lose it with `REVOKE EXECUTE` on every function of advisory locks.
   So neither the reader nor Debezium can stop the writer. CI tests that each of them is refused
 - **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the writer
   has room for two instances, a rollout, and a connection that is still waiting for the standby. That of the reader is 50, which is enough for 10 instances. More instances need a higher one, or the new instance is refused
@@ -493,7 +493,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Passwords | environment variables, none in the repository | the same, or a token of AWS IAM for each login of the ledger |
 | Message to Kafka | only an id and a step | the same |
 | Call to the ledger | account ids and amounts. A `send` to someone outside also has their name, bank and account number | the same, and only over mutual TLS, as above |
-| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-migrations), and no pooler such as PgBouncer between them |
+| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-database-users), and no pooler such as PgBouncer between them |
 | Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
 | New libraries | fixed versions, checksums, and the existing scan in CI | the same |
 

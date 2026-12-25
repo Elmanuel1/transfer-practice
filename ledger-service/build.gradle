@@ -15,15 +15,19 @@ dependencies {
         // The one connection of the writer has the lock, so there is no pool.
         exclude group: 'com.zaxxer'
     }
-    implementation(libs.spring.boot.starter.flyway) {
-        exclude group: 'com.zaxxer'
-    }
-    runtimeOnly libs.flyway.database.postgresql
 
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
     testImplementation testFixtures(project(':database'))
+    // Only the tests create the tables themselves. For a deployment, the image of flyway/ledger does.
+    testImplementation libs.flyway.database.postgresql
+}
+
+processTestResources {
+    from(rootProject.file('flyway/ledger')) {
+        into 'db/ledger'
+    }
 }
 
 bootRun {

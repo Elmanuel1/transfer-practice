@@ -31,7 +31,7 @@ abstract class LedgerSpecification extends Specification {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
-        settings.add('spring.datasource.url') { PostgresServer.url() }
+        settings.add('spring.datasource.url') { LedgerDatabase.url() }
     }
 
     @LocalGrpcServerPort

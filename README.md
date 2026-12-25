@@ -21,7 +21,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 
 The tests need Docker: they start a PostgreSQL with Testcontainers.
 
-The apps do not create the tables of the transfer database, so [run its migrations](#the-transfer-database) first.
+The apps do not create the tables of their database, so [run its migrations](#the-databases) first.
 
 Run `git config core.hooksPath .githooks` once after cloning.
 
@@ -43,13 +43,20 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own, and creates its tables. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+its own. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
-## The transfer database
+## The databases
 
-The image in `flyway/transfers` creates and changes the tables, and exits. It is the official Flyway image with the SQL
-files of this database, and without the parts for other databases. It takes `FLYWAY_URL`, `FLYWAY_USER` and
-`FLYWAY_PASSWORD`. `ledger-service` has a database of its own, which this image never touches.
+`ledger-service` has a database of its own, and the other apps share one. Each database has its own migrations and its own
+image, which creates and changes the tables, and exits:
+
+| Database | Migrations | Image |
+|---|---|---|
+| transfers | `flyway/transfers` | `transfer-migrations` |
+| ledger | `flyway/ledger` | `ledger-migrations` |
+
+Both images come from `flyway/Dockerfile`: the official Flyway image with the SQL files of one database, and without the
+parts for databases other than PostgreSQL. They take `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`.
 
 The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
 migration. So two rules hold for every change of the tables:
@@ -59,27 +66,37 @@ migration. So two rules hold for every change of the tables:
 - An app that needs a new table or column is deployed after the migration that adds it.
 
 ```bash
-docker build -t transfer-migrations flyway/transfers
-docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD transfer-migrations
+docker build -t transfer-migrations -f flyway/Dockerfile flyway/transfers
+docker build -t ledger-migrations -f flyway/Dockerfile flyway/ledger
+```
+
+Run each with the address and the user of its own database:
+
+```bash
+docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD ledger-migrations
 ```
 
 Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
 
 ```bash
 flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+flyway -locations=filesystem:flyway/ledger migrate
 ```
 
-The users, their passwords and their permissions are created outside this repository. The migrations need a user that owns
-the tables, and no app may have its password. Each app needs a user of its own with only this:
+The users, their passwords and their permissions are created outside this repository. The migrations of each database
+need a user that owns its tables, and no app may have its password. Each app needs a user of its own with only this:
 
 | App | Read | Insert | Update |
 |---|---|---|---|
 | `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`), `quotes` (`id`) |
 | `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
+| `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
+
+`ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
 
 No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
-`PermissionsSpec` in each app checks that these permissions are enough, and that everything else is refused.
+The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
 
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
@@ -100,9 +117,9 @@ table is deployed after that.
 ## The security scan
 
 `.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
-libraries the apps ship and the image of the migrations, every day and when a pull request changes one of them. It is not
+libraries the apps ship and both images of the migrations, every day and when a pull request changes one of them. It is not
 part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
-library, or a newer Flyway image in `flyway/transfers/Dockerfile`. A new build of the image takes the newest Linux packages.
+library, or a newer Flyway image in `flyway/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 

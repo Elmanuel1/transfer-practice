@@ -16,7 +16,7 @@ dependencies {
     testFixturesImplementation libs.groovy
     testFixturesImplementation libs.spring.boot.starter.jdbc
     testFixturesImplementation libs.spring.boot.starter.test
-    // Only the tests create the tables themselves. For a deployment, the image in flyway/transfers does.
+    // Only the tests create the tables themselves. For a deployment, the image of flyway/transfers does.
     testFixturesApi libs.spring.boot.starter.flyway
     testFixturesRuntimeOnly libs.flyway.database.postgresql
     testFixturesImplementation testFixtures(project(':database'))
@@ -24,7 +24,6 @@ dependencies {
 
 processTestFixturesResources {
     from(rootProject.file('flyway/transfers')) {
-        include '*.sql'
         into 'db/migration'
     }
 }
