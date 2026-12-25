@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** What the ledger has for some payments. */
 public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientId, RefusalReason> refusals) {
@@ -12,6 +13,14 @@ public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientI
     public LedgerRecords {
         payments = Map.copyOf(payments);
         refusals = Map.copyOf(refusals);
+    }
+
+    /** A repeat is not a new payment, so it never brings back the details of someone that were cleared. */
+    public Set<OutsideAccount> outsideAccountsOfNewPayments(List<LedgerRequest> requests) {
+        return requests.stream()
+                .filter(request -> !payments.containsKey(request.clientId()) && !refusals.containsKey(request.clientId()))
+                .flatMap(request -> request.outsideAccount().stream())
+                .collect(Collectors.toSet());
     }
 
     /** The customers whose balances the requests can need. */

@@ -493,7 +493,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Apps and Debezium to Kafka | plain, for tests only | TLS and a user per app |
 | Passwords | environment variables, none in the repository | the same, or a token of AWS IAM for each login of the ledger |
 | Message to Kafka | only an id and a step | the same |
-| Call to the ledger | account ids and amounts, no names or addresses | the same |
+| Call to the ledger | account ids and amounts. A `send` to someone outside also has their name, bank and account number | the same, and only over mutual TLS, as above |
 | The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-migrations), and no pooler such as PgBouncer between them |
 | Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
 | New libraries | fixed versions, checksums, and the existing scan in CI | the same |

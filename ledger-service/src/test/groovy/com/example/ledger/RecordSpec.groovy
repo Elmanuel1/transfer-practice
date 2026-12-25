@@ -176,6 +176,28 @@ class RecordSpec extends LedgerSpecification {
         statement(alice) == [['Sent', null, -40, 'USD']]
     }
 
+    def "a late repeat of a #first payment does not bring back details that were cleared"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def receiver = BOB_OUTSIDE.toBuilder().setAccountNumber("${NEXT.incrementAndGet()}").build()
+        record(send: money(alice, receiver, amount))
+        jdbc.sql('UPDATE accounts SET name = NULL, bank = NULL, account_number = NULL WHERE account_number = ?').param(receiver.accountNumber).update()
+
+        when:
+        def repeat = record(send: money(alice, receiver, amount))
+
+        then:
+        repeat.outcome == outcome
+        repeat.reason == reason
+        jdbc.sql('SELECT count(*) FROM accounts WHERE account_number = ?').param(receiver.accountNumber).query(Integer).single() == 0
+        balance(alice) == left
+
+        where:
+        first      | amount | outcome         | reason                    | left
+        'recorded' | 40     | OUTCOME_ERROR   | REASON_DIFFERENT_AMOUNTS  | 60
+        'refused'  | 400    | OUTCOME_REFUSED | REASON_INSUFFICIENT_FUNDS | 100
+    }
+
     def "a repeat gets the first answer and changes nothing, however the amount is written"() {
         given:
         def alice = newAccount(USD: 100)

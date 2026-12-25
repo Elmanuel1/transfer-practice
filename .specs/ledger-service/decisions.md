@@ -100,7 +100,7 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
   accounts, one join, and it never shows an account of ours that the money passed through.
 - **Someone outside** has an account in the ledger too, with the name, the bank and the account number. The ledger opens it the first time that someone sends them
   money, and uses it again. The name counts, so another name for the same number is another account. It stays when the payment is refused or the request is wrong.
-  The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again would open a new account with the details, and get `DIFFERENT_AMOUNTS`.
+  The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again opens no account, so it cannot bring the details back, and gets `DIFFERENT_AMOUNTS`.
 - **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
 - **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
   Each transaction also has the currency that the receiver gets, so a `deliver` in another one than `send` named is an error, and so is a repeat of `send` with another one.

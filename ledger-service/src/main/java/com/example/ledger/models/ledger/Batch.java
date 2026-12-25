@@ -43,7 +43,7 @@ public final class Batch {
 
     /**
      * Needs what is recorded for all payments of the batch, the balances of all their customers, and the account ids of the
-     * people outside.
+     * people outside who have one.
      */
     public Batch(LedgerRecords existingRecords, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
         balancesBefore = balances.stream().collect(Collectors.toMap(AccountBalance::id, Function.identity()));

@@ -45,7 +45,10 @@ class LedgerServiceImpl implements LedgerService {
                 Set<AccountBalanceId> customers = existingRecords.customersOf(requests);
 
                 // Works out in memory what each request changes.
-                Batch batch = new Batch(existingRecords, balances.findAll(customers), accounts.openAll(tx, outsideAccounts));
+                Batch batch = new Batch(
+                        existingRecords,
+                        balances.findAll(customers),
+                        accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
                 for (LedgerRequest request : requests) {
                     batch.add(request);
                 }

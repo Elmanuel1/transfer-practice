@@ -16,12 +16,12 @@ class AccountServiceImpl implements AccountService {
     private final AccountRepository accounts;
 
     @Override
-    public Map<OutsideAccount, String> openAll(DbTransaction tx, Set<OutsideAccount> wanted) {
+    public Map<OutsideAccount, String> findOrOpen(DbTransaction tx, Set<OutsideAccount> wanted, Set<OutsideAccount> toOpen) {
         if (wanted.isEmpty()) {
             return Map.of();
         }
         Map<OutsideAccount, String> known = accounts.findIds(wanted);
-        Set<OutsideAccount> missing = new HashSet<>(wanted);
+        Set<OutsideAccount> missing = new HashSet<>(toOpen);
         missing.removeAll(known.keySet());
         if (missing.isEmpty()) {
             return known;
