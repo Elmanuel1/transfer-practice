@@ -70,6 +70,19 @@ class LedgerTablesSpec extends LedgerSpecification {
         thrown(DataIntegrityViolationException)
     }
 
+    def "money that does not wait has no paying bank"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 0), newAccount(USD: 0)]
+
+        when:
+        jdbc.sql("""
+                INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency, paying_bank)
+                VALUES ('TEST', ?, ?, ?, 40, 'USD', 'USD', 'PARTNER')""").params(transfer, alice, bob).update()
+
+        then:
+        thrown(DataIntegrityViolationException)
+    }
+
     def "one payment cannot take money #what"() {
         given:
         def (alice, bob) = [newAccount(USD: 0), newAccount(USD: 0)]

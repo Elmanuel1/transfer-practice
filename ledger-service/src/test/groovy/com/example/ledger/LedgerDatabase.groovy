@@ -1,28 +1,33 @@
 package com.example.ledger
 
-import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import com.example.transfers.database.PostgresServer
 import org.flywaydb.core.Flyway
+import org.springframework.jdbc.core.simple.JdbcClient
 
-import java.time.Duration
-
-/** The PostgreSQL of the tests, with the users and tables of production. The app logs in as its own user. */
+/** The tables of the ledger, where the app logs in as a user with only the permissions that README.md lists. */
 class LedgerDatabase {
 
     static final String APP = 'ledger_service'
 
-    static EmbeddedPostgres start() {
-        def postgres = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start()
-        createTables(postgres, 'postgres')
-        postgres
+    private static final List<String> PERMISSIONS = [
+            'SELECT ON accounts, balances, ledger_transactions, ledger_entries, refused_payments',
+            'INSERT ON accounts, ledger_transactions, ledger_entries, refused_payments',
+            'UPDATE (balance) ON balances',
+            'USAGE ON SEQUENCE outside_account_number']
+
+    static {
+        JdbcClient.create(PostgresServer.dataSource()).sql("CREATE ROLE $APP LOGIN".toString()).update()
+        createTables('postgres')
     }
 
-    static void createTables(EmbeddedPostgres postgres, String database) {
-        postgres.getDatabase('postgres', database).connection.withCloseable {
-            it.createStatement().execute(new File('ledger-migrations/setup.sql').text)
-        }
-        Flyway.configure()
-                .dataSource(postgres.getDatabase('ledger_migrations', database))
-                .locations('filesystem:ledger-migrations/src/main/resources/db/ledger')
-                .load().migrate()
+    static void createTables(String database) {
+        def dataSource = PostgresServer.dataSource(database)
+        Flyway.configure().dataSource(dataSource).locations('classpath:db/ledger').load().migrate()
+        def owner = JdbcClient.create(dataSource)
+        PERMISSIONS.each { owner.sql("GRANT $it TO $APP".toString()).update() }
+    }
+
+    static String url(String database = 'postgres', int port = PostgresServer.port) {
+        PostgresServer.url(APP, database, port)
     }
 }

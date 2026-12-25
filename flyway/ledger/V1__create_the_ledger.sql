@@ -34,6 +34,7 @@ CREATE TABLE balances (
 
 -- One movement of money. The client id is the id that the product gave it, such as the id of a transfer. The receiver
 -- currency is what the receiver gets in the end, so money that waits is delivered in the currency that the sender asked for.
+-- The paying bank is the one chosen to pay someone outside, so money that waits is not booked to another bank.
 CREATE TABLE ledger_transactions (
     id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product           VARCHAR(16)    NOT NULL,
@@ -43,8 +44,10 @@ CREATE TABLE ledger_transactions (
     amount            DECIMAL(19, 3) NOT NULL CHECK (amount > 0),
     currency          CHAR(3)        NOT NULL,
     receiver_currency CHAR(3)        NOT NULL,
+    paying_bank       VARCHAR(32),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT not_to_itself CHECK (from_account_id <> to_account_id),
+    CONSTRAINT only_waiting_money_has_a_paying_bank CHECK (paying_bank IS NULL OR to_account_id = 'in_transit'),
     CONSTRAINT one_movement_between_two_accounts UNIQUE (product, client_id, from_account_id, to_account_id)
 );
 

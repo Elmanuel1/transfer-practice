@@ -38,7 +38,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L19 | The message to Kafka shall have only the id and the step of the transfer. | 8 |
 | L20 | If Kafka, Debezium or the consumer stops, then every waiting step shall be carried out after it runs again, as long as Debezium's slot exists and the step is not in manual confirm. | 8 |
 | L21 | Each app shall use its own database user, which cannot change the schema, drop or delete. | 16 |
-| L22 | The migrations shall run as their own process, before the apps. | 16 |
+| L22 | The migrations of each database shall run in a container of their own, which is deployed separately from the apps. | 16 |
 | L23 | If the ledger answers with an error, then the app that called shall keep the transfer waiting, not repeat that message, write an `ERROR` log and count it in a metric. | 13 |
 | L24 | If a bank reports an event of its own transfer before the first step is recorded, then the transfer service shall answer `409` and change nothing. | 10 |
 | L25 | If `RETURNED` arrives while `DELIVER` waits, then the transfer service shall save it, and the consumer shall carry out `RETURN` after `DELIVER`. | 10 |
@@ -46,7 +46,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L53 | The ledger shall save each movement of money as one transaction in one currency, with a debit and a credit of the same amount, and never change it. | 25 |
 | L54 | When a customer sends money to someone outside, the ledger shall use the account that it has for the same name, bank and account number, or open one. | 25 |
 | L55 | The ledger shall let the money in transit of a payment leave once: to the receiver, or back to the sender. | 25 |
-| L56 | If `deliver` names another currency for the receiver than `send` did, or a repeat of `send` does, then the ledger shall answer with an error and change nothing. | 25 |
+| L56 | If `deliver` names another currency for the receiver or another bank than `send` did, or a repeat of `send` does, then the ledger shall answer with an error and change nothing. | 25 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
 | L34 | If a balance is not what the ledger read or cached, then the ledger shall save nothing of that group. | 18 |
 | L35 | If two instances of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |

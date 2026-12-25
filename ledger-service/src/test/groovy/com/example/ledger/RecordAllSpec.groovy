@@ -1,5 +1,6 @@
 package com.example.ledger
 
+import com.example.ledger.exception.CommitNotConfirmedException
 import com.example.ledger.exception.DifferentAmountsException
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
@@ -8,6 +9,7 @@ import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
 import com.example.transfers.database.Database
+import com.example.transfers.database.PostgresServer
 import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
@@ -202,8 +204,8 @@ class RecordAllSpec extends LedgerSpecification {
                 INSERT INTO accounts (id, kind, name, bank, account_number) VALUES ('outside_bob', 'OUTSIDE', '$BOB.name', '$BOB.bank', '$BOB.accountNumber')
                 ON CONFLICT DO NOTHING;
                 WITH sent AS (
-                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
-                    VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD', 'USD') RETURNING id),
+                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency, paying_bank)
+                    VALUES ('TRANSFER', '${id('both').id()}', '$alice', 'in_transit', 70, 'USD', 'USD', 'PARTNER') RETURNING id),
                 bob AS (SELECT id FROM accounts WHERE name = '$BOB.name' AND bank = '$BOB.bank' AND account_number = '$BOB.accountNumber')
                 INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
                 SELECT sent.id, '$alice', bob.id, 'Sent', -70, 'USD' FROM sent, bob
@@ -293,7 +295,7 @@ class RecordAllSpec extends LedgerSpecification {
 
     def "a group sees what others commit, whatever the default of the database"() {
         given:
-        def one = new SingleConnectionDataSource(POSTGRES.getJdbcUrl('postgres', 'postgres'), true)
+        def one = new SingleConnectionDataSource(PostgresServer.url(), true)
         def client = JdbcClient.create(one)
         client.sql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ").update()
         def isolation = { client.sql('SHOW transaction_isolation').query(String).single() }
@@ -326,7 +328,6 @@ class RecordAllSpec extends LedgerSpecification {
         where:
         first                  | second                 || transactions
         'deliver'              | 'giveBack'             || 2
-        'deliver'              | 'deliverByAnotherBank' || 2
         'deliver'              | 'deliver'              || 2
         'giveBackAfterDeliver' | 'giveBackAfterDeliver' || 3
     }
@@ -385,8 +386,7 @@ class RecordAllSpec extends LedgerSpecification {
         writer.save([send('refused', alice, 40)])
 
         then:
-        def lost = thrown(WriterLockLostException)
-        lost.message.contains('ANOTHER_CONNECTION_HAS_THE_LOCK')
+        thrown(WriterLockLostException)
         recorded(id('refused')) == []
 
         when: 'it stays lost, also when the other one is gone'
@@ -398,6 +398,35 @@ class RecordAllSpec extends LedgerSpecification {
         cleanup:
         other.close()
         writer.close()
+    }
+
+    def "a commit with the warning #code is not an answer, and the writer stays the writer"() {
+        given: 'a trigger that gives the warning when the commit has begun'
+        def table = "warned_${UUID.randomUUID().toString().replace('-', '')}".toString()
+        jdbc.sql("CREATE TABLE $table (id INT)".toString()).update()
+        jdbc.sql("GRANT INSERT ON $table TO $LedgerDatabase.APP".toString()).update()
+        jdbc.sql("""CREATE FUNCTION ${table}_warn() RETURNS trigger LANGUAGE plpgsql AS
+                    'BEGIN RAISE WARNING USING ERRCODE = ''$code'', MESSAGE = ''from the commit''; RETURN NULL; END'""".toString()).update()
+        jdbc.sql("""CREATE CONSTRAINT TRIGGER warn AFTER INSERT ON $table DEFERRABLE INITIALLY DEFERRED
+                    FOR EACH ROW EXECUTE FUNCTION ${table}_warn()""".toString()).update()
+        def writer = new TestWriter(5)
+
+        when:
+        writer.lock.commit { JdbcClient.create(writer.connection).sql("INSERT INTO $table VALUES (1)".toString()).update() }
+
+        then:
+        def notConfirmed = thrown(CommitNotConfirmedException)
+        notConfirmed.message.contains(code)
+        notConfirmed.cause.message == 'from the commit'
+        writer.lock.held
+
+        cleanup:
+        writer?.close()
+        jdbc.sql("DROP TABLE IF EXISTS $table".toString()).update()
+        jdbc.sql("DROP FUNCTION IF EXISTS ${table}_warn()".toString()).update()
+
+        where:
+        code << ['01000', '57P01', '25P01', '01234', 'XX001']
     }
 
     def "a warning from before the commit does not count"() {
@@ -418,19 +447,15 @@ class RecordAllSpec extends LedgerSpecification {
     }
 
     private LedgerRequest send(String name, String sender, Object amount) {
-        new LedgerRequest.Send(id(name), dollars(sender, amount), new Receiver.Outside(BOB), Currency.USD)
+        new LedgerRequest.Send(id(name), dollars(sender, amount), new Receiver.Outside(BOB, Bank.PARTNER), Currency.USD)
     }
 
     private LedgerRequest pay(String name, String sender, String receiver, Object amount) {
         new LedgerRequest.Pay(id(name), dollars(sender, amount), receiver, new Amount(amount as BigDecimal, Currency.USD))
     }
 
-    private LedgerRequest deliver(String name, Object amount = 10, Bank bank = Bank.PARTNER) {
-        new LedgerRequest.Deliver(id(name), new Amount(amount as BigDecimal, Currency.USD), Optional.of(bank))
-    }
-
-    private LedgerRequest deliverByAnotherBank(String name) {
-        deliver(name, 10, Bank.NORTH)
+    private LedgerRequest deliver(String name, Object amount = 10) {
+        new LedgerRequest.Deliver(id(name), new Amount(amount as BigDecimal, Currency.USD), Optional.of(Bank.PARTNER))
     }
 
     private LedgerRequest giveBack(String name, boolean afterDeliver = false) {

@@ -18,14 +18,15 @@ import java.time.Duration
 /** A writer without a queue, next to the one of the app. Its lock has another number, so both can save at once. */
 class TestWriter implements AutoCloseable {
 
-    static final WriterTimeLimits LIMITS = new WriterTimeLimits(Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(10))
+    static final WriterTimeLimits LIMITS = new WriterTimeLimits(
+            Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10))
 
     final long number
     final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()
     final WriterConnection connection
     final WriterLock lock
 
-    TestWriter(long number, String url = LedgerSpecification.POSTGRES.getJdbcUrl(LedgerDatabase.APP, 'postgres')) {
+    TestWriter(long number, String url = LedgerDatabase.url()) {
         this.number = number
         def settings = new DataSourceProperties(url: url)
         connection = new WriterConnection(settings, LIMITS, number)

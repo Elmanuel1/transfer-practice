@@ -17,23 +17,19 @@ dependencies {
     }
 
     testImplementation libs.spock.spring
-    testImplementation libs.flyway.database.postgresql
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
-    // Without its own list of PostgreSQL programs, which leaves out newer Macs and has systems that nobody uses here.
-    testImplementation(libs.embedded.postgres) {
-        exclude group: 'io.zonky.test.postgres'
+    testImplementation testFixtures(project(':database'))
+    // Only the tests create the tables themselves. For a deployment, the image of flyway/ledger does.
+    testImplementation libs.flyway.database.postgresql
+}
+
+processTestResources {
+    from(rootProject.file('flyway/ledger')) {
+        into 'db/ledger'
     }
-    testRuntimeOnly libs.embedded.postgres.linux
-    testRuntimeOnly libs.embedded.postgres.macos
 }
 
 bootRun {
     workingDir = rootDir
-}
-
-// The tests create the users and the tables with the files of the migrations.
-test {
-    inputs.file(rootProject.file('ledger-migrations/setup.sql'))
-    inputs.dir(rootProject.file('ledger-migrations/src/main/resources/db'))
 }

@@ -41,18 +41,21 @@ class LedgerServiceImpl implements LedgerService {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
                 // this save fail.
                 balances.findAll(namedCustomers);
-                LedgerRecords savedEarlier = ledger.findByClientIds(clientIds);
-                Set<AccountBalanceId> customers = savedEarlier.customersOf(requests);
+                LedgerRecords existingRecords = ledger.findByClientIds(clientIds);
+                Set<AccountBalanceId> customers = existingRecords.customersOf(requests);
 
                 // Works out in memory what each request changes.
-                Batch batch = new Batch(savedEarlier, balances.findAll(customers), accounts.openAll(tx, outsideAccounts));
+                Batch batch = new Batch(
+                        existingRecords,
+                        balances.findAll(customers),
+                        accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
                 for (LedgerRequest request : requests) {
                     batch.add(request);
                 }
 
                 balances.saveAll(tx, batch.balanceChanges());
                 ledger.insertTransactions(tx, batch.newTransactions());
-                ledger.insertRefusals(tx, batch.newRefusals());
+                ledger.insertRefusals(tx, batch.refusedPayments());
 
                 balances.requireUnchanged(tx, batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
@@ -67,7 +70,7 @@ class LedgerServiceImpl implements LedgerService {
                             LedgerTransaction::clientId,
                             Collectors.mapping(LedgerTransaction::movement, Collectors.toList())))
                     .forEach((clientId, movements) -> log.info("Recorded {} of {}", movements, clientId));
-            saved.newRefusals().forEach(refusal -> log.info("Refused {}, because of {}", refusal.clientId(), refusal.reason()));
+            saved.refusedPayments().forEach(refusal -> log.info("Refused {}, because of {}", refusal.clientId(), refusal.reason()));
             return saved.answers();
         } catch (RuntimeException failed) {
             balances.clearCache();

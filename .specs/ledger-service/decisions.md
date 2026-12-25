@@ -40,7 +40,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
 | D8 | Names of steps | The request to the ledger. The status says whether the transfer is scheduled |
-| D9 | Migrations | Their own process and database user. The apps cannot change the schema, drop or delete |
+| D9 | Migrations | A container for each database, deployed separately from the apps, with a database user of its own. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
 | D12 | How the ledger saves | One instance writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
@@ -77,7 +77,7 @@ The transfer service sends one of four requests. It names no account of ours, an
 | Request | Says | Does |
 |---|---|---|
 | `pay` | the sender, the amounts, the fee, and the customer who receives it | pays another customer at once |
-| `send` | the sender, the sent amount, the fee, and who will receive it | takes the money. It waits in transit |
+| `send` | the sender, the sent amount, the fee, who will receive it, and the bank that will pay someone outside | takes the money. It waits in transit |
 | `deliver` | the received amount, and the bank that paid it | gives the money in transit to the receiver |
 | `return` | whether it was delivered before | gives the money back to the sender |
 
@@ -100,10 +100,12 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
   accounts, one join, and it never shows an account of ours that the money passed through.
 - **Someone outside** has an account in the ledger too, with the name, the bank and the account number. The ledger opens it the first time that someone sends them
   money, and uses it again. The name counts, so another name for the same number is another account. It stays when the payment is refused or the request is wrong.
-  The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again would open a new account with the details, and get `DIFFERENT_AMOUNTS`.
+  The details stand nowhere else, so clearing them removes the person and changes no entry. Clear them only when the payments to that person are finished: the same `send` again opens no account, so it cannot bring the details back, and gets `DIFFERENT_AMOUNTS`.
 - **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
 - **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
   Each transaction also has the currency that the receiver gets, so a `deliver` in another one than `send` named is an error, and so is a repeat of `send` with another one.
+- **The bank that pays someone outside** is chosen before `send`, and the ledger keeps it with the money in transit. A `deliver` that names another bank is an
+  error, so a mistake of a caller cannot book the money to the wrong bank.
 - **The fee** is worked out by the transfer service. It is a transaction of its own, saved together with the payment or not at all. When the payment does not
   happen, the sender gets it back. When a bank sends the money back after it was delivered, the fee stays with us.
 - **What the ledger cannot check:** the rate. It takes the received amount in another currency as the transfer service says it.
@@ -536,11 +538,11 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
 | P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
-| P5 | The migration process comes last | It protects a deployed database. The users are then set up once, for the final tables |
+| P5 | The limits on locks and connections of the database users come last | They are then set once, for the final tables and apps |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first step that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
-| P9 | The ledger is tested on a PostgreSQL that starts without Docker | The lock and the saving statements exist only there |
+| P9 | The ledger is tested on a PostgreSQL in Docker | The lock and the saving statements exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
 | P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
 | P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |

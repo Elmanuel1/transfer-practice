@@ -7,7 +7,6 @@ import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -20,7 +19,7 @@ public sealed interface LedgerRequest {
 
     ClientId clientId();
 
-    /** The outside accounts are the ids of all those that the requests of the group name. */
+    /** The outside accounts are the ids of those that the requests of the batch name, if they have an account. */
     List<LedgerTransaction> transactions(RecordedPayment recorded, Map<OutsideAccount, String> outsideAccounts);
 
     /** The customers it names. The receiver of money that is sent is one too, so that an unknown one is found at once. */
@@ -36,7 +35,7 @@ public sealed interface LedgerRequest {
     }
 
     default Optional<OutsideAccount> outsideAccount() {
-        return this instanceof Send(_, _, Receiver.Outside(OutsideAccount account), _)
+        return this instanceof Send(_, _, Receiver.Outside(OutsideAccount account, _), _)
                 ? Optional.of(account)
                 : Optional.empty();
     }
@@ -64,11 +63,14 @@ public sealed interface LedgerRequest {
             LedgerAccount to =
                     switch (receiver) {
                         case Receiver.Customer(String accountId) -> new LedgerAccount.Customer(accountId);
-                        case Receiver.Outside(OutsideAccount account) ->
-                            new LedgerAccount.Outside(Objects.requireNonNull(outsideAccounts.get(account)));
+                        // Only a repeat can name an account that does not exist. Nothing recorded has this id.
+                        case Receiver.Outside(OutsideAccount account, _) ->
+                            new LedgerAccount.Outside(outsideAccounts.getOrDefault(account, "no_account"));
                     };
+            Optional<Bank> payingBank =
+                    receiver instanceof Receiver.Outside(_, Bank chosen) ? Optional.of(chosen) : Optional.empty();
             LedgerTransaction waits = new LedgerTransaction(
-                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, receiverCurrency, Description.SENT);
+                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, receiverCurrency, payingBank, Description.SENT);
             return Stream.concat(Stream.of(waits), Bookkeeping.feeOf(clientId, sent))
                     .toList();
         }
@@ -80,7 +82,7 @@ public sealed interface LedgerRequest {
         @Override
         public List<LedgerTransaction> transactions(RecordedPayment recorded, Map<OutsideAccount, String> outsideAccounts) {
             LedgerTransaction money = Bookkeeping.sentBefore(this, recorded);
-            if (paidBy.isPresent() != money.receiver() instanceof LedgerAccount.Outside) {
+            if (!paidBy.equals(money.payingBank())) {
                 throw new InvalidLedgerRequestException(Field.BANK, paidBy.map(Bank::name).orElse(""));
             }
             if (received.currency() != money.receiverCurrency()) {

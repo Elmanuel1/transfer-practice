@@ -33,23 +33,23 @@ public final class Batch {
     private final Map<AccountBalanceId, AccountBalance> balancesBefore;
     private final Map<AccountBalanceId, AccountBalance> balancesNow;
     private final Map<ClientId, RecordedPayment> recordedPayments;
-    private final Map<ClientId, RefusalReason> refusedPayments;
+    private final Map<ClientId, RefusalReason> refusalReasons;
 
     private final Set<AccountBalanceId> changedCustomers = new LinkedHashSet<>();
     private final Set<AccountBalanceId> customersToCheck = new LinkedHashSet<>();
     private final List<LedgerTransaction> newTransactions = new ArrayList<>();
-    private final List<RefusedPayment> newRefusals = new ArrayList<>();
+    private final List<RefusedPayment> refusedPayments = new ArrayList<>();
     private final List<LedgerAnswer> answers = new ArrayList<>();
 
     /**
      * Needs what is recorded for all payments of the batch, the balances of all their customers, and the account ids of the
-     * people outside.
+     * people outside who have one.
      */
-    public Batch(LedgerRecords savedEarlier, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
+    public Batch(LedgerRecords existingRecords, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
         balancesBefore = balances.stream().collect(Collectors.toMap(AccountBalance::id, Function.identity()));
         balancesNow = new HashMap<>(balancesBefore);
-        recordedPayments = new HashMap<>(savedEarlier.payments());
-        refusedPayments = new HashMap<>(savedEarlier.refusals());
+        recordedPayments = new HashMap<>(existingRecords.payments());
+        refusalReasons = new HashMap<>(existingRecords.refusals());
         this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 
@@ -72,9 +72,9 @@ public final class Batch {
             if (paymentAfter.takesTooMuch()) {
                 throw paymentBefore.cannotBeFollowedBy(request);
             }
-            RefusalReason earlierRefusal = refusedPayments.get(clientId);
-            if (earlierRefusal != null) {
-                answers.add(new LedgerAnswer.Refused(earlierRefusal));
+            RefusalReason existingRefusal = refusalReasons.get(clientId);
+            if (existingRefusal != null) {
+                answers.add(new LedgerAnswer.Refused(existingRefusal));
                 return;
             }
 
@@ -96,8 +96,8 @@ public final class Batch {
             if (!tooLittle.isEmpty()) {
                 RefusalReason reason = RefusalReason.INSUFFICIENT_FUNDS;
                 customersToCheck.addAll(tooLittle);
-                refusedPayments.put(clientId, reason);
-                newRefusals.add(new RefusedPayment(clientId, reason));
+                refusalReasons.put(clientId, reason);
+                refusedPayments.add(new RefusedPayment(clientId, reason));
                 answers.add(new LedgerAnswer.Refused(reason));
                 return;
             }
@@ -134,8 +134,8 @@ public final class Batch {
         return List.copyOf(newTransactions);
     }
 
-    public List<RefusedPayment> newRefusals() {
-        return List.copyOf(newRefusals);
+    public List<RefusedPayment> refusedPayments() {
+        return List.copyOf(refusedPayments);
     }
 
     /** The balances that made an answer a no. The answer is right only if the database has the same ones. */
@@ -146,7 +146,7 @@ public final class Batch {
     /** Nothing to save, and an answer that stands for something saved before. */
     public boolean onlyRepeats() {
         return newTransactions.isEmpty()
-                && newRefusals.isEmpty()
+                && refusedPayments.isEmpty()
                 && answers.stream().anyMatch(answer -> !(answer instanceof LedgerAnswer.Wrong));
     }
 

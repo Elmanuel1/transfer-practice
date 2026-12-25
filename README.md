@@ -10,15 +10,18 @@ guide to the code.
 Spring Boot, built with Gradle. Tests are Spock.
 
 ```bash
-./gradlew :transfer-service:bootRun   # the API, which also creates the tables
+./gradlew :transfer-service:bootRun   # the API
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
-./gradlew :ledger-migrations:bootRun   # creates the tables of the ledger, and exits
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
 ./gradlew test                        # tests and architecture rules
 ./gradlew spotlessApply               # fix imports and whitespace
 ./gradlew build                       # everything the pre-commit hook and CI check
 ```
+
+The tests need Docker: they start a PostgreSQL with Testcontainers.
+
+The apps do not create the tables of their database, so [run its migrations](#the-databases) first.
 
 Run `git config core.hooksPath .githooks` once after cloning.
 
@@ -29,10 +32,9 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
-| `ledger-migrations` | The app that creates and changes the tables of the ledger, and exits. It runs before `ledger-service` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
-| `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
+| `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
@@ -41,29 +43,63 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own, and `ledger-migrations` creates the tables, see [below](#the-database-of-the-ledger). `ledger-service` has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+its own. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
-## The database of the ledger
+## The databases
 
-Nobody edits a balance by hand: each app has its own database user, and everybody else has no access.
+`ledger-service` has a database of its own, and the other apps share one. Each database has its own migrations and its own
+image, which creates and changes the tables, and exits:
 
-| User | Can |
-|---|---|
-| `ledger_migrations` | own the tables, so create and change them. Only `ledger-migrations` uses it |
-| `ledger_service` | read, insert what it records, and change the amount of a balance. It cannot delete, or change a table |
+| Database | Migrations | Image |
+|---|---|---|
+| transfers | `flyway/transfers` | `transfer-migrations` |
+| ledger | `flyway/ledger` | `ledger-migrations` |
 
-An administrator of PostgreSQL creates both users once, in an empty database, and sets their passwords:
+Both images come from `flyway/Dockerfile`: the official Flyway image with the SQL files of one database, and without the
+parts for databases other than PostgreSQL. They take `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`.
+
+The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
+migration. So two rules hold for every change of the tables:
+
+- A migration keeps the version of the apps that is running working. It adds a table or a column first. A later migration
+  removes the old one, when no running app uses it any more.
+- An app that needs a new table or column is deployed after the migration that adds it.
 
 ```bash
-psql -v ON_ERROR_STOP=1 -d ledger -f ledger-migrations/setup.sql -c '\password ledger_migrations' -c '\password ledger_service'
+docker build -t transfer-migrations -f flyway/Dockerfile flyway/transfers
+docker build -t ledger-migrations -f flyway/Dockerfile flyway/ledger
 ```
 
-The passwords count only where PostgreSQL asks for them. `pg_hba.conf` must have the method `scram-sha-256` for this
-database, also for local connections. With `trust`, anyone who reaches the server can log in as any user.
+Run each with the address and the user of its own database:
 
-Each app takes its user from `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`. No permission stops an
-administrator, or a person who has the password of an app, so keep both away from daily work. A wrong balance is corrected
-with a migration that was reviewed.
+```bash
+docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD ledger-migrations
+```
+
+Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
+
+```bash
+flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+flyway -locations=filesystem:flyway/ledger migrate
+```
+
+The users, their passwords and their permissions are created outside this repository. The migrations of each database
+need a user that owns its tables, and no app may have its password. Each app needs a user of its own with only this:
+
+| App | Read | Insert | Update |
+|---|---|---|---|
+| `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`), `quotes` (`id`) |
+| `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
+| `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
+| `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
+
+`ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
+
+No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
+The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
+
+A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
+table is deployed after that.
 
 ## What fails the build
 
@@ -77,6 +113,13 @@ with a migration that was reviewed.
 | A production file over 200 lines | `gradle/file-size.gradle` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |
 | Unused imports, trailing whitespace | `gradle/spotless.gradle` |
+
+## The security scan
+
+`.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
+libraries the apps ship and both images of the migrations, every day and when a pull request changes one of them. It is not
+part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
+library, or a newer Flyway image in `flyway/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 

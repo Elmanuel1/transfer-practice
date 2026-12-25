@@ -1,12 +1,12 @@
 package com.example.ledger
 
 import com.example.ledger.generated.*
+import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
-import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -29,19 +29,16 @@ abstract class LedgerSpecification extends Specification {
     static final OutsideAccount BOB_OUTSIDE =
             OutsideAccount.newBuilder().setName('Bob').setBank('Bobs bank').setAccountNumber('0123456789').build()
 
-    // One server for all the tests of this module. It stops when the JVM ends, and a later run stops one that a killed JVM left.
-    static final EmbeddedPostgres POSTGRES = LedgerDatabase.start()
-
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
-        settings.add('spring.datasource.url') { POSTGRES.getJdbcUrl(LedgerDatabase.APP, 'postgres') }
+        settings.add('spring.datasource.url') { LedgerDatabase.url() }
     }
 
     @LocalGrpcServerPort
     int port
 
     // Not the connection of the app, which only the writer uses.
-    static final DataSource DATABASE = POSTGRES.postgresDatabase
+    static final DataSource DATABASE = PostgresServer.dataSource()
     static final JdbcClient JDBC = JdbcClient.create(DATABASE)
 
     JdbcClient jdbc = JDBC
@@ -113,10 +110,10 @@ abstract class LedgerSpecification extends Specification {
                 .setReceiverAccountId(receiver).setReceivedAmount("$received").setReceiverCurrency(currency).build()
     }
 
-    static Send money(String sender, Object receiver, Object sent, Object fee = 0, String currency = 'USD') {
+    static Send money(String sender, Object receiver, Object sent, Object fee = 0, String currency = 'USD', String bank = 'PARTNER') {
         def built = Send.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
                 .setReceiverCurrency(currency)
-        (receiver instanceof OutsideAccount ? built.setReceiverOutside(receiver) : built.setReceiverAccountId("$receiver")).build()
+        (receiver instanceof OutsideAccount ? built.setReceiverOutside(receiver).setPayingBank(bank) : built.setReceiverAccountId("$receiver")).build()
     }
 
     static Deliver delivery(Object received, String currency = 'USD', String bank = 'PARTNER') {

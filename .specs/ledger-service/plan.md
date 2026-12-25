@@ -10,7 +10,7 @@ code they start from is `main` at `07601b4`.
 3. **9 to 11** move one operation at a time to "save first, then record", still on the ledger tables in the same
    database. Here the behaviour changes.
 4. **12 to 14** switch to the ledger service, and add the job for manual confirm.
-5. **15 and 16** remove the old tables, and take the migrations out of the apps.
+5. **15 and 16** remove the old tables, and limit what each user of the databases can do.
 
 In 9 to 11 a step is recorded and answered in one local transaction, as today. So no answer can get lost, and manual
 confirm is not needed before 13. The job comes after the switch, because before it the ledger service does not have the
@@ -47,7 +47,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 13 | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23 |
 | 14 | Settle the transfers in manual confirm with a job | 3 | L10, L27, L28, L29, L30, L31 |
 | 15 | Drop the old ledger tables | 1 | none |
-| 16 | Run the migrations as their own process, with a user per app | 4 | L21, L22, L44, L52 |
+| 16 | Limit the locks and connections of each database user | 2 | L21, L22, L44, L52 |
 
 ### 1. Shared types
 
@@ -73,7 +73,7 @@ Points are an estimate, with 4 as the most for one pull request.
   `ledger_entries`, `refused_payments`, and our own accounts
 - **Bookkeeping:** `Bookkeeping` turns a request into ledger transactions, as [decisions.md](decisions.md#bookkeeping) says.
   `Bank` moves to `ledger-model`, because both sides name a bank
-- **Package:** `com.example.ledger`, with its migrations in `db/ledger`. `core` has classes and migrations of the same
+- **Package:** `com.example.ledger`, with its migrations in `flyway/ledger`. `core` has classes and migrations of the same
   names until 13 and 15
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
@@ -106,11 +106,9 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 17. Test the ledger on a real PostgreSQL
 
 - **Why:** H2 has no advisory locks, and does not know the statements of 18
-- **Adds:** `embedded-postgres`, for tests only. It starts PostgreSQL 17 as a program, without Docker, on a developer's machine
-  and in CI. All tests of the module share one server, which stops with them
-- **Only two sets of programs:** for Linux with an Intel or AMD processor, and for Macs with an Apple processor. The list of the library itself leaves out the second, and has
-  three that nobody uses here
-- **Changes:** `LedgerSpecification`, the test settings, the version catalog, the lock file, and the checksums for Linux and macOS
+- **Adds:** Testcontainers, for tests only. It starts PostgreSQL 17 in Docker, on a developer's machine and in CI. All tests of
+  the module share one container, which is removed when they end
+- **Changes:** `LedgerSpecification`, the test settings, the version catalog, the lock file, and the checksums
 - **Removes:** H2 from `ledger-service`, with its copy of the lock and the placeholder `stored`
 - **Tests:** the existing ones, all on PostgreSQL
 
@@ -158,8 +156,6 @@ Points are an estimate, with 4 as the most for one pull request.
 | `LedgerWriter` | `apis.ledger` | get the lock, take a group, save, answer, repeat |
 | `RequestBatch` | `apis.ledger` | saves up to 500 requests together, and answers each caller |
 | `SchedulingConfig` | `config` | lets Spring run the writer in one thread, and stop it after the server |
-| `Watchdog` | `database` | cuts the connection when a save takes more than 10 seconds |
-| `CutSocketFactory` | `database` | remembers the sockets below TLS, so that the watchdog can close them: a close through TLS hangs when the network does |
 | `DatabaseUrlException` | `exception` | the URL of the database changes a setting that the writer needs, so the app does not start |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
 | `WriterSizes` | `config` | the most requests in a batch and in the queue, and the most balances in memory |
@@ -170,11 +166,12 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Lost connection:** say "not the writer" first, then empty the queue and answer all with `UNAVAILABLE`, connect again after a second, and ask for
   the lock as a spare. A call that joined the queue looks once more whether this instance is the writer, so none is left behind. The writer
   checks its connection before each batch, and every second while it is idle. A group that was being saved is not tried one by one, because its result is not known
+- **The login and the driver** are the settings `spring.datasource.*`, and a password is not required. A class that makes the password at each login, such as a token of AWS IAM, is named in the URL with `authenticationPluginClassName`. The URL has to start with `jdbc:postgresql:`. The AWS wrapper driver, `jdbc:aws-wrapper:`, is refused, because it reads the time limits in milliseconds and not in seconds
 - **The URL of the database** cannot change a setting that the writer needs: the app does not start. A statement ends after 10 seconds, whatever the URL says. The loggers that
   write the URL are off, because it can have a password
 - **Settings of the connection:** a dead machine loses the lock after about 6 seconds, through the TCP keepalive settings. A read
-  gets no answer for 5 seconds: the connection is closed. That limit is for answers only, so the watchdog covers a send that hangs. An app that is
-  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. One that freezes while its commit waits for the standby keeps the lock until the standby is back. The spare could save nothing in that time either. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a row, for a statement and for a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
+  gets no answer for 5 seconds: the connection is closed. That limit is for answers only. A send that hangs ends when Linux gives up, after about 15 minutes. PostgreSQL has ended the connection long before, after 6 seconds when the network is gone and after 10 seconds when it looks alive and the save does not go on (`transaction_timeout`). So the spare writes, and the stuck instance can save nothing. An app that is
+  frozen says nothing for 10 seconds, and PostgreSQL ends its connection. One that freezes while its commit waits for the standby keeps the lock until the standby is back. The spare could save nothing in that time either. The driver connects only to a server that takes writes. A row that someone else locks fails the group after 2 seconds. The limits for a connection, an answer, a row, a statement, a save and a frozen app are settings, `ledger.writer.*`. The app does not start with one that would hurt a healthy writer or let a frozen one keep the lock
 - **A group that fails** answers all its callers with `UNAVAILABLE`. An answer that cannot be delivered does not stop the others
 - **After an error of Java,** such as no memory left, the calls of the batch fail and the lock is free, so the spare takes over. Spring logs it, and runs the writer again after a second. Then
   this instance is the spare
@@ -193,12 +190,14 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this instance is not the writer,
   and saves nothing. A pooler could otherwise give two instances the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the standby, and PostgreSQL gives no warning
-- **A commit with a warning** is a lost connection: the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives one when someone cancels the wait. Older
+- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives
+  one when someone cancels the wait. The lock is not lost, so this instance stays the writer. The cached balances are cleared, as after every save that fails. The log
+  has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
   of `error` would hide it
-- **Removes:** the connection pool of this app. Flyway keeps a connection of its own until 16
+- **Removes:** the connection pool of this app.
 - **Tests:** the race tests of 3, through the queue; two instances, of which one writes; the writer stops, and the spare takes over; the connection is cut before, during
-  and after a save; a full queue; a call that joins while the lock is lost; an error of Java during a save; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send, the send with and without TLS; an app that is frozen; a database that takes no writes
+  and after a save; a full queue; a call that joins while the lock is lost; an error of Java during a save; a row that someone else locks, after which the writer still has its lock; a commit whose wait is cancelled, and one after an older warning; a save while another connection has the lock; a database whose default for `synchronous_commit` is `off`; a shutdown with a full queue; two groups while one is saved; a network that goes silent, during an answer and during a send; an app that is frozen; a database that takes no writes
 
 ### 20. Cache the balances
 
@@ -217,6 +216,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Classes:** `LedgerAccount`, `RecordedPayment` and `ClientId` in `models.ledger`; `AccountService` and its repository, which open the accounts of people outside
 - **Rules of the database:** the same product, id and two accounts only once; a payment takes its money from a customer once; money leaves transit once
 - **The currency of the receiver** is a column of the transaction, `receiver_currency`. `deliver` has to match the one of `send`
+- **The bank that will pay someone outside** is a column too, `paying_bank`, on the transaction of `send`. `deliver` has to name the same bank
 - **No names in the log:** `logServerErrorDetail=false` for the driver, and a wrong field of a person is named without its value
 - **What only the lock of the writer protects:** a payment that one writer refuses and another records, when the two requests name other senders, currencies or amounts
 - **Tests:** each request, in one currency and in two; a statement; two people with the same account number; two writers at once, without a shared lock, that deliver and return, or send
@@ -417,11 +417,14 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Migration:** drop `ledger_entries`, `ledger_transactions`, `balances`
 - **Tests:** `UpgradeSpec`
 
-### 16. Migrations
+### 16. Database users
 
-- **Adds:** app `migrations`, which updates both databases and exits. Flyway leaves the other apps
-- **CI:** on PostgreSQL, each app works with its user, and creating, dropping and deleting fail. When the reader has all
-  its connections, the writer still gets one
+- **Migrations:** each database has a container of its own, made from `flyway/Dockerfile`. No app has Flyway
+- **Users:** they are created outside the repository. The README lists what each one needs, and `PermissionsSpec` tests it
+- **Tests:** when the reader has all its connections, the writer still gets one
+- **The lock of the writer:** by default PostgreSQL lets every user take advisory locks, also one that can only read. In the database of the ledger, only
+  `ledger-service` and the migrations keep that right, because Flyway takes one too. All others lose it with `REVOKE EXECUTE` on every function of advisory locks.
+  So neither the reader nor Debezium can stop the writer. CI tests that each of them is refused
 - **Connections:** every user has a limit, a setting, and a test checks that they add up to less than `max_connections` less the 3 that PostgreSQL keeps. That of the writer
   has room for two instances, a rollout, and a connection that is still waiting for the standby. That of the reader is 50, which is enough for 10 instances. More instances need a higher one, or the new instance is refused
 
@@ -484,12 +487,13 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Connection or data | Now | Before a deployment |
 |---|---|---|
 | Apps to the ledger | plain gRPC on a private port | mutual TLS, and only our apps may call |
+| A send of the ledger to PostgreSQL that hangs | Linux gives up after about 15 minutes, `tcp_retries2=15`. Until then the stuck instance still says that it is the writer | `net.ipv4.tcp_retries2=5` for the container of the ledger, which was 14 seconds in a test with a network that was cut |
 | Apps and Debezium to PostgreSQL | as today | TLS with a checked certificate. Debezium's default, `prefer`, falls back to plain text |
 | Apps and Debezium to Kafka | plain, for tests only | TLS and a user per app |
-| Passwords | environment variables, none in the repository | the same |
+| Passwords | environment variables, none in the repository | the same, or a token of AWS IAM for each login of the ledger |
 | Message to Kafka | only an id and a step | the same |
-| Call to the ledger | account ids and amounts, no names or addresses | the same |
-| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot | the same, and no pooler such as PgBouncer between them |
+| Call to the ledger | account ids and amounts. A `send` to someone outside also has their name, bank and account number | the same, and only over mutual TLS, as above |
+| The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-database-users), and no pooler such as PgBouncer between them |
 | Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
 | New libraries | fixed versions, checksums, and the existing scan in CI | the same |
 
