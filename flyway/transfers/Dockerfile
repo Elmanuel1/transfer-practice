@@ -2,9 +2,14 @@
 # The address and the user come from FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD.
 FROM flyway/flyway:13.12.2-alpine@sha256:f5b9740a05ef38fc31356dcf2e7796dafc693ea289546e82c7699d37f83349af
 
-# The official image has the drivers of some twenty databases, and Linux packages from the day it was published.
+# The official image serves some twenty databases. This one needs PostgreSQL only. Flyway loads each plugin when it
+# starts, and a plugin without its driver stops it, so both go.
 RUN apk upgrade --no-cache \
-    && find /flyway/drivers -mindepth 1 -maxdepth 1 ! -name 'postgresql-*.jar' -exec rm -r {} +
+    && find /flyway/drivers -mindepth 1 -maxdepth 1 ! -name 'postgresql-*.jar' -exec rm -r {} + \
+    && find /flyway/lib/flyway -name 'flyway-database-*.jar' ! -name 'flyway-database-postgresql-*.jar' -delete \
+    && rm /flyway/lib/flyway/flyway-firebird-*.jar /flyway/lib/flyway/flyway-gcp-*.jar \
+          /flyway/lib/flyway/flyway-locations-s3-*.jar /flyway/lib/flyway/flyway-mysql-*.jar \
+          /flyway/lib/flyway/flyway-singlestore-*.jar /flyway/lib/flyway/flyway-sqlserver-*.jar
 
 COPY *.sql /flyway/sql/
 

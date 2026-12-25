@@ -46,7 +46,7 @@ its own, and creates its tables. It has no login and no encryption yet, so it li
 ## The transfer database
 
 The image in `flyway/transfers` creates and changes the tables, and exits. It is the official Flyway image with the SQL
-files of this database and no driver but the one of PostgreSQL. It takes `FLYWAY_URL`, `FLYWAY_USER` and
+files of this database, and without the parts for other databases. It takes `FLYWAY_URL`, `FLYWAY_USER` and
 `FLYWAY_PASSWORD`. `ledger-service` has a database of its own, which this image never touches.
 
 The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
