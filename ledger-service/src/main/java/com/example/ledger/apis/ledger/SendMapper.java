@@ -25,10 +25,14 @@ final class SendMapper {
                         new Receiver.Outside(new OutsideAccount(
                                 Require.text(Field.RECEIVER_NAME, send.getReceiverOutside().getName()),
                                 Require.text(Field.RECEIVER_BANK, send.getReceiverOutside().getBank()),
-                                Require.accountNumber(send.getReceiverOutside().getAccountNumber())));
+                                Require.accountNumber(send.getReceiverOutside().getAccountNumber())),
+                                Require.bank(send.getPayingBank()));
                     case RECEIVER_NOT_SET ->
                         throw new InvalidLedgerRequestException(Field.RECEIVER, send.getReceiverCase().name());
                 };
+        if (receiver instanceof Receiver.Customer) {
+            Require.that(send.getPayingBank().isEmpty(), Field.BANK, send.getPayingBank());
+        }
         if (currency == receiverCurrency) {
             Require.that(!receiver.equals(new Receiver.Customer(sender)), Field.RECEIVER, sender);
         }

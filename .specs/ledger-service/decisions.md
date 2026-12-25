@@ -77,7 +77,7 @@ The transfer service sends one of four requests. It names no account of ours, an
 | Request | Says | Does |
 |---|---|---|
 | `pay` | the sender, the amounts, the fee, and the customer who receives it | pays another customer at once |
-| `send` | the sender, the sent amount, the fee, and who will receive it | takes the money. It waits in transit |
+| `send` | the sender, the sent amount, the fee, who will receive it, and the bank that will pay someone outside | takes the money. It waits in transit |
 | `deliver` | the received amount, and the bank that paid it | gives the money in transit to the receiver |
 | `return` | whether it was delivered before | gives the money back to the sender |
 
@@ -104,6 +104,8 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
 - **Our own accounts:** money in transit, fee income, exchange, and one clearing account for each bank. The currency is on each entry, and not on the account.
 - **Another currency:** a transaction has one currency, so our exchange account stands between two of them. It is used when the money is delivered, or at once by `pay`.
   Each transaction also has the currency that the receiver gets, so a `deliver` in another one than `send` named is an error, and so is a repeat of `send` with another one.
+- **The bank that pays someone outside** is chosen before `send`, and the ledger keeps it with the money in transit. A `deliver` that names another bank is an
+  error, so a mistake of a caller cannot book the money to the wrong bank.
 - **The fee** is worked out by the transfer service. It is a transaction of its own, saved together with the payment or not at all. When the payment does not
   happen, the sender gets it back. When a bank sends the money back after it was delivered, the fee stays with us.
 - **What the ledger cannot check:** the rate. It takes the received amount in another currency as the transfer service says it.

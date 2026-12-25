@@ -52,7 +52,7 @@ class RecordSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
 
         when:
-        record(send: money(alice, BOB_OUTSIDE, 40, 1))
+        record(send: money(alice, BOB_OUTSIDE, 40, 1, 'USD', 'NORTH'))
         deliver(40, 'USD', 'NORTH')
         giveBackAfterDeliver()
 
@@ -237,19 +237,19 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == 500
     }
 
-    def "money that was delivered cannot be delivered again in another #what"() {
+    def "money that was delivered cannot be delivered again with another #what"() {
         given:
         record(send: money(newAccount(USD: 100), BOB_OUTSIDE, 40, 1, 'EUR'))
         deliver(36.8, 'EUR')
 
         expect:
-        deliver(received, currency, bank).reason == REASON_DIFFERENT_AMOUNTS
+        deliver(received, 'EUR', bank).reason == reason
         recorded().size() == 4
 
         where:
-        what       | received | currency | bank
-        'amount'   | 37       | 'EUR'    | 'PARTNER'
-        'bank'     | 36.8     | 'EUR'    | 'NORTH'
+        what     | received | bank      | reason
+        'amount' | 37       | 'PARTNER' | REASON_DIFFERENT_AMOUNTS
+        'bank'   | 36.8     | 'NORTH'   | REASON_INVALID_REQUEST
     }
 
     def "a refused payment stays refused in another currency, and for every way to pay"() {
@@ -299,7 +299,8 @@ class RecordSpec extends LedgerSpecification {
         'fee'             | { other, it -> it.setFee('2') }
         'missing fee'     | { other, it -> it.setFee('0') }
         'sender'          | { other, it -> it.setSenderAccountId(other) }
-        'receiver'        | { other, it -> it.setReceiverAccountId(other) }
+        'receiver'        | { other, it -> it.setReceiverAccountId(other).clearPayingBank() }
+        'paying bank'     | { other, it -> it.setPayingBank('NORTH') }
         'person outside'  | { other, it -> it.receiverOutsideBuilder.setName('Mallory') }
         'currency'        | { other, it -> it.setSenderCurrency('EUR').setReceiverCurrency('EUR') }
         'currency for the receiver' | { other, it -> it.setReceiverCurrency('EUR') }
@@ -492,8 +493,11 @@ class RecordSpec extends LedgerSpecification {
         problem                             | change
         'no sender'                         | { it.clearSenderAccountId() }
         'no receiver'                       | { it.clearReceiver() }
-        'a receiver without an id'          | { it.setReceiverAccountId('') }
-        'the sender as the receiver'        | { it.setReceiverAccountId(it.senderAccountId) }
+        'a receiver without an id'          | { it.setReceiverAccountId('').clearPayingBank() }
+        'the sender as the receiver'        | { it.setReceiverAccountId(it.senderAccountId).clearPayingBank() }
+        'a bank to pay a customer'          | { it.setReceiverAccountId('acc_1') }
+        'no bank to pay someone outside'    | { it.clearPayingBank() }
+        'a paying bank that we do not have' | { it.setPayingBank('OTHER') }
         'a receiver without a name'         | { it.receiverOutsideBuilder.setName(' ') }
         'a name that is too long'           | { it.receiverOutsideBuilder.setName('x' * 141) }
         'a receiver without a bank'         | { it.receiverOutsideBuilder.clearBank() }
@@ -548,6 +552,8 @@ class RecordSpec extends LedgerSpecification {
         'no currency'               | 36.8     | ''       | 'PARTNER'
         'another currency than the send' | 54  | 'CAD'    | 'PARTNER'
         'the currency of the sender' | 40      | 'USD'    | 'PARTNER'
+        'another bank than the send' | 36.8    | 'EUR'    | 'NORTH'
+        'no bank'                   | 36.8     | 'EUR'    | ''
     }
 
     def "a request with #problem is an invalid request"() {

@@ -46,7 +46,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L53 | The ledger shall save each movement of money as one transaction in one currency, with a debit and a credit of the same amount, and never change it. | 25 |
 | L54 | When a customer sends money to someone outside, the ledger shall use the account that it has for the same name, bank and account number, or open one. | 25 |
 | L55 | The ledger shall let the money in transit of a payment leave once: to the receiver, or back to the sender. | 25 |
-| L56 | If `deliver` names another currency for the receiver than `send` did, or a repeat of `send` does, then the ledger shall answer with an error and change nothing. | 25 |
+| L56 | If `deliver` names another currency for the receiver or another bank than `send` did, or a repeat of `send` does, then the ledger shall answer with an error and change nothing. | 25 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
 | L34 | If a balance is not what the ledger read or cached, then the ledger shall save nothing of that group. | 18 |
 | L35 | If two instances of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |

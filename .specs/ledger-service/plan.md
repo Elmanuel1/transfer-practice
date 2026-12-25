@@ -218,6 +218,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Classes:** `LedgerAccount`, `RecordedPayment` and `ClientId` in `models.ledger`; `AccountService` and its repository, which open the accounts of people outside
 - **Rules of the database:** the same product, id and two accounts only once; a payment takes its money from a customer once; money leaves transit once
 - **The currency of the receiver** is a column of the transaction, `receiver_currency`. `deliver` has to match the one of `send`
+- **The bank that will pay someone outside** is a column too, `paying_bank`, on the transaction of `send`. `deliver` has to name the same bank
 - **No names in the log:** `logServerErrorDetail=false` for the driver, and a wrong field of a person is named without its value
 - **What only the lock of the writer protects:** a payment that one writer refuses and another records, when the two requests name other senders, currencies or amounts
 - **Tests:** each request, in one currency and in two; a statement; two people with the same account number; two writers at once, without a shared lock, that deliver and return, or send

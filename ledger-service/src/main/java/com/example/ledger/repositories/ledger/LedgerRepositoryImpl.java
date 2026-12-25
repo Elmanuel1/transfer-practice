@@ -11,12 +11,14 @@ import com.example.ledger.models.ledger.RecordedPayment;
 import com.example.ledger.models.ledger.RefusalReason;
 import com.example.ledger.models.ledger.RefusedPayment;
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
             person(row, "sender"),
             person(row, "receiver"),
             Currency.valueOf(row.getString("receiver_currency")),
+            Optional.ofNullable(row.getString("paying_bank")).map(Bank::valueOf),
             Description.ofDebit(row.getString("description")));
 
     private final JdbcClient jdbc;
@@ -46,7 +49,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .sql(
                         """
                         SELECT t.product, t.client_id, t.from_account_id, t.to_account_id, t.amount, t.currency,
-                               t.receiver_currency, debit.description, sender.id AS sender_id, sender.kind AS sender_kind,
+                               t.receiver_currency, t.paying_bank, debit.description, sender.id AS sender_id, sender.kind AS sender_kind,
                                receiver.id AS receiver_id, receiver.kind AS receiver_kind
                         FROM unnest(:products, :clientIds) AS wanted (product, client_id)
                         JOIN ledger_transactions t ON t.product = wanted.product AND t.client_id = wanted.client_id
@@ -85,10 +88,10 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         """
                         WITH saved AS (
                             INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency,
-                                                             receiver_currency)
-                            SELECT product, client_id, from_id, to_id, amount::numeric, currency, receiver_currency
-                            FROM unnest(:products, :clientIds, :from, :to, :amounts, :currencies, :receiverCurrencies)
-                              AS wanted (product, client_id, from_id, to_id, amount, currency, receiver_currency)
+                                                             receiver_currency, paying_bank)
+                            SELECT product, client_id, from_id, to_id, amount::numeric, currency, receiver_currency, nullif(paying_bank, '')
+                            FROM unnest(:products, :clientIds, :from, :to, :amounts, :currencies, :receiverCurrencies, :payingBanks)
+                              AS wanted (product, client_id, from_id, to_id, amount, currency, receiver_currency, paying_bank)
                             RETURNING id, product, client_id, from_account_id, to_account_id, amount, currency
                         )
                         INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
@@ -112,6 +115,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .param("amounts", transactions.stream().map(transaction -> transaction.amount().value().toPlainString()).toArray(String[]::new))
                 .param("currencies", transactions.stream().map(transaction -> transaction.amount().currency().name()).toArray(String[]::new))
                 .param("receiverCurrencies", transactions.stream().map(transaction -> transaction.receiverCurrency().name()).toArray(String[]::new))
+                .param("payingBanks", transactions.stream().map(transaction -> transaction.payingBank().map(Bank::name).orElse("")).toArray(String[]::new))
                 .param("senders", transactions.stream().map(transaction -> transaction.sender().id()).toArray(String[]::new))
                 .param("receivers", transactions.stream().map(transaction -> transaction.receiver().id()).toArray(String[]::new))
                 .param("debits", transactions.stream().map(transaction -> transaction.description().getDebit()).toArray(String[]::new))

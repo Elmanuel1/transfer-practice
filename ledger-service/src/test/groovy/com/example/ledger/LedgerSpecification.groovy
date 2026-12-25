@@ -114,10 +114,10 @@ abstract class LedgerSpecification extends Specification {
                 .setReceiverAccountId(receiver).setReceivedAmount("$received").setReceiverCurrency(currency).build()
     }
 
-    static Send money(String sender, Object receiver, Object sent, Object fee = 0, String currency = 'USD') {
+    static Send money(String sender, Object receiver, Object sent, Object fee = 0, String currency = 'USD', String bank = 'PARTNER') {
         def built = Send.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
                 .setReceiverCurrency(currency)
-        (receiver instanceof OutsideAccount ? built.setReceiverOutside(receiver) : built.setReceiverAccountId("$receiver")).build()
+        (receiver instanceof OutsideAccount ? built.setReceiverOutside(receiver).setPayingBank(bank) : built.setReceiverAccountId("$receiver")).build()
     }
 
     static Deliver delivery(Object received, String currency = 'USD', String bank = 'PARTNER') {

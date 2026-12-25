@@ -35,7 +35,7 @@ public sealed interface LedgerRequest {
     }
 
     default Optional<OutsideAccount> outsideAccount() {
-        return this instanceof Send(_, _, Receiver.Outside(OutsideAccount account), _)
+        return this instanceof Send(_, _, Receiver.Outside(OutsideAccount account, _), _)
                 ? Optional.of(account)
                 : Optional.empty();
     }
@@ -64,11 +64,13 @@ public sealed interface LedgerRequest {
                     switch (receiver) {
                         case Receiver.Customer(String accountId) -> new LedgerAccount.Customer(accountId);
                         // Only a repeat can name an account that does not exist. Nothing recorded has this id.
-                        case Receiver.Outside(OutsideAccount account) ->
+                        case Receiver.Outside(OutsideAccount account, _) ->
                             new LedgerAccount.Outside(outsideAccounts.getOrDefault(account, "no_account"));
                     };
+            Optional<Bank> payingBank =
+                    receiver instanceof Receiver.Outside(_, Bank chosen) ? Optional.of(chosen) : Optional.empty();
             LedgerTransaction waits = new LedgerTransaction(
-                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, receiverCurrency, Description.SENT);
+                    clientId, sender, new LedgerAccount.InTransit(), sent.amount(), sender, to, receiverCurrency, payingBank, Description.SENT);
             return Stream.concat(Stream.of(waits), Bookkeeping.feeOf(clientId, sent))
                     .toList();
         }
@@ -80,7 +82,7 @@ public sealed interface LedgerRequest {
         @Override
         public List<LedgerTransaction> transactions(RecordedPayment recorded, Map<OutsideAccount, String> outsideAccounts) {
             LedgerTransaction money = Bookkeeping.sentBefore(this, recorded);
-            if (paidBy.isPresent() != money.receiver() instanceof LedgerAccount.Outside) {
+            if (!paidBy.equals(money.payingBank())) {
                 throw new InvalidLedgerRequestException(Field.BANK, paidBy.map(Bank::name).orElse(""));
             }
             if (received.currency() != money.receiverCurrency()) {
