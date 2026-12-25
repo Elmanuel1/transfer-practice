@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
+import com.example.ledger.exception.RequestFailedException;
 import com.example.ledger.exception.RequestOutOfOrderException;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.generated.Answer;
@@ -24,11 +25,11 @@ final class AnswerMapper {
                     case CLOSED -> Reason.REASON_CLOSED;
                 });
             case LedgerAnswer.Wrong wrong -> {
-                log.warn("A request was not recorded, because the app that sent it is wrong", wrong.cause());
+                log.warn("A request was not recorded, and a repeat cannot help", wrong.cause());
                 yield answer(Outcome.OUTCOME_ERROR, switch (wrong.cause()) {
                     case DifferentAmountsException _ -> Reason.REASON_DIFFERENT_AMOUNTS;
                     case UnknownAccountException _ -> Reason.REASON_UNKNOWN_ACCOUNT;
-                    case InvalidLedgerRequestException _, RequestOutOfOrderException _ -> Reason.REASON_INVALID_REQUEST;
+                    case InvalidLedgerRequestException _, RequestFailedException _, RequestOutOfOrderException _ -> Reason.REASON_INVALID_REQUEST;
                 });
             }
         };

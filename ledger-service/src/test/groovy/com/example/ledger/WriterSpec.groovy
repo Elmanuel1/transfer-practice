@@ -142,9 +142,9 @@ class WriterSpec extends LedgerSpecification {
         soon.eventually { assert waitsForTheStandby() }
         jdbc.sql("SELECT $how(${writerProcess()})").query(Boolean).single()
 
-        then:
-        call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
+        then: 'a writer that keeps the lock tries again by itself, so its caller waits too'
         soon.eventually { assert recorded().size() == 1 }
+        keepsTheLock ? !call.done : call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
 
         when: 'it is sent again, and the standby is still away'
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -160,6 +160,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         repeat.get(5, TimeUnit.SECONDS).outcome == Outcome.OUTCOME_RECORDED
+        call.get(5, TimeUnit.SECONDS) == (keepsTheLock ? null : Status.Code.UNAVAILABLE)
         balance(alice) == 60
 
         where:
@@ -224,7 +225,35 @@ class WriterSpec extends LedgerSpecification {
         then:
         ([first] + others).every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE client_id LIKE 'other%'").query(Integer).single() == 1
+        recorded('gone') == []
         booksAreRight()
+    }
+
+    def "a request whose deadline passes in the queue is dropped, and the repeat is recorded"() {
+        given:
+        def app = writer()
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 100)]
+        def row = lockedRow(alice)
+        def first = app.later(named('first', alice))
+        waitingForARow(jdbc)
+
+        when:
+        def late = LedgerGrpc.newFutureStub(app.channel).withDeadlineAfter(200, TimeUnit.MILLISECONDS).record(named('late', bob))
+        def next = app.later(named('next', bob))
+        soon.eventually { assert app.waiting() == 2 }
+
+        then:
+        failureOf(late) == Status.Code.DEADLINE_EXCEEDED
+
+        when: 'the ledger has seen the deadline too'
+        Thread.sleep(200)
+        row.close()
+
+        then:
+        [first, next].every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
+        recorded('late') == []
+        app.record(named('late', bob)).outcome == Outcome.OUTCOME_RECORDED
+        balance(bob) == 98
     }
 
     def "an instance that stops answers all that wait first"() {

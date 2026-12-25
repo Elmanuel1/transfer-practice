@@ -190,7 +190,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this instance is not the writer,
   and saves nothing. A pooler could otherwise give two instances the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the standby, and PostgreSQL gives no warning
-- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives
+- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the writer tries the group again, which waits for the standby, and then the callers get their answer. When the connection is lost they get `UNAVAILABLE`, and their repeat waits. PostgreSQL gives
   one when someone cancels the wait. The lock is not lost, so this instance stays the writer. The cached balances are cleared, as after every save that fails. The log
   has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
@@ -224,7 +224,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 21. Bad requests and slow callers
 
-- **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others
+- **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others.
+  When the connection is lost, nothing is tried again: the callers send their requests again
 - **A request that breaks the writer:** requests are worked out one at a time, before anything is saved, so the writer knows which one it
   was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
   stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with
@@ -235,7 +236,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Accepted risks:** a later step, such as `DELIVER`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
   hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
   the request comes again. The signal for both is the number of restarts
-- **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
+- **A caller that stopped waiting:** its request is dropped before each try. The repeat gets the answer. The library ends the `Context` of a call when it is cancelled and when its
+  deadline passes, and the ledger looks at that
+- **The answer** of a request that breaks the writer is `OUTCOME_ERROR` with `REASON_INVALID_REQUEST`
 - **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue
 
 ### 24. Logs and metrics of the ledger

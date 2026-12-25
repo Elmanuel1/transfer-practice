@@ -197,6 +197,7 @@ enum Reason {
   REASON_DIFFERENT_AMOUNTS = 3;
   REASON_UNKNOWN_ACCOUNT = 4;
   // A field is missing or has a value that the ledger does not accept, such as half a yen. Or the request
-  // cannot follow what is recorded for the payment, such as a deliver without a send.
+  // cannot follow what is recorded for the payment, such as a deliver without a send. Or the ledger fails when it works
+  // the request out.
   REASON_INVALID_REQUEST = 5;
 }
