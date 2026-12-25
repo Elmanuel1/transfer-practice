@@ -34,7 +34,7 @@ public final class Batch {
     private final Map<String, RefusalReason> refusalOfTransfer;
 
     private final Set<AccountBalanceId> changedCustomers = new LinkedHashSet<>();
-    private final Set<AccountBalanceId> customersWithTooLittle = new LinkedHashSet<>();
+    private final Set<AccountBalanceId> customersToCheck = new LinkedHashSet<>();
     private final List<LedgerTransaction> newTransactions = new ArrayList<>();
     private final List<RefusedTransaction> newRefusals = new ArrayList<>();
     private final List<LedgerAnswer> answers = new ArrayList<>();
@@ -83,7 +83,7 @@ public final class Batch {
                     .toList();
             if (!tooLittle.isEmpty()) {
                 RefusalReason reason = RefusalReason.INSUFFICIENT_FUNDS;
-                customersWithTooLittle.addAll(tooLittle);
+                customersToCheck.addAll(tooLittle);
                 refusalOfTransfer.put(transferId, reason);
                 wanted.all().forEach(transaction -> newRefusals.add(new RefusedTransaction(transaction, reason)));
                 answers.add(new LedgerAnswer.Refused(reason));
@@ -91,6 +91,7 @@ public final class Batch {
             }
             for (AccountBalance balance : balancesAfter) {
                 if (balance.posted().compareTo(TOO_LARGE) >= 0) {
+                    customersToCheck.add(balance.id());
                     throw new InvalidLedgerRequestException(
                             Field.AMOUNT, balance.posted().toPlainString());
                 }
@@ -125,15 +126,16 @@ public final class Batch {
         return List.copyOf(newRefusals);
     }
 
-    /** The balances that a payment was refused for. */
-    public List<AccountBalance> balancesWithTooLittle() {
-        return balancesNowOf(customersWithTooLittle);
+    /** The balances that made an answer a no. The answer is right only if the database has the same ones. */
+    public List<AccountBalance> balancesToCheck() {
+        return balancesNowOf(customersToCheck);
     }
 
-    /** All that the ledger must have for these transfers once the batch is saved. */
-    public LedgerRecords allRecords() {
-        return new LedgerRecords(
-                transactionsOfTransfer.values().stream().flatMap(List::stream).collect(Collectors.toSet()), refusalOfTransfer);
+    /** Nothing to save, and an answer that stands for something saved before. */
+    public boolean onlyRepeats() {
+        return newTransactions.isEmpty()
+                && newRefusals.isEmpty()
+                && answers.stream().anyMatch(answer -> !(answer instanceof LedgerAnswer.Wrong));
     }
 
     private List<AccountBalance> balancesNowOf(Set<AccountBalanceId> ids) {

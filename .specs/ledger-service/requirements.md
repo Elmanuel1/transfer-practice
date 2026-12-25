@@ -44,14 +44,14 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L25 | If `RETURNED` arrives while `POST` waits, then the transfer service shall save it, and the consumer shall carry out `REVERSE` after `POST`. | 10 |
 | L26 | When the ledger is asked again about a request that it recorded, refused or closed, it shall give the first answer again and change nothing. | 4 |
 | L33 | The ledger shall answer a request only after the transaction that saves it is committed. | 18 |
-| L34 | If a balance is not what the ledger read or remembered, then the ledger shall save nothing of that group. | 18 |
-| L35 | If two copies of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |
-| L36 | While a copy of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
+| L34 | If a balance is not what the ledger read or cached, then the ledger shall save nothing of that group. | 18 |
+| L35 | If two instances of the ledger handle the same transfer at the same moment, then the ledger shall give and save one answer. | 18, 19 |
+| L36 | While an instance of the ledger does not have the lock, it shall fail each request with `UNAVAILABLE` and save nothing. | 19 |
 | L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
 | L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |
-| L39 | The ledger shall remember a balance only after a commit, and forget all when a save fails or the lock is lost. | 20 |
+| L39 | The ledger shall cache a balance only after a commit, and clear the cache when a save fails or the lock is lost. | 20 |
 | L40 | If a group cannot be saved after 3 tries, then the ledger shall save its requests one at a time. | 21 |
-| L41 | If the thread that saves ends without a shutdown, then the app shall stop. | 19 |
+| L41 | If a save ends with an error of Java, then the app shall fail its calls and free the lock. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
 | L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
 | L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24 |
@@ -61,7 +61,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4 |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12 |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22 |
-| L51 | When the ledger answers with something that was saved before, and the database has a copy that commits wait for, the ledger shall answer only after that copy has it. | 19 |
+| L51 | When the ledger answers with something that was saved before, and the database has a standby that commits wait for, the ledger shall answer only after that standby has it. | 19 |
 | L52 | If the reader has used all its connections, then the writer shall still be able to connect. | 16 |
 
 ## For the bank connection
@@ -72,7 +72,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 |---|---|
 | B1 | While the hold of a transfer is not recorded, the consumer shall not give it to the proxy. |
 | B2 | When the proxy tries a payment, it shall save "sending" and the time before it calls the bank, under the lock of the row, and only while the payment has no final result and no cancellation request. |
-| B3 | While one copy of the proxy has the claim on a payment, another copy shall not call the bank for it. |
+| B3 | While one instance of the proxy has the claim on a payment, another instance shall not call the bank for it. |
 | B4 | The proxy shall send a payment at most 3 times, always with the same id. |
 | B5 | The proxy shall send a payment again only when the bank says that it does not have it, and the time in which that is not trusted has passed since the last send. |
 | B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |

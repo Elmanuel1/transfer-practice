@@ -1,4 +1,4 @@
-# ADR 0002: One copy of the ledger writes, and any number read
+# ADR 0002: One instance of the ledger writes, and any number read
 
 - **Status:** Proposed
 - **Date:** 2026-12-24
@@ -9,7 +9,7 @@
 
 - With row locks, payments that share a customer wait for each other. A busy merchant is in many payments at once.
 - Each payment is a transaction of its own, so each waits for its own write to the disk.
-- Reading balances and entries needs many copies. Saving payments needs an order.
+- Reading balances and entries needs many instances. Saving payments needs an order.
 
 ## Decision
 
@@ -17,13 +17,13 @@
   database user can only read.
 - **One writer, one spare.** Requests wait in a queue in memory. One thread takes all that wait, up to 500, and saves them
   in one transaction. It answers after the commit.
-- **An advisory lock of PostgreSQL** says which copy is the writer. The lock belongs to the one connection that saves, so a
-  copy that loses the connection loses both. The other copy is a spare, and refuses payments.
-- **The writer remembers balances.** They change after a commit only. They are thrown away when a save fails and when the
+- **An advisory lock of PostgreSQL** says which instance is the writer. The lock belongs to the one connection that saves, so an
+  instance that loses the connection loses both. The other instance is a spare, and refuses payments.
+- **The writer caches balances.** They change after a commit only. They are thrown away when a save fails and when the
   lock is lost. A size limit drops the ones that were used longest ago.
-- **Each save checks what it relied on**, so two writers are slow and not wrong. The checks cannot see one case, and there the lock of the writer is what protects, see [19](../plan.md#19-one-writer). See
+- **Each save checks the balances it relied on.** The checks cannot see two requests of one transfer that change no balance in common, or whose change was undone by other money, and there the lock of the writer is what protects, see [19](../plan.md#19-one-writer). See
   [the checks](../plan.md#18-save-a-group-of-requests-at-once).
-- **The compiler asks for the lock.** Saving needs the `WriterLock`. Remembering a balance and answering a caller happen
+- **The compiler asks for the lock.** Saving needs the `WriterLock`. Caching a balance and answering a caller happen
   after the transaction has returned, and it returns only once it is committed.
 
 ## Measured
@@ -61,10 +61,10 @@ Not measured: payments to a bank, and reads at the same time. [23](../plan.md#23
 The callers of this test sent a request again after 0.05 s. A real transfer waits about 30 seconds for its second try, see
 [when the writer changes](../decisions.md#when-the-writer-changes).
 
-| The database is lost while its copy is behind | Confirmed payments that were gone |
+| The database is lost while its standby is behind | Confirmed payments that were gone |
 |---|---|
-| A commit does not wait for the copy | at least 5,600 |
-| A commit waits for the copy | 0 |
+| A commit does not wait for the standby | at least 5,600 |
+| A commit waits for the standby | 0 |
 
 ## Industry practice
 
@@ -78,16 +78,16 @@ The callers of this test sent a request again after 0.05 s. A real transfer wait
 ## Consequences
 
 - A payment that is sent while the writer changes stays `PENDING` for about 30 seconds. Then the consumer repeats it.
-- More copies do not make saving faster. One writer is far above the planned peak of 200 calls a second.
+- More instances do not make saving faster. One writer is far above the planned peak of 200 calls a second.
 - A balance that is changed by hand is noticed, and never overwritten.
 - The writer connects to PostgreSQL directly. PgBouncer in transaction mode never supports this lock.
 - There is one more app to run.
 
 ## Alternatives considered
 
-- **Row locks:** correct, and several copies can write. Slow for a busy customer.
+- **Row locks:** correct, and several instances can write. Slow for a busy customer.
 - **One app with both jobs:** fewer parts. But reads would take processor time from the one thread that saves.
 - **A lease in Redis:** it can end while a save is still running. The lock ends with the connection that saves.
-- **Only one copy, by Kubernetes:** no spare, and a forced delete can still leave two running.
-- **A StatefulSet:** a fixed name for each copy, which nothing here needs.
+- **Only one instance, by Kubernetes:** no spare, and a forced delete can still leave two running.
+- **A StatefulSet:** a fixed name for each instance, which nothing here needs.
 - **Balances in Redis:** a second place that can differ from the database.

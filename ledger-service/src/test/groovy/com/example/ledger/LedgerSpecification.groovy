@@ -3,15 +3,17 @@ package com.example.ledger
 import com.example.ledger.generated.*
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
-import io.grpc.StatusRuntimeException
+import io.grpc.health.v1.HealthCheckRequest
+import io.grpc.health.v1.HealthCheckResponse.ServingStatus
+import io.grpc.health.v1.HealthGrpc
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import javax.sql.DataSource
 import java.time.Duration
@@ -38,13 +40,12 @@ abstract class LedgerSpecification extends Specification {
     @LocalGrpcServerPort
     int port
 
-    @Autowired
-    JdbcClient jdbc
+    // Not the connection of the app, which only the writer uses.
+    static final DataSource DATABASE = POSTGRES.postgresDatabase
+    static final JdbcClient JDBC = JdbcClient.create(DATABASE)
 
-    @Autowired
-    DataSource dataSource
-
-    volatile boolean racing
+    JdbcClient jdbc = JDBC
+    DataSource dataSource = DATABASE
     ManagedChannel channel
     LedgerGrpc.LedgerBlockingStub ledger
     String transfer = "tr_${NEXT.incrementAndGet()}"
@@ -52,6 +53,7 @@ abstract class LedgerSpecification extends Specification {
     def setup() {
         channel = ManagedChannelBuilder.forAddress('127.0.0.1', port).usePlaintext().build()
         ledger = LedgerGrpc.newBlockingStub(channel)
+        waitForTheWriter(channel)
     }
 
     def cleanup() {
@@ -73,16 +75,16 @@ abstract class LedgerSpecification extends Specification {
         send(request(asked))
     }
 
-    /** Sends a call that fails again, as a real caller does, but only while several are sent at once. */
     Answer send(RecordRequest request) {
-        for (int attempt = 1; ; attempt++) {
-            try {
-                return ledger.record(request).answer
-            } catch (StatusRuntimeException failed) {
-                if (!racing || attempt == 100) {
-                    throw failed
-                }
-            }
+        ledger.record(request).answer
+    }
+
+    /** As a client does: it calls an instance only while that one says that it is the writer. */
+    static void waitForTheWriter(ManagedChannel channel) {
+        def health = HealthGrpc.newBlockingStub(channel)
+        def service = HealthCheckRequest.newBuilder().setService(LedgerGrpc.SERVICE_NAME).build()
+        new PollingConditions(timeout: 10, delay: 0.05).eventually {
+            assert health.check(service).status == ServingStatus.SERVING
         }
     }
 
@@ -154,12 +156,18 @@ abstract class LedgerSpecification extends Specification {
                 .query(String).list() == []
     }
 
-    <T> List<T> atOnce(int copies, Closure<T> call) {
-        def ready = new CountDownLatch(copies)
-        def pool = Executors.newFixedThreadPool(copies)
-        racing = true
+    static void waitingForARow(JdbcClient database = JDBC) {
+        new PollingConditions(timeout: 5, delay: 0.01).eventually {
+            assert database.sql("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event <> 'advisory'")
+                    .query(Integer).single() > 0
+        }
+    }
+
+    static <T> List<T> atOnce(int calls, Closure<T> call) {
+        def ready = new CountDownLatch(calls)
+        def pool = Executors.newFixedThreadPool(calls)
         try {
-            def work = (0..<copies).collect { index ->
+            def work = (0..<calls).collect { index ->
                 { ->
                     ready.countDown()
                     ready.await()
@@ -168,7 +176,6 @@ abstract class LedgerSpecification extends Specification {
             }
             return pool.invokeAll(work)*.get()
         } finally {
-            racing = false
             pool.shutdownNow()
         }
     }

@@ -1,42 +1,44 @@
 package com.example.ledger
 
-import com.example.transfers.exception.OpenTransactionException
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.jdbc.datasource.SingleConnectionDataSource
-import java.util.function.Consumer
-import java.util.function.Function
+import com.example.ledger.exception.CommitNotConfirmedException
 import com.example.ledger.exception.DifferentAmountsException
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
 import com.example.ledger.exception.RequestOutOfOrderException
 import com.example.ledger.exception.UnknownAccountException
+import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Payment
 import com.example.ledger.models.ledger.Receiver
-import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.database.Database
+import com.example.transfers.exception.OpenTransactionException
+import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
-import com.example.transfers.database.Database
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.ConcurrencyFailureException
-import org.springframework.dao.DuplicateKeyException
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.ConnectionProxy
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
 
+import java.sql.SQLWarning
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.function.Consumer
+import java.util.function.Function
 
-/** Groups of more than one, which no caller can send yet. */
+/** Groups that are chosen here, and writers that save at the same time, as after a mistake with the lock. */
 class RecordAllSpec extends LedgerSpecification {
 
     static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
 
-    @Autowired
-    LedgerService service
-
-    @Autowired
-    Database database
+    // Opened when a test first needs them: PostgreSQL ends the connection of a writer that is idle for 10 seconds.
+    Map<Integer, TestWriter> writers = new ConcurrentHashMap<Integer, TestWriter>().withDefault { new TestWriter(it + 1) }
 
     def cleanup() {
+        writers.values()*.close()
         booksAreRight()
     }
 
@@ -150,30 +152,95 @@ class RecordAllSpec extends LedgerSpecification {
         'to refuse for'      | 'posted_balance = posted_balance + 1000'  | 400
     }
 
-    def "nothing of a group is saved when another writer refuses one of its transfers in the meantime"() {
-        given: 'the other one has the balance of the sender, as each writer has'
+    def "two writers at once give each payment one answer for good, although nothing stops the second one"() {
+        given: 'money for some of the payments, and no lock that the two share'
+        def alice = newAccount(USD: 500)
+        def both = [writers[0], writers[1]]
+
+        when:
+        def answers = (1..30).collect { round ->
+            def names = (1..10).collect { "round_${round}_$it" }
+            atOnce(2) { index -> again(both[index], names.collect { hold(it, alice, 3) }) }
+        }
+
+        then:
+        answers.every { it[0] == it[1] }
+        def kept = jdbc.sql("SELECT count(*) FROM ledger_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        def refused = jdbc.sql("SELECT count(*) FROM refused_transactions WHERE transfer_id LIKE :mine").param('mine', "${transfer}_round%").query(Integer).single()
+        kept == 166
+        refused == 300 - 166
+        balance(alice) == [500, 498]
+    }
+
+    def "a payment that another writer records in the middle of a save is not refused"() {
+        given: 'the save cannot read the balance yet'
         def alice = newAccount(USD: 100)
         def other = dataSource.connection
         other.autoCommit = false
-        other.createStatement().execute("UPDATE balances SET held_amount = held_amount WHERE account_id = '$alice'")
-        other.createStatement().execute("INSERT INTO refused_transactions VALUES ('${id('both')}:MOVE', '${id('both')}', 'INSUFFICIENT_FUNDS')")
-
-        when:
-        def group = CompletableFuture.supplyAsync { saved(hold('both', alice, 40)) }
+        other.createStatement().execute('LOCK TABLE balances IN ACCESS EXCLUSIVE MODE')
+        def save = CompletableFuture.supplyAsync { saved(hold('both', alice, 70)) }
         waitingForARow()
+
+        when: 'the other one records the same payment, and too little is left for a second one'
+        other.createStatement().execute("""
+                UPDATE balances SET held_amount = 70 WHERE account_id = '$alice';
+                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('${id('both')}:HOLD', '${id('both')}', 'HOLD');
+                INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
+                VALUES ('${id('both')}:HOLD', '$alice', -70, 'USD'), ('${id('both')}:HOLD', 'bank_clearing_PARTNER_USD', 70, 'USD')""")
         other.commit()
-        group.get()
 
         then:
-        def failed = thrown(java.util.concurrent.ExecutionException)
-        failed.cause instanceof LedgerChangedException
-        failed.cause.message.contains('TRANSFERS')
-        idsOf('both') == []
-        balance(alice) == [100, 0]
-        saved(hold('both', alice, 40))[0] instanceof LedgerAnswer.Refused
+        save.get() == [RECORDED]
+        idsOf('both', 'refused_transactions') == []
 
         cleanup:
         other.close()
+    }
+
+    def "the second payment of a customer needs no read of the balance, and a new balance by hand is seen after one failed save"() {
+        given:
+        def alice = newAccount(USD: 100)
+        saved(hold('first', alice, 40))
+
+        expect:
+        writers[0].cached.of([dollarsOf(alice)] as Set)*.held() == [40.0]
+
+        when: 'someone changes the balance by hand'
+        jdbc.sql('UPDATE balances SET starting_balance = 200, posted_balance = 200 WHERE account_id = ?').param(alice).update()
+        saved(hold('second', alice, 100))
+
+        then:
+        thrown(LedgerChangedException)
+        writers[0].cached.of([dollarsOf(alice)] as Set) == []
+
+        expect:
+        saved(hold('second', alice, 100)) == [RECORDED]
+        balance(alice) == [200, 140]
+    }
+
+    def "a payment that does not fit in a balance that is cached wrongly is recorded with the right one"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 9999999999999900)]
+        saved(pay('first', alice, bob, 1))
+        jdbc.sql("UPDATE balances SET starting_balance = 99, posted_balance = 100 WHERE account_id = '$bob'").update()
+
+        expect:
+        again(writers[0], [pay('second', alice, bob, 99)]) == [RECORDED]
+        balance(bob) == [199, 0]
+    }
+
+    def "a balance that is cached wrongly refuses nobody"() {
+        given:
+        def alice = newAccount(USD: 10)
+        saved(hold('first', alice, 1))
+        jdbc.sql('UPDATE balances SET starting_balance = 500, posted_balance = 500 WHERE account_id = ?').param(alice).update()
+
+        when:
+        saved(hold('second', alice, 100))
+
+        then:
+        thrown(LedgerChangedException)
+        saved(hold('second', alice, 100)) == [RECORDED]
     }
 
     def "a balance that would not fit in the table is a wrong request, and the rest is saved"() {
@@ -194,7 +261,7 @@ class RecordAllSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
 
         when:
-        database.inTransaction({ tx ->
+        new Database(new DataSourceTransactionManager(writers[0].connection)).inTransaction({ tx ->
             saved(hold('inside', alice, 40))
         } as Consumer)
 
@@ -227,7 +294,8 @@ class RecordAllSpec extends LedgerSpecification {
 
         when: 'the second has them in the other order'
         def groups = [names.collect { first.newInstance(id(it)) }, names.reverse().collect { second.newInstance(id(it)) }]
-        atOnce(2) { index -> again(groups[index]) }
+        def both = [writers[0], writers[1]]
+        atOnce(2) { index -> again(both[index], groups[index]) }
 
         then:
         names.every { idsOf(it).size() == steps }
@@ -242,10 +310,11 @@ class RecordAllSpec extends LedgerSpecification {
     def "groups at once that spend the same money, or pay each other, take no more than there is"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 100)]
+        def all = (0..5).collect { writers[it] }
 
         when:
         def answers = atOnce(6) { index ->
-            again((1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
+            again(all[index], (1..10).collect { index % 2 ? pay("a_${index}_$it", alice, bob, 7) : pay("b_${index}_$it", bob, alice, 7) })
         }.flatten()
 
         then:
@@ -254,12 +323,71 @@ class RecordAllSpec extends LedgerSpecification {
         balance(alice)[0] >= 0 && balance(bob)[0] >= 0
     }
 
-    def "transfers are locked in the order of their hashes"() {
-        expect: 'the sort comes before the function that locks'
-        def plan = jdbc.sql("EXPLAIN (VERBOSE) SELECT pg_advisory_xact_lock(hashtextextended(id, 0)) FROM unnest(ARRAY['a', 'b']) AS id ORDER BY hashtextextended(id, 0)")
-                .query(String).list()
-        def (locks, sorts) = [plan.findIndexValues { it.contains('pg_advisory_xact_lock') }, plan.findIndexOf { it =~ /^\W*Sort  / }]
-        locks.size() == 1 && locks[0] < sorts
+    def "a save on a connection without the lock is refused, while another connection has it"() {
+        given: 'as behind a pooler, which gave this writer another connection'
+        def alice = newAccount(USD: 100)
+        def writer = new TestWriter(100)
+        JdbcClient.create(writer.connection).sql('SELECT pg_advisory_unlock(100)').query(Boolean).single()
+        def other = dataSource.connection
+        other.createStatement().execute('SELECT pg_advisory_lock(100)')
+
+        when:
+        writer.save([hold('refused', alice, 40)])
+
+        then:
+        thrown(WriterLockLostException)
+        idsOf('refused') == []
+
+        when: 'it stays lost, also when the other one is gone'
+        other.close()
+
+        then:
+        !writer.lock.isHeld()
+
+        cleanup:
+        other.close()
+        writer.close()
+    }
+
+    def "a commit with the warning #code is not an answer, and the writer stays the writer"() {
+        given: 'a trigger that gives the warning when the commit has begun'
+        def table = "warned_${UUID.randomUUID().toString().replace('-', '')}".toString()
+        jdbc.sql("CREATE TABLE $table (id INT)".toString()).update()
+        jdbc.sql("""CREATE FUNCTION ${table}_warn() RETURNS trigger LANGUAGE plpgsql AS
+                    'BEGIN RAISE WARNING USING ERRCODE = ''$code'', MESSAGE = ''from the commit''; RETURN NULL; END'""".toString()).update()
+        jdbc.sql("""CREATE CONSTRAINT TRIGGER warn AFTER INSERT ON $table DEFERRABLE INITIALLY DEFERRED
+                    FOR EACH ROW EXECUTE FUNCTION ${table}_warn()""".toString()).update()
+        def writer = new TestWriter(5)
+
+        when:
+        writer.lock.commit { JdbcClient.create(writer.connection).sql("INSERT INTO $table VALUES (1)".toString()).update() }
+
+        then:
+        def notConfirmed = thrown(CommitNotConfirmedException)
+        notConfirmed.message.contains(code)
+        notConfirmed.cause.message == 'from the commit'
+        writer.lock.held
+
+        cleanup:
+        writer?.close()
+        jdbc.sql("DROP TABLE IF EXISTS $table".toString()).update()
+        jdbc.sql("DROP FUNCTION IF EXISTS ${table}_warn()".toString()).update()
+
+        where:
+        code << ['01000', '57P01', '25P01', '01234', 'XX001']
+    }
+
+    def "a warning from before the commit does not count"() {
+        given:
+        def alice = newAccount(USD: 100)
+        (writers[0].connection.connection as ConnectionProxy).targetConnection.addWarning(new SQLWarning('an old one'))
+
+        expect:
+        saved(hold('warned', alice, 40)) == [RECORDED]
+    }
+
+    private static AccountBalanceId dollarsOf(String account) {
+        new AccountBalanceId(account, Currency.USD)
     }
 
     private String id(String name) {
@@ -279,14 +407,14 @@ class RecordAllSpec extends LedgerSpecification {
     }
 
     private List<LedgerAnswer> saved(LedgerRequest... requests) {
-        service.recordAll(requests.toList())
+        writers[0].save(requests.toList())
     }
 
-    private List<LedgerAnswer> again(List<LedgerRequest> requests) {
+    private List<LedgerAnswer> again(TestWriter writer, List<LedgerRequest> requests) {
         for (int attempt = 1; ; attempt++) {
             try {
-                return saved(*requests)
-            } catch (LedgerChangedException | ConcurrencyFailureException | DuplicateKeyException failed) {
+                return writer.save(requests)
+            } catch (LedgerChangedException | ConcurrencyFailureException | DataIntegrityViolationException failed) {
                 if (attempt == 100) {
                     throw failed
                 }
@@ -299,12 +427,4 @@ class RecordAllSpec extends LedgerSpecification {
                 .collect { it - "${id(name)}:" }
     }
 
-    private void waitingForARow() {
-        def waiting = 0
-        for (int look = 0; look < 100 && !waiting; look++) {
-            sleep(10)
-            waiting = jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").query(Integer).single()
-        }
-        assert waiting
-    }
 }

@@ -1,7 +1,7 @@
 package com.example.ledger.services.ledger;
 
-import com.example.ledger.exception.LedgerChangedException;
-import com.example.ledger.exception.LedgerChangedException.Changed;
+import com.example.ledger.database.WriterLock;
+import com.example.ledger.models.accountbalance.BalanceChange;
 import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRecords;
@@ -9,8 +9,6 @@ import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.LedgerTransaction;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
-import com.example.transfers.database.Database;
-import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.HashSet;
 import java.util.List;
@@ -25,42 +23,52 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class LedgerServiceImpl implements LedgerService {
 
-    private final Database database;
     private final LedgerRepository ledger;
     private final AccountBalanceService balances;
 
     @Override
-    public List<LedgerAnswer> recordAll(List<LedgerRequest> requests) {
+    public List<LedgerAnswer> recordAll(WriterLock lock, List<LedgerRequest> requests) {
         Set<String> transferIds = requests.stream().map(LedgerRequest::transferId).collect(Collectors.toSet());
-        Batch saved = database.inTransaction(tx -> {
-            LedgerRecords savedEarlier = ledger.findByTransferIdsForUpdate(tx, transferIds);
-            Set<AccountBalanceId> customers = new HashSet<>(savedEarlier.customers());
-            requests.forEach(request -> customers.addAll(request.customers()));
-            List<AccountBalance> customerBalances = balances.findAll(customers);
+        Set<AccountBalanceId> namedCustomers =
+                requests.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
+        try {
+            Batch saved = lock.commit(tx -> {
+                // In the cache before the records are read, so that a balance which another writer changes in between makes
+                // this save fail.
+                balances.findAll(namedCustomers);
+                LedgerRecords savedEarlier = ledger.findByTransferIds(transferIds);
+                Set<AccountBalanceId> customers = new HashSet<>(namedCustomers);
+                customers.addAll(savedEarlier.customers());
 
-            // Works out in memory what each request changes.
-            Batch batch = new Batch(savedEarlier, customerBalances);
-            for (LedgerRequest request : requests) {
-                batch.add(request);
-            }
+                // Works out in memory what each request changes.
+                Batch batch = new Batch(savedEarlier, balances.findAll(customers));
+                for (LedgerRequest request : requests) {
+                    batch.add(request);
+                }
 
-            balances.saveAll(tx, batch.balanceChanges());
-            ledger.insertTransactions(tx, batch.newTransactions());
-            ledger.insertRefusals(tx, batch.newRefusals());
+                balances.saveAll(tx, batch.balanceChanges());
+                ledger.insertTransactions(tx, batch.newTransactions());
+                ledger.insertRefusals(tx, batch.newRefusals());
 
-            balances.requireUnchanged(tx, batch.balancesWithTooLittle());
-            // Last, because the balances are locked now. Another writer has saved its answer by now, or waits for ours.
-            if (!ledger.findByTransferIds(transferIds).equals(batch.allRecords())) {
-                throw new LedgerChangedException(Changed.TRANSFERS, transferIds.size());
-            }
-            return batch;
-        });
-        saved.newTransactions().stream()
-                .collect(Collectors.groupingBy(
-                        LedgerTransaction::transferId, Collectors.mapping(LedgerTransaction::id, Collectors.toList())))
-                .forEach((transferId, ids) -> log.info("Recorded {}", ids));
-        saved.newRefusals().forEach(refusal ->
-                log.info("Refused {}, because of {}", refusal.transaction().id(), refusal.reason()));
-        return saved.answers();
+                balances.requireUnchanged(tx, batch.balancesToCheck());
+                if (batch.onlyRepeats()) {
+                    ledger.insertMark(tx);
+                }
+                return batch;
+            });
+            balances.updateCache(
+                    saved.balanceChanges().stream().map(BalanceChange::after).toList());
+            saved.newTransactions().stream()
+                    .collect(Collectors.groupingBy(
+                            LedgerTransaction::transferId, Collectors.mapping(LedgerTransaction::id, Collectors.toList())))
+                    .forEach((transferId, ids) -> log.info("Recorded {}", ids));
+            saved.newRefusals()
+                    .forEach(refusal -> log.info(
+                            "Refused {}, because of {}", refusal.transaction().id(), refusal.reason()));
+            return saved.answers();
+        } catch (RuntimeException failed) {
+            balances.clearCache();
+            throw failed;
+        }
     }
 }

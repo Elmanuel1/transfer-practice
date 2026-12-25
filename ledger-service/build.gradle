@@ -5,14 +5,20 @@ plugins {
 }
 
 dependencies {
+    implementation libs.postgresql
     implementation project(':ledger-model')
     implementation project(':database')
     implementation project(':ledger-api')
     implementation libs.spring.boot.starter.grpc.server
-    implementation libs.spring.boot.starter.jdbc
-    implementation libs.spring.boot.starter.flyway
+    implementation libs.spring.boot.starter.validation
+    implementation(libs.spring.boot.starter.jdbc) {
+        // The one connection of the writer has the lock, so there is no pool.
+        exclude group: 'com.zaxxer'
+    }
+    implementation(libs.spring.boot.starter.flyway) {
+        exclude group: 'com.zaxxer'
+    }
     runtimeOnly libs.flyway.database.postgresql
-    runtimeOnly libs.postgresql
 
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test

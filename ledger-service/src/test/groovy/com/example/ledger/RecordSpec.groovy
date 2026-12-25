@@ -309,7 +309,7 @@ class RecordSpec extends LedgerSpecification {
         'cancel' | 'post'
     }
 
-    def "#what is an error, and it is not remembered as a refusal"() {
+    def "#what is an error, and it is not saved as a refusal"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         record(earlier.call(alice, bob))
@@ -634,7 +634,7 @@ class RecordSpec extends LedgerSpecification {
         balance(alice) == [100, 90]
     }
 
-    def "transfers in opposite directions at once are all recorded, when those that fail are sent again"() {
+    def "transfers in opposite directions at once are all recorded"() {
         given:
         def (alice, bob) = [newAccount(USD: 1000), newAccount(USD: 1000)]
         def requests = (0..19).collect { number ->
