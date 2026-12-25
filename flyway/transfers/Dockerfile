@@ -1,6 +1,10 @@
-# Creates and changes the tables of the transfer database, and exits. It runs once per deployment, before the apps start.
+# Creates and changes the tables of the transfer database, and exits. It is deployed separately from the apps.
 # The address and the user come from FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD.
-FROM flyway/flyway:12.11.0@sha256:d24a5083a9d423bbbd5b8faa49819b6211740efef9c9d4c9d5d6307788952936
+FROM flyway/flyway:13.12.2-alpine@sha256:f5b9740a05ef38fc31356dcf2e7796dafc693ea289546e82c7699d37f83349af
+
+# The official image has the drivers of some twenty databases, and Linux packages from the day it was published.
+RUN apk upgrade --no-cache \
+    && find /flyway/drivers -mindepth 1 -maxdepth 1 ! -name 'postgresql-*.jar' -exec rm -r {} +
 
 COPY *.sql /flyway/sql/
 
