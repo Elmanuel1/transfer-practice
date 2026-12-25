@@ -1,4 +1,4 @@
-// The app that customers and banks call. It is the only one with Flyway, so only it changes the database tables.
+// The app that customers and banks call.
 
 plugins {
     id 'org.springframework.boot'
@@ -6,10 +6,8 @@ plugins {
 
 dependencies {
     implementation project(':core')
-    implementation libs.spring.boot.starter.flyway
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.boot.starter.webmvc
-    runtimeOnly libs.flyway.database.postgresql
 
     testImplementation testFixtures(project(':core'))
     testImplementation libs.spock.spring

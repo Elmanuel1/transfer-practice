@@ -10,7 +10,7 @@ guide to the code.
 Spring Boot, built with Gradle. Tests are Spock.
 
 ```bash
-./gradlew :transfer-service:bootRun   # the API, which also creates the tables
+./gradlew :transfer-service:bootRun   # the API
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
@@ -18,6 +18,8 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew spotlessApply               # fix imports and whitespace
 ./gradlew build                       # everything the pre-commit hook and CI check
 ```
+
+The apps do not create the tables of the transfer database, so [run its migrations](#the-transfer-database) first.
 
 Run `git config core.hooksPath .githooks` once after cloning.
 
@@ -30,7 +32,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
-| `transfer-service` | The app that customers and banks call. Only this one changes the tables of the transfer database |
+| `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
@@ -40,6 +42,45 @@ Run `git config core.hooksPath .githooks` once after cloning.
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
 its own, and creates its tables. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+
+## The transfer database
+
+The image in `flyway/transfers` creates and changes the tables, and exits. It is the official Flyway image with the SQL
+files of this database. It takes `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`. `ledger-service` has a database of
+its own, which this image never touches.
+
+The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
+migration. So two rules hold for every change of the tables:
+
+- A migration keeps the version of the apps that is running working. It adds a table or a column first. A later migration
+  removes the old one, when no running app uses it any more.
+- An app that needs a new table or column is deployed after the migration that adds it.
+
+```bash
+docker build -t transfer-migrations flyway/transfers
+docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD transfer-migrations
+```
+
+Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
+
+```bash
+flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+```
+
+The users, their passwords and their permissions are created outside this repository. The migrations need a user that owns
+the tables, and no app may have its password. Each app needs a user of its own with only this:
+
+| App | Read | Insert | Update |
+|---|---|---|---|
+| `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`), `quotes` (`id`) |
+| `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
+| `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
+
+No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
+`PermissionsSpec` in each app checks that these permissions are enough, and that everything else is refused.
+
+A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
+table is deployed after that.
 
 ## What fails the build
 

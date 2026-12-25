@@ -52,3 +52,38 @@ jobs:
         run: ./gradlew build --no-daemon
         env:
           TEST_REDIS_URL: redis://localhost:6379
+
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      FLYWAY_URL: jdbc:postgresql://localhost:5432/transfers
+      FLYWAY_USER: transfer_migrations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build -t transfer-migrations flyway/transfers
+
+      - name: Create an empty database and its owner
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE transfer_migrations LOGIN'
+          psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE transfers OWNER transfer_migrations'
+
+      - name: Create the tables, and change nothing the second time
+        run: |
+          migrate() { docker run --rm --network host -e FLYWAY_URL -e FLYWAY_USER transfer-migrations; }
+          applied() { psql -v ON_ERROR_STOP=1 -d transfers -tAc 'SELECT count(*) FROM flyway_schema_history WHERE success'; }
+          migrate
+          test "$(applied)" = "$(ls flyway/transfers/*.sql | wc -l)"
+          migrate
+          test "$(applied)" = "$(ls flyway/transfers/*.sql | wc -l)"

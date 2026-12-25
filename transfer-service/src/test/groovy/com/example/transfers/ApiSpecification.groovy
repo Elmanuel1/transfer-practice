@@ -32,7 +32,13 @@ abstract class ApiSpecification extends Specification {
     JdbcClient jdbc
 
     def setup() {
+        jdbc = testDataJdbc()
         setRates('USD.EUR': 0.92, 'EUR.USD': 1.05, 'USD.JPY': 150.25, 'USD.KWD': 0.307)
+    }
+
+    // The user of the app, unless it may not write test data.
+    JdbcClient testDataJdbc() {
+        jdbc
     }
 
     // Every API test, whatever it did, must leave a ledger that adds up.
