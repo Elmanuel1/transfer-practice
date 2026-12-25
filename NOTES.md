@@ -83,7 +83,7 @@ caller sends the same two requests for both.
 `core` uses both, and has the rules, the services and the repositories. Three apps are built from `core`. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
 number of copies. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
-together. No app has Flyway: a container of its own runs the migrations once per deployment, before the apps start. So the database user of an app
+together. No app has Flyway: a container of its own runs the migrations, and is deployed separately from the apps. So the database user of an app
 cannot change a table.
 
 **Structure**: a folder per layer, and in it a folder per entity: `account`, `accountbalance`, `ledger`, `quote`, `transfer` and

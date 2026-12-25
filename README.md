@@ -46,8 +46,15 @@ its own, and creates its tables. It has no login and no encryption yet, so it li
 ## The transfer database
 
 The image in `flyway/transfers` creates and changes the tables, and exits. It is the official Flyway image with the SQL
-files of this database, and a deployment runs it once, before the apps start. It takes `FLYWAY_URL`, `FLYWAY_USER` and
-`FLYWAY_PASSWORD`. `ledger-service` has a database of its own, which this image never touches.
+files of this database. It takes `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`. `ledger-service` has a database of
+its own, which this image never touches.
+
+The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
+migration. So two rules hold for every change of the tables:
+
+- A migration keeps the version of the apps that is running working. It adds a table or a column first. A later migration
+  removes the old one, when no running app uses it any more.
+- An app that needs a new table or column is deployed after the migration that adds it.
 
 ```bash
 docker build -t transfer-migrations flyway/transfers
@@ -72,8 +79,8 @@ the tables, and no app may have its password. Each app needs a user of its own w
 No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
 `PermissionsSpec` in each app checks that these permissions are enough, and that everything else is refused.
 
-A new table is closed to the apps until its permissions are given. So when a migration adds one, give them after the
-migration and before the new version of the app starts.
+A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
+table is deployed after that.
 
 ## What fails the build
 
