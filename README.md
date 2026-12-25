@@ -19,6 +19,8 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew build                       # everything the pre-commit hook and CI check
 ```
 
+The tests need Docker: they start a PostgreSQL with Testcontainers.
+
 The apps do not create the tables of the transfer database, so [run its migrations](#the-transfer-database) first.
 
 Run `git config core.hooksPath .githooks` once after cloning.

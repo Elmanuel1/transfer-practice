@@ -23,12 +23,7 @@ dependencies {
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
-    // Without its own list of PostgreSQL programs, which leaves out newer Macs and has systems that nobody uses here.
-    testImplementation(libs.embedded.postgres) {
-        exclude group: 'io.zonky.test.postgres'
-    }
-    testRuntimeOnly libs.embedded.postgres.linux
-    testRuntimeOnly libs.embedded.postgres.macos
+    testImplementation testFixtures(project(':database'))
 }
 
 bootRun {

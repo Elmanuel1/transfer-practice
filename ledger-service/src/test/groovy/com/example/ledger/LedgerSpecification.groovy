@@ -1,12 +1,12 @@
 package com.example.ledger
 
 import com.example.ledger.generated.*
+import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
-import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -16,7 +16,6 @@ import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import javax.sql.DataSource
-import java.time.Duration
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -30,19 +29,16 @@ abstract class LedgerSpecification extends Specification {
     static final OutsideAccount BOB_OUTSIDE =
             OutsideAccount.newBuilder().setName('Bob').setBank('Bobs bank').setAccountNumber('0123456789').build()
 
-    // One server for all the tests of this module. It stops when the JVM ends, and a later run stops one that a killed JVM left.
-    static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start()
-
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
-        settings.add('spring.datasource.url') { POSTGRES.getJdbcUrl('postgres', 'postgres') }
+        settings.add('spring.datasource.url') { PostgresServer.url() }
     }
 
     @LocalGrpcServerPort
     int port
 
     // Not the connection of the app, which only the writer uses.
-    static final DataSource DATABASE = POSTGRES.postgresDatabase
+    static final DataSource DATABASE = PostgresServer.dataSource()
     static final JdbcClient JDBC = JdbcClient.create(DATABASE)
 
     JdbcClient jdbc = JDBC

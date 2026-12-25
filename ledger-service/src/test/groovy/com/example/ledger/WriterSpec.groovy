@@ -7,6 +7,7 @@ import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Product
 import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.database.PostgresServer
 import com.google.common.base.Throwables
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
@@ -47,7 +48,7 @@ class WriterSpec extends LedgerSpecification {
 
     def setup() {
         JDBC.sql("CREATE DATABASE $name").update()
-        dataSource = POSTGRES.getDatabase('postgres', name)
+        dataSource = PostgresServer.dataSource(name)
         jdbc = JdbcClient.create(dataSource)
     }
 
@@ -267,7 +268,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "when the network goes silent, the call fails, and the other instance takes over"() {
         given:
-        def network = new SilentNetwork(POSTGRES.port)
+        def network = new SilentNetwork(PostgresServer.port)
         def app = start(url(network.server.localPort))
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         def spare = start()
@@ -293,9 +294,9 @@ class WriterSpec extends LedgerSpecification {
         given: 'a group so large that it does not fit into the buffers of the network'
         writer()
         def group = (1..20_000).collect { new LedgerRequest.Return(new ClientId(Product.TRANSFER, "a_transfer_with_a_long_name_$it"), false) }
-        def network = new SilentNetwork(POSTGRES.port)
+        def network = new SilentNetwork(PostgresServer.port)
         def stuck = new TestWriter(1, url(network.server.localPort) + '&sendBufferSize=4096')
-        def frozen = new TestWriter(2, url(POSTGRES.port))
+        def frozen = new TestWriter(2, url(PostgresServer.port))
 
         when:
         network.silentAfter = 100_000
@@ -329,7 +330,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "the password of a URL that works is not in the log, with #settings"() {
         when:
-        def (failed, log) = started(url(POSTGRES.port) + '&password=S3cret&sslpassword=S3cret', *settings)
+        def (failed, log) = started(url(PostgresServer.port) + '&password=S3cret&sslpassword=S3cret', *settings)
 
         then:
         failed == null
@@ -342,7 +343,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "a URL that changes #setting is refused at the start"() {
         when:
-        new WriterConnection(new DataSourceProperties(url: url(POSTGRES.port) + "&$setting=$value"), TestWriter.LIMITS)
+        new WriterConnection(new DataSourceProperties(url: url(PostgresServer.port) + "&$setting=$value"), TestWriter.LIMITS)
 
         then:
         def refused = thrown(DatabaseUrlException)
@@ -361,29 +362,25 @@ class WriterSpec extends LedgerSpecification {
 
     def "the login and the driver are settings, and no password is needed in them"() {
         given: 'a user that PostgreSQL asks for a password'
-        jdbc.sql("CREATE ROLE asked_for_password SUPERUSER LOGIN PASSWORD 'made-at-login'").update()
-        def access = new File(jdbc.sql('SHOW hba_file').query(String).single())
-        def before = access.text
-        access.text = "host all asked_for_password all scram-sha-256\n$before"
-        jdbc.sql('SELECT pg_reload_conf()').query(Boolean).single()
-        def address = url(POSTGRES.port).replaceFirst(/[?].*/, '')
+        def user = PostgresServer.USER_WITH_PASSWORD
+        jdbc.sql("CREATE ROLE $user SUPERUSER LOGIN PASSWORD 'made-at-login'").update()
+        def address = url(PostgresServer.port).replaceFirst(/[?].*/, '')
         def login = "$address?authenticationPluginClassName=$PasswordAtLogin.name".toString()
         def (asked, opened) = [PasswordAtLogin.ASKED.get(), OtherDriver.OPENED.get()]
 
         when: 'nothing makes the password'
-        new PollingConditions(timeout: 5, delay: 0.05).eventually {
-            assert started(address, '--spring.datasource.username=asked_for_password')[0] != null
-        }
+        def (refused, _) = started(address, "--spring.datasource.username=$user")
         def lock = new WriterConnection(
-                new DataSourceProperties(url: login, username: 'asked_for_password', driverClassName: OtherDriver.name), TestWriter.LIMITS, 1).waitForLock()
+                new DataSourceProperties(url: login, username: user, driverClassName: OtherDriver.name), TestWriter.LIMITS, 1).waitForLock()
 
         then:
+        refused != null
         lock.held
         PasswordAtLogin.ASKED.get() > asked
         OtherDriver.OPENED.get() == opened + 1
 
         when: 'the whole app logs in that way, with its migrations'
-        def (failed, log) = started(login, '--spring.datasource.username=asked_for_password')
+        def (failed, log) = started(login, "--spring.datasource.username=$user")
 
         then:
         failed == null
@@ -391,15 +388,13 @@ class WriterSpec extends LedgerSpecification {
 
         cleanup:
         lock?.close()
-        access.text = before
-        jdbc.sql('SELECT pg_reload_conf()').query(Boolean).single()
-        jdbc.sql('REASSIGN OWNED BY asked_for_password TO postgres').update()
-        jdbc.sql('DROP ROLE asked_for_password').update()
+        jdbc.sql("REASSIGN OWNED BY $user TO postgres").update()
+        jdbc.sql("DROP ROLE $user").update()
     }
 
     def "a short limit for a statement in the URL does not stop the saves"() {
         when:
-        def writer = new TestWriter(1, url(POSTGRES.port) + '&options=-c%20statement_timeout=1')
+        def writer = new TestWriter(1, url(PostgresServer.port) + '&options=-c%20statement_timeout=1')
 
         then:
         JdbcClient.create(writer.connection).sql('SHOW statement_timeout').query(String).single() == '10s'
@@ -410,7 +405,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "the app does not start with a #limit of #value"() {
         when:
-        def (failed, log) = started(url(POSTGRES.port), "--ledger.writer.$limit=$value")
+        def (failed, log) = started(url(PostgresServer.port), "--ledger.writer.$limit=$value")
 
         then:
         Throwables.getRootCause(failed) instanceof BindValidationException
@@ -436,14 +431,14 @@ class WriterSpec extends LedgerSpecification {
         jdbc.sql("ALTER DATABASE $name SET default_transaction_read_only = on").update()
 
         when:
-        new TestWriter(1, url(POSTGRES.port))
+        new TestWriter(1, url(PostgresServer.port))
 
         then:
         thrown(CannotGetJdbcConnectionException)
     }
 
     private String url(int port) {
-        POSTGRES.getJdbcUrl('postgres', name).replace(":$POSTGRES.port/", ":$port/")
+        PostgresServer.url('postgres', name, port)
     }
 
     private TestApp start(String url, Class<?>... extra) {
@@ -453,7 +448,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private TestApp start(Class<?>... extra) {
-        start(url(POSTGRES.port), extra)
+        start(url(PostgresServer.port), extra)
     }
 
     private TestApp writer(Class<?>... extra) {
