@@ -14,9 +14,7 @@ dependencies {
 
     testImplementation testFixtures(project(':core'))
     testImplementation libs.spock.spring
-    testImplementation libs.spring.boot.starter.flyway
     testImplementation libs.spring.boot.starter.jdbc.test
-    testRuntimeOnly libs.flyway.database.postgresql
     testRuntimeOnly libs.h2
 }
 

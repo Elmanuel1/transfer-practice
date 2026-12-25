@@ -14,4 +14,22 @@ dependencies {
 
     testFixturesImplementation platform(libs.spring.boot.dependencies)
     testFixturesImplementation libs.groovy
+    testFixturesImplementation libs.spring.boot.starter.jdbc
+    testFixturesImplementation libs.spring.boot.starter.test
+    // Only the tests create the tables themselves. For a deployment, the image in flyway/transfers does.
+    testFixturesApi libs.spring.boot.starter.flyway
+    testFixturesRuntimeOnly libs.flyway.database.postgresql
+    // Without its own list of PostgreSQL programs, which leaves out newer Macs and has systems that nobody uses here.
+    testFixturesImplementation(libs.embedded.postgres) {
+        exclude group: 'io.zonky.test.postgres'
+    }
+    testFixturesRuntimeOnly libs.embedded.postgres.linux
+    testFixturesRuntimeOnly libs.embedded.postgres.macos
+}
+
+processTestFixturesResources {
+    from(rootProject.file('flyway/transfers')) {
+        include '*.sql'
+        into 'db/migration'
+    }
 }
