@@ -9,6 +9,7 @@ import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
 import com.example.transfers.database.Database
+import com.example.transfers.database.PostgresServer
 import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank
@@ -294,7 +295,7 @@ class RecordAllSpec extends LedgerSpecification {
 
     def "a group sees what others commit, whatever the default of the database"() {
         given:
-        def one = new SingleConnectionDataSource(POSTGRES.getJdbcUrl('postgres', 'postgres'), true)
+        def one = new SingleConnectionDataSource(PostgresServer.url(), true)
         def client = JdbcClient.create(one)
         client.sql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ").update()
         def isolation = { client.sql('SHOW transaction_isolation').query(String).single() }

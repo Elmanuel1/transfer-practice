@@ -106,11 +106,9 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 17. Test the ledger on a real PostgreSQL
 
 - **Why:** H2 has no advisory locks, and does not know the statements of 18
-- **Adds:** `embedded-postgres`, for tests only. It starts PostgreSQL 17 as a program, without Docker, on a developer's machine
-  and in CI. All tests of the module share one server, which stops with them
-- **Only two sets of programs:** for Linux with an Intel or AMD processor, and for Macs with an Apple processor. The list of the library itself leaves out the second, and has
-  three that nobody uses here
-- **Changes:** `LedgerSpecification`, the test settings, the version catalog, the lock file, and the checksums for Linux and macOS
+- **Adds:** Testcontainers, for tests only. It starts PostgreSQL 17 in Docker, on a developer's machine and in CI. All tests of
+  the module share one container, which is removed when they end
+- **Changes:** `LedgerSpecification`, the test settings, the version catalog, the lock file, and the checksums
 - **Removes:** H2 from `ledger-service`, with its copy of the lock and the placeholder `stored`
 - **Tests:** the existing ones, all on PostgreSQL
 

@@ -3,8 +3,6 @@ java = "25"
 spring-boot = "4.2.1"
 spock = "2.5-groovy-5.0"
 archunit = "1.5.1"
-embedded-postgres = "2.2.3"
-embedded-postgres-binaries = "17.12.0"
 jacoco = "0.8.16"
 pmd = "7.30.0"
 errorprone-core = "2.54.0"
@@ -44,9 +42,7 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 groovy = { module = "org.apache.groovy:groovy" }
 spock-core = { module = "org.spockframework:spock-core", version.ref = "spock" }
 spock-spring = { module = "org.spockframework:spock-spring", version.ref = "spock" }
-embedded-postgres = { module = "io.zonky.test:embedded-postgres", version.ref = "embedded-postgres" }
-embedded-postgres-linux = { module = "io.zonky.test.postgres:embedded-postgres-binaries-linux-amd64", version.ref = "embedded-postgres-binaries" }
-embedded-postgres-macos = { module = "io.zonky.test.postgres:embedded-postgres-binaries-darwin-arm64v8", version.ref = "embedded-postgres-binaries" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone-core" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
