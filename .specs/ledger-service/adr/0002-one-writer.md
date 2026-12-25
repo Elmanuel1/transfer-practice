@@ -13,7 +13,7 @@
 
 ## Decision
 
-- **Two apps.** `ledger-service` writes: `Record` and `Confirm`. `ledger-reader` reads: `FindBalances` and `FindPosted`. Its
+- **Two apps.** `ledger-service` writes: `Record` and `Confirm`. `ledger-reader` reads: `FindBalances` and `FindEntries`. Its
   database user can only read.
 - **One writer, one spare.** Requests wait in a queue in memory. One thread takes all that wait, up to 500, and saves them
   in one transaction. It answers after the commit.

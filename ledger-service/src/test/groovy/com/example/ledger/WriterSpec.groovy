@@ -3,7 +3,9 @@ package com.example.ledger
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
+import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.models.ledger.Product
 import com.example.ledger.services.ledger.LedgerService
 import com.google.common.base.Throwables
 import io.grpc.Status
@@ -58,7 +60,7 @@ class WriterSpec extends LedgerSpecification {
         given:
         def (first, second) = [writer(), start()]
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         expect:
         first.record(request).outcome == Outcome.OUTCOME_RECORDED
@@ -72,7 +74,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         soon.eventually { assert second.status() == ServingStatus.SERVING }
         second.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
         booksAreRight()
     }
 
@@ -84,14 +86,14 @@ class WriterSpec extends LedgerSpecification {
         app.record(named('earlier', alice))
 
         when: 'someone else changes a balance that it has cached'
-        jdbc.sql('UPDATE balances SET starting_balance = 200, posted_balance = 200 WHERE account_id = ?').param(alice).update()
+        jdbc.sql('UPDATE balances SET starting_balance = 200, balance = 200 WHERE account_id = ?').param(alice).update()
         jdbc.sql("SELECT pg_terminate_backend($before)").query(Boolean).single()
 
         then:
         soon.eventually { assert app.status() == ServingStatus.NOT_SERVING }
         soon.eventually { assert app.status() == ServingStatus.SERVING }
-        app.record(request(hold: payment(alice, BANK, 40))).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [200, 41]
+        app.record(request(send: money(alice, BOB_OUTSIDE, 40))).outcome == Outcome.OUTCOME_RECORDED
+        balance(alice) == 160
         writerProcess() != before
     }
 
@@ -99,7 +101,7 @@ class WriterSpec extends LedgerSpecification {
         given:
         def app = writer()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
         def row = lockedRow(alice)
 
         when:
@@ -121,7 +123,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         app.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
     }
 
     def "a commit whose wait for the standby ends early by #how: saved, but no answer until the standby has it"() {
@@ -129,7 +131,7 @@ class WriterSpec extends LedgerSpecification {
         jdbc.sql("ALTER DATABASE $name SET client_min_messages = error").update()
         def app = writer()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
         waitForTheStandby(true)
         def process = writerProcess()
 
@@ -140,7 +142,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
-        soon.eventually { assert recorded() == ['HOLD'] }
+        soon.eventually { assert recorded().size() == 1 }
 
         when: 'it is sent again, and the standby is still away'
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -156,7 +158,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         repeat.get(5, TimeUnit.SECONDS).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
 
         where:
         how                    | keepsTheLock
@@ -172,10 +174,10 @@ class WriterSpec extends LedgerSpecification {
         waitForTheStandby(true)
 
         expect:
-        app.record(request(post: Post.defaultInstance)).outcome == Outcome.OUTCOME_ERROR
+        app.record(request(deliver: delivery(40))).outcome == Outcome.OUTCOME_ERROR
 
         when:
-        def call = CompletableFuture.supplyAsync { app.record(request(hold: payment(alice, BANK, 40))) }
+        def call = CompletableFuture.supplyAsync { app.record(request(send: money(alice, BOB_OUTSIDE, 40))) }
 
         then:
         soon.eventually { assert waitsForTheStandby() }
@@ -194,7 +196,7 @@ class WriterSpec extends LedgerSpecification {
         def row = lockedRow(alice)
 
         expect:
-        failure { app.record(request(hold: payment(alice, BANK, 40))) } == Status.Code.UNAVAILABLE
+        failure { app.record(request(send: money(alice, BOB_OUTSIDE, 40))) } == Status.Code.UNAVAILABLE
         writerProcess() == before
         app.status() == ServingStatus.SERVING
 
@@ -219,7 +221,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         ([first] + others).every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
-        jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE transfer_id LIKE 'other%'").query(Integer).single() == 1
+        jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE client_id LIKE 'other%'").query(Integer).single() == 1
         booksAreRight()
     }
 
@@ -241,7 +243,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         ([first] + others).every { it.get(10, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         stop.get(5, TimeUnit.SECONDS) == null
-        balance(alice) == [1000, 701]
+        balance(alice) == 299
         jdbc.sql("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = '$name')")
                 .query(Integer).single() == 0
     }
@@ -251,7 +253,7 @@ class WriterSpec extends LedgerSpecification {
         def broken = writer(BrokenLedger)
         def spare = start()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         when:
         broken.record(request)
@@ -270,7 +272,7 @@ class WriterSpec extends LedgerSpecification {
         soon.eventually { assert app.status() == ServingStatus.SERVING }
         def spare = start()
         def alice = newAccount(USD: 100)
-        def request = request(hold: payment(alice, BANK, 40))
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
         when: 'PostgreSQL keeps the connection, because the network still answers for the app'
         network.silent = true
@@ -281,7 +283,7 @@ class WriterSpec extends LedgerSpecification {
         failureOf(call) == Status.Code.UNAVAILABLE
         app.status() == ServingStatus.NOT_SERVING
         spare.record(request).outcome == Outcome.OUTCOME_RECORDED
-        balance(alice) == [100, 40]
+        balance(alice) == 60
 
         cleanup:
         network?.close()
@@ -290,7 +292,7 @@ class WriterSpec extends LedgerSpecification {
     def "a writer that is stuck in the middle of a send, or that is frozen, loses the lock"() {
         given: 'a group so large that it does not fit into the buffers of the network'
         writer()
-        def group = (1..20_000).collect { new LedgerRequest.Post("a_transfer_with_a_long_name_$it") }
+        def group = (1..20_000).collect { new LedgerRequest.Return(new ClientId(Product.TRANSFER, "a_transfer_with_a_long_name_$it"), false) }
         def network = new SilentNetwork(POSTGRES.port)
         def stuck = new TestWriter(1, url(network.server.localPort) + '&sendBufferSize=4096')
         def frozen = new TestWriter(2, url(POSTGRES.port))
@@ -479,7 +481,7 @@ class WriterSpec extends LedgerSpecification {
     }
 
     private RecordRequest named(String id, String sender) {
-        request(hold: payment(sender, BANK, 1)).toBuilder().setTransferId(id).build()
+        request(send: money(sender, BOB_OUTSIDE, 1)).toBuilder().setClientId(id).build()
     }
 
     private Connection lockedRow(String account) {

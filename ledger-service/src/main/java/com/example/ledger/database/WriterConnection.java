@@ -72,6 +72,8 @@ public class WriterConnection extends AbstractDataSource {
         // A standby gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         properties.setProperty("readOnly", "false");
+        // The detail of an error has the whole row, and so the name and account number of a person.
+        properties.setProperty("logServerErrorDetail", "false");
         String url = settings.determineUrl();
         // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server, and
         // that name is in its errors.

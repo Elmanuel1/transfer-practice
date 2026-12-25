@@ -1,8 +1,10 @@
 package com.example.ledger.apis.ledger
 
 import com.example.ledger.config.WriterSizes
+import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.models.ledger.Product
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.protobuf.services.HealthStatusManager
@@ -19,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class LedgerQueueSpec extends Specification {
 
-    static final LedgerRequest REQUEST = new LedgerRequest.Post('tr_1')
+    static final LedgerRequest REQUEST = new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false)
 
     def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager())
 

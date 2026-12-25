@@ -1,11 +1,12 @@
 package com.example.ledger.models.ledger;
 
+import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
 import com.example.ledger.exception.UnknownAccountException;
 import com.example.ledger.exception.WrongRequestException;
+import com.example.ledger.models.accountbalance.AccountBalance;
 import com.example.ledger.models.accountbalance.BalanceChange;
-import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -28,55 +29,66 @@ public final class Batch {
     // The tables hold 16 digits before the point. One balance above that would fail the whole batch.
     private static final BigDecimal TOO_LARGE = BigDecimal.TEN.pow(16);
 
+    private final Map<OutsideAccount, String> outsideAccounts;
     private final Map<AccountBalanceId, AccountBalance> balancesBefore;
     private final Map<AccountBalanceId, AccountBalance> balancesNow;
-    private final Map<String, List<LedgerTransaction>> transactionsOfTransfer;
-    private final Map<String, RefusalReason> refusalOfTransfer;
+    private final Map<ClientId, RecordedPayment> recordedPayments;
+    private final Map<ClientId, RefusalReason> refusalReasons;
 
     private final Set<AccountBalanceId> changedCustomers = new LinkedHashSet<>();
     private final Set<AccountBalanceId> customersToCheck = new LinkedHashSet<>();
     private final List<LedgerTransaction> newTransactions = new ArrayList<>();
-    private final List<RefusedTransaction> newRefusals = new ArrayList<>();
+    private final List<RefusedPayment> refusedPayments = new ArrayList<>();
     private final List<LedgerAnswer> answers = new ArrayList<>();
 
-    /** Needs what is recorded for all transfers of the batch, and the balances of all their customers. */
-    public Batch(LedgerRecords recorded, List<AccountBalance> balances) {
+    /**
+     * Needs what is recorded for all payments of the batch, the balances of all their customers, and the account ids of the
+     * people outside who have one.
+     */
+    public Batch(LedgerRecords existingRecords, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
         balancesBefore = balances.stream().collect(Collectors.toMap(AccountBalance::id, Function.identity()));
         balancesNow = new HashMap<>(balancesBefore);
-        transactionsOfTransfer = recorded.transactions().stream()
-                .collect(Collectors.groupingBy(
-                        LedgerTransaction::transferId, HashMap::new, Collectors.toCollection(ArrayList::new)));
-        refusalOfTransfer = new HashMap<>(recorded.refusals());
+        recordedPayments = new HashMap<>(existingRecords.payments());
+        refusalReasons = new HashMap<>(existingRecords.refusals());
+        this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 
     /** Works out the answer to the request and what it changes. A wrong request changes nothing for the others. */
     public void add(LedgerRequest request) {
-        String transferId = request.transferId();
-        List<LedgerTransaction> transactionsSoFar =
-                transactionsOfTransfer.computeIfAbsent(transferId, id -> new ArrayList<>());
+        ClientId clientId = request.clientId();
+        RecordedPayment paymentBefore = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));
         try {
-            LedgerTransactions wanted = Bookkeeping.transactionsOf(request, transactionsSoFar);
-            if (wanted.areAmong(transactionsSoFar)) {
+            List<LedgerTransaction> wanted = request.transactions(paymentBefore, outsideAccounts);
+            Set<LedgerTransaction> recordedBefore = paymentBefore.recordedBy(request);
+            if (recordedBefore.equals(Set.copyOf(wanted))) {
                 answers.add(new LedgerAnswer.Recorded());
                 return;
             }
-            Bookkeeping.requireInOrder(request, transactionsSoFar);
-            RefusalReason earlierRefusal = refusalOfTransfer.get(transferId);
-            if (earlierRefusal != null) {
-                answers.add(new LedgerAnswer.Refused(earlierRefusal));
+            if (!recordedBefore.isEmpty()) {
+                throw new DifferentAmountsException(clientId.toString());
+            }
+            RecordedPayment paymentAfter = paymentBefore.with(wanted);
+            // Without this, money in transit could be delivered and also returned.
+            if (paymentAfter.takesTooMuch()) {
+                throw paymentBefore.cannotBeFollowedBy(request);
+            }
+            RefusalReason existingRefusal = refusalReasons.get(clientId);
+            if (existingRefusal != null) {
+                answers.add(new LedgerAnswer.Refused(existingRefusal));
                 return;
             }
 
-            Set<AccountBalanceId> customers = new HashSet<>(request.customers());
-            transactionsSoFar.forEach(transaction -> customers.addAll(transaction.customers()));
+            Set<AccountBalanceId> customers = paymentAfter.customers();
             Set<AccountBalanceId> unknown = new HashSet<>(customers);
+            unknown.addAll(request.customers());
             unknown.removeAll(balancesNow.keySet());
             if (!unknown.isEmpty()) {
                 throw new UnknownAccountException(unknown);
             }
 
-            List<AccountBalance> balancesAfter =
-                    balancesNowOf(customers).stream().map(wanted::applyTo).toList();
+            List<AccountBalance> balancesAfter = balancesNowOf(customers).stream()
+                    .map(balance -> balance.after(wanted))
+                    .toList();
             List<AccountBalanceId> tooLittle = balancesAfter.stream()
                     .filter(AccountBalance::isOverdrawn)
                     .map(AccountBalance::id)
@@ -84,23 +96,23 @@ public final class Batch {
             if (!tooLittle.isEmpty()) {
                 RefusalReason reason = RefusalReason.INSUFFICIENT_FUNDS;
                 customersToCheck.addAll(tooLittle);
-                refusalOfTransfer.put(transferId, reason);
-                wanted.all().forEach(transaction -> newRefusals.add(new RefusedTransaction(transaction, reason)));
+                refusalReasons.put(clientId, reason);
+                refusedPayments.add(new RefusedPayment(clientId, reason));
                 answers.add(new LedgerAnswer.Refused(reason));
                 return;
             }
             for (AccountBalance balance : balancesAfter) {
-                if (balance.posted().compareTo(TOO_LARGE) >= 0) {
+                if (balance.balance().compareTo(TOO_LARGE) >= 0) {
                     customersToCheck.add(balance.id());
                     throw new InvalidLedgerRequestException(
-                            Field.AMOUNT, balance.posted().toPlainString());
+                            Field.AMOUNT, balance.balance().toPlainString());
                 }
             }
 
             balancesAfter.forEach(balance -> balancesNow.put(balance.id(), balance));
             changedCustomers.addAll(customers);
-            transactionsSoFar.addAll(wanted.all());
-            newTransactions.addAll(wanted.all());
+            recordedPayments.put(clientId, paymentAfter);
+            newTransactions.addAll(wanted);
             answers.add(new LedgerAnswer.Recorded());
         } catch (WrongRequestException wrong) {
             answers.add(new LedgerAnswer.Wrong(wrong));
@@ -122,8 +134,8 @@ public final class Batch {
         return List.copyOf(newTransactions);
     }
 
-    public List<RefusedTransaction> newRefusals() {
-        return List.copyOf(newRefusals);
+    public List<RefusedPayment> refusedPayments() {
+        return List.copyOf(refusedPayments);
     }
 
     /** The balances that made an answer a no. The answer is right only if the database has the same ones. */
@@ -134,7 +146,7 @@ public final class Batch {
     /** Nothing to save, and an answer that stands for something saved before. */
     public boolean onlyRepeats() {
         return newTransactions.isEmpty()
-                && newRefusals.isEmpty()
+                && refusedPayments.isEmpty()
                 && answers.stream().anyMatch(answer -> !(answer instanceof LedgerAnswer.Wrong));
     }
 

@@ -2,6 +2,8 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
+import com.example.ledger.models.ledger.Amount;
+import com.example.ledger.models.ledger.Product;
 import com.example.transfers.exception.TooManyDecimalsException;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
@@ -17,6 +19,10 @@ final class Require {
     // As many digits as the tables hold. BigDecimal itself would also read 1E+999999999, and run out of memory.
     private static final Pattern AMOUNT = Pattern.compile("[0-9]{1,16}(\\.[0-9]{1,3})?");
 
+    private static final Pattern ACCOUNT_NUMBER = Pattern.compile("[A-Za-z0-9]{1,34}");
+
+    private static final int MAX_TEXT = 140;
+
     private Require() {}
 
     static void that(boolean valid, Field field, Object value) {
@@ -25,24 +31,43 @@ final class Require {
         }
     }
 
+    /** A wrong one can be anything, such as an email address, so it is not in the error. */
     static String id(Field field, String value) {
-        that(ID.matcher(value).matches(), field, value);
+        that(ID.matcher(value).matches(), field, "not shown");
         return value;
     }
 
-    static BigDecimal amount(String value, Currency currency) {
-        BigDecimal amount = amountOrZero(value, currency);
-        that(amount.signum() > 0, Field.AMOUNT, value);
+    /** A name or a bank. The value is personal, so it is not in the error. */
+    static String text(Field field, String value) {
+        that(!value.isBlank() && value.length() <= MAX_TEXT && value.indexOf('\0') < 0, field, "not shown");
+        return value;
+    }
+
+    static String accountNumber(String value) {
+        that(ACCOUNT_NUMBER.matcher(value).matches(), Field.RECEIVER_ACCOUNT_NUMBER, "not shown");
+        return value;
+    }
+
+    static Amount amount(String value, Currency currency) {
+        Amount amount = amountOrZero(value, currency);
+        that(amount.value().signum() > 0, Field.AMOUNT, value);
         return amount;
     }
 
-    static BigDecimal amountOrZero(String value, Currency currency) {
+    static Amount amountOrZero(String value, Currency currency) {
         that(AMOUNT.matcher(value).matches(), Field.AMOUNT, value);
         try {
-            return currency.exact(new BigDecimal(value));
+            return new Amount(new BigDecimal(value), currency);
         } catch (TooManyDecimalsException wrong) {
             throw new InvalidLedgerRequestException(Field.AMOUNT, value);
         }
+    }
+
+    static Product product(String value) {
+        return Arrays.stream(Product.values())
+                .filter(known -> known.name().equals(value))
+                .findFirst()
+                .orElseThrow(() -> new InvalidLedgerRequestException(Field.PRODUCT, value));
     }
 
     static Currency currency(String value) {

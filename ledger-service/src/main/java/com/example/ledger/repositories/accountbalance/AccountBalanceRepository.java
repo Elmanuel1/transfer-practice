@@ -2,7 +2,7 @@ package com.example.ledger.repositories.accountbalance;
 
 import com.example.ledger.models.accountbalance.BalanceChange;
 import com.example.transfers.database.DbTransaction;
-import com.example.transfers.models.accountbalance.AccountBalance;
+import com.example.ledger.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.List;
 import java.util.Set;

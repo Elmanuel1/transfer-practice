@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
 abstract class LedgerSpecification extends Specification {
 
     static final AtomicInteger NEXT = new AtomicInteger()
-    static final String BANK = 'PARTNER'
+    static final OutsideAccount BOB_OUTSIDE =
+            OutsideAccount.newBuilder().setName('Bob').setBank('Bobs bank').setAccountNumber('0123456789').build()
 
     // One server for all the tests of this module. It stops when the JVM ends, and a later run stops one that a killed JVM left.
     static final EmbeddedPostgres POSTGRES = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start()
@@ -64,13 +65,13 @@ abstract class LedgerSpecification extends Specification {
         def id = "acc_${NEXT.incrementAndGet()}".toString()
         jdbc.sql("INSERT INTO accounts (id, kind) VALUES (?, 'CUSTOMER')").param(id).update()
         money.each { currency, amount ->
-            jdbc.sql('INSERT INTO balances (account_id, currency, starting_balance, posted_balance) VALUES (?, ?, ?, ?)')
+            jdbc.sql('INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES (?, ?, ?, ?)')
                     .params(id, currency, amount, amount).update()
         }
         id
     }
 
-    /** Such as record(hold: payment(alice, BANK, 40)) or record(post: Post.defaultInstance). */
+    /** Such as record(send: money(alice, BOB_OUTSIDE, 40)) or record(return: Return.defaultInstance). */
     Answer record(Map<String, Object> asked) {
         send(request(asked))
     }
@@ -89,70 +90,87 @@ abstract class LedgerSpecification extends Specification {
     }
 
     RecordRequest request(Map<String, Object> asked) {
-        def built = RecordRequest.newBuilder().setTransferId(transfer)
+        def built = RecordRequest.newBuilder().setProduct('TRANSFER').setClientId(transfer)
         asked.each { name, value -> built."$name" = value }
         built.build()
     }
 
-    Answer post() {
-        record(post: Post.defaultInstance)
+    /** Through a bank, unless the receiver is a customer. */
+    Answer deliver(Object received = 40, String currency = 'USD', String bank = 'PARTNER') {
+        record(deliver: delivery(received, currency, bank))
     }
 
-    Answer cancel() {
-        record(cancel: Cancel.defaultInstance)
+    Answer giveBack() {
+        record(return: Return.defaultInstance)
     }
 
-    Answer reverse() {
-        record(reverse: Reverse.defaultInstance)
+    Answer giveBackAfterDeliver() {
+        record(return: Return.newBuilder().setAfterDeliver(true).build())
     }
 
     /** In dollars, unless the receiver gets another currency. */
-    static Payment payment(String sender, String receiver, Object sent, Object fee = 0, Object received = sent, String currency = 'USD') {
-        def built = Payment.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
-                .setReceivedAmount("$received").setReceiverCurrency(currency)
-        (receiver == BANK ? built.setReceiverBank(BANK) : built.setReceiverAccountId(receiver)).build()
+    static Pay payment(String sender, String receiver, Object sent, Object fee = 0, Object received = sent, String currency = 'USD') {
+        Pay.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
+                .setReceiverAccountId(receiver).setReceivedAmount("$received").setReceiverCurrency(currency).build()
     }
 
-    static HoldSent sent(String sender, Object amount, Object fee) {
-        HoldSent.newBuilder().setSenderAccountId(sender).setSentAmount("$amount").setFee("$fee").setSenderCurrency('USD').build()
+    static Send money(String sender, Object receiver, Object sent, Object fee = 0, String currency = 'USD', String bank = 'PARTNER') {
+        def built = Send.newBuilder().setSenderAccountId(sender).setSentAmount("$sent").setFee("$fee").setSenderCurrency('USD')
+                .setReceiverCurrency(currency)
+        (receiver instanceof OutsideAccount ? built.setReceiverOutside(receiver).setPayingBank(bank) : built.setReceiverAccountId("$receiver")).build()
     }
 
-    static HoldPayout payout(Object received, String currency = 'EUR') {
-        HoldPayout.newBuilder().setReceiverBank(BANK).setReceivedAmount("$received").setReceiverCurrency(currency).build()
+    static Deliver delivery(Object received, String currency = 'USD', String bank = 'PARTNER') {
+        Deliver.newBuilder().setReceivedAmount("$received").setReceiverCurrency(currency).setPaidByBank(bank).build()
     }
 
-    /** Posted and held. */
-    List<BigDecimal> balance(String account, String currency = 'USD') {
-        jdbc.sql('SELECT posted_balance, held_amount FROM balances WHERE account_id = ? AND currency = ?')
-                .params(account, currency)
-                .query { row, number -> [row.getBigDecimal(1), row.getBigDecimal(2)] }.single()
+    BigDecimal balance(String account, String currency = 'USD') {
+        jdbc.sql('SELECT balance FROM balances WHERE account_id = ? AND currency = ?').params(account, currency).query(BigDecimal).single()
     }
 
-    List<String> recorded() {
-        jdbc.sql('SELECT id FROM ledger_transactions WHERE transfer_id = ? ORDER BY id').param(transfer).query(String).list()
-                .collect { it - "$transfer:" }
+    /** From, to, amount and currency of each transaction of this payment, in the order in which they were saved. */
+    List<List> recorded(String clientId = transfer) {
+        jdbc.sql('SELECT from_account_id, to_account_id, amount, currency FROM ledger_transactions WHERE client_id = ? ORDER BY id')
+                .param(clientId)
+                .query { row, number -> [row.getString(1), row.getString(2), row.getBigDecimal(3).stripTrailingZeros(), row.getString(4)] }
+                .list()
     }
 
-    /** What one ledger transaction, such as HOLD, stored for each account. */
-    Map<String, BigDecimal> entries(String id) {
-        jdbc.sql('SELECT account_id, amount FROM ledger_entries WHERE ledger_transaction_id = ?').param("$transfer:$id".toString())
-                .query { row, number -> [row.getString(1), row.getBigDecimal(2)] }.list().collectEntries()
+    /** What the statement of a customer says: description, name of the other one, amount and currency. */
+    List<List> statement(String account) {
+        jdbc.sql('''
+                SELECT e.description, other.name, e.amount, e.currency
+                FROM ledger_entries e JOIN accounts other ON other.id = e.other_account_id
+                WHERE e.account_id = ? ORDER BY e.id''')
+                .param(account)
+                .query { row, number -> [row.getString(1), row.getString(2), row.getBigDecimal(3).stripTrailingZeros(), row.getString(4)] }
+                .list()
     }
 
-    /** Each currency adds up to zero, and each balance is what its entries say. */
+    int refusals(String clientId = transfer) {
+        jdbc.sql('SELECT count(*) FROM refused_payments WHERE client_id = ?').param(clientId).query(Integer).single()
+    }
+
+    /** Each transaction has two sides that add up to zero, each balance is what its entries say, and no payment uses money of another. */
     void booksAreRight() {
-        assert jdbc.sql('SELECT ledger_transaction_id FROM ledger_entries GROUP BY ledger_transaction_id, currency HAVING SUM(amount) <> 0')
-                .query(String).list() == []
+        assert jdbc.sql('''
+                SELECT t.id FROM ledger_transactions t
+                LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id
+                GROUP BY t.id
+                HAVING count(e.id) <> 2
+                    OR count(e.id) FILTER (WHERE e.currency = t.currency AND (e.account_id, e.amount)
+                                           IN ((t.from_account_id, -t.amount), (t.to_account_id, t.amount))) <> 2''')
+                .query(Long).list() == []
         assert jdbc.sql('''
                 SELECT b.account_id FROM balances b
                 LEFT JOIN ledger_entries e ON e.account_id = b.account_id AND e.currency = b.currency
-                LEFT JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                GROUP BY b.account_id, b.currency, b.starting_balance, b.posted_balance, b.held_amount
-                HAVING b.posted_balance <> b.starting_balance
-                           + COALESCE(SUM(CASE WHEN t.kind IN ('POST', 'REVERSE', 'MOVE') THEN e.amount END), 0)
-                    OR b.held_amount <> COALESCE(SUM(CASE t.kind WHEN 'HOLD' THEN -e.amount
-                                                                 WHEN 'POST' THEN e.amount
-                                                                 WHEN 'CANCEL' THEN -e.amount END), 0)''')
+                GROUP BY b.account_id, b.currency
+                HAVING b.balance <> b.starting_balance + COALESCE(SUM(e.amount), 0)''')
+                .query(String).list() == []
+        assert jdbc.sql('''
+                SELECT t.client_id FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
+                WHERE e.account_id = 'in_transit' OR e.account_id LIKE 'bank_clearing%'
+                GROUP BY t.product, t.client_id, e.account_id, e.currency HAVING SUM(e.amount) < 0''')
                 .query(String).list() == []
     }
 
