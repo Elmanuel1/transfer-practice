@@ -290,15 +290,75 @@ which can be in a repository of its own. It imports the library, and adds only t
 and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
-**Status `IN_PROGRESS`:** a customer sees `PENDING` until the proxy has taken the payment, and `IN_PROGRESS` from then until the money is
-`SETTLED` or `REJECTED`. So `PENDING` means that nobody works on the payment outside yet.
+### The status of a payment
 
-- **A type of its own.** `InProgress` is a record of the sealed `BankTransfer`, next to `Pending`. The moves `settle`, `reject` and `returnEarly` are only on
-  `InProgress`. `Pending` has one move, to `InProgress`. A `Pending` that is settled does not compile, and neither does a `switch` that forgets the new state.
-- **A result that comes while `SEND_TO_BANK` still waits** makes the transfer `InProgress` first, in the same row change, because the result shows
-  that the proxy had the payment. So no result is lost.
-- **It never goes back** to `PENDING`, also when the proxy sends the payment a second time.
-- **It comes with the bank proxy,** because nothing is given to a bank before that. The checks on `status` and `waiting_for` need a migration, which is deployed before the apps.
+The proxy and the transfer service use the same two words for a payment without a final result. The proxy decides, and the transfer follows a moment later.
+
+| Proxy | Means | Can become | Transfer |
+|---|---|---|---|
+| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS`, or `NOT_PAID` when it is cancelled or the bank was down for all 3 tries | `PENDING` |
+| `IN_PROGRESS` | a send was saved, and may have reached the bank | `PAID`, or `NOT_PAID` once the bank has confirmed it. A second send keeps the status | `IN_PROGRESS` |
+| `PAID` | final | nothing. Money that comes back is a return of its own | `SETTLED` |
+| `NOT_PAID` | final | nothing | `REJECTED` |
+| `CANCELLED` | final. The cancellation came first, so only the id is known. A payment with this id that comes later is refused | nothing | `REJECTED` |
+
+On the transfer, `PENDING` means that the proxy has not said yet that it tried the bank. `IN_PROGRESS` means that it did, and that the ledger has not booked a final result.
+
+- **How the transfer hears of it.** The proxy saves `IN_PROGRESS` before it sends the payment to the bank. Debezium and Kafka bring that to the transfer, as they bring the result. When that
+  message is lost, the job that asks for the result gets the status too.
+- **`IN_PROGRESS` also replaces a waiting `SEND_TO_BANK` with `RESULT`,** in the same row change. The proxy had the payment, so nobody asks to cancel it.
+- **The status never goes back.** An `IN_PROGRESS` that arrives after the result changes nothing. An early return keeps `IN_PROGRESS` until the payment is settled.
+- **A result can come first,** while the transfer is still `PENDING`. The result says whether a send was ever saved. The row changes once:
+
+| The result | The transfer becomes |
+|---|---|
+| `PAID` | `IN_PROGRESS`, and waits for `DELIVER` |
+| `RETURNED` | `IN_PROGRESS` with an early return, and waits for `RESULT` |
+| `NOT_PAID`, a send was saved | `IN_PROGRESS`, and waits for `RETURN` |
+| `NOT_PAID` or `CANCELLED`, nothing was sent | stays `PENDING`, and waits for `RETURN` |
+
+- **A return shows that the bank paid.** When one reaches the proxy before "paid", the proxy saves `PAID` and the waiting return in one transaction. So a later "not found" or "failed" cannot
+  send the payment again or give the money back.
+- **What else changes with the proxy.** `DELIVER`, and `RETURN` after a send, wait on an `IN_PROGRESS` transfer. The checks on the status, the request and the route get the new status in a
+  migration, which is deployed before the apps. The API gets one more value in `status`.
+
+**The compiler refuses a wrong move, on both sides.** Each status is a record of a sealed type, and has only its own moves:
+
+| Side | Type | Moves |
+|---|---|---|
+| Proxy | `Payment.Pending` | `send`, `cancel`, and `giveUp` when the breaker was open for all 3 tries and nothing was sent |
+| Proxy | `Payment.InProgress` | `sendAgain`, `paid`, `notPaid` |
+| Proxy | `Payment.Paid`, `Payment.NotPaid`, `Payment.Cancelled` | none |
+| Transfer service | `BankTransfer.Pending` | `inProgress`, and `reject` when nothing was sent |
+| Transfer service | `BankTransfer.InProgress` | `settle`, `reject`, `returnEarly` |
+| Transfer service | `BankTransfer.ReturnedEarly`, with the status `IN_PROGRESS` | `settleFirst` |
+
+`Settled`, `Rejected` and `Returned` keep their moves.
+
+- **The call that sends takes a `SavedSend`,** and not an `InProgress`. Only the repository gives one, after it has committed `send` or `sendAgain`. A payment that is read from its row after a crash
+  has none, so it cannot be sent before the bank was asked.
+- **`sendAgain` needs a `StatusCheck.NotFound`.** `notPaid` needs a `StatusCheck.Failed`, or a `Cancellation.Accepted`: the `CNCL` of the bank, in its reply or through its webhook. A reply to a send
+  that says "failed" is another type, so it cannot give the money back.
+- **On the transfer, only the final answer of the proxy makes a `PENDING` or `IN_PROGRESS` transfer wait for `RETURN`.** `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
+  `RETURN` is trusted when it is read.
+
+**What is checked at run time,** because only the row and the clock know it:
+
+- A status check has the id of the payment and the number of the send that it was asked after. `sendAgain` and `notPaid` refuse it under the lock of the row when it is about another payment, or when a newer
+  send is saved. So an instance that stopped for a while cannot use an old answer.
+- The time in which "not found" is not trusted, and the limit of 3 sends.
+- That the send is committed. The tests of the repository check that.
+- A `SavedSend` runs out after a setting, 30 seconds by default. The proxy checks that directly before the call, and the deadline of the call lies within it. After that it does not send, and asks for the
+  status like after a crash. The app does not start unless this time is shorter than the claim, and than the time in which "not found" is not trusted. So an instance that stopped after it saved a send does not
+  send minutes later. **Accepted risk:** a pause between this check and the call. Then a bank that does not promise to pay only once for an id can pay twice.
+- A message that does not fit the state of the row is refused, as today.
+
+A `switch` over these types has no `default`, so a new state does not compile until each place handles it. That there is no `default` is a rule of the build.
+
+**No way out yet:** a bank that never had the payment and never answers `CNCL`. The payment stays `IN_PROGRESS` and the money in transit, also when a person knows that it was not paid. The tool with which a person
+settles a payment is [out of scope](#out-of-scope). A payment gets that way out together with the tool, as a third proof for `notPaid`.
+
+### From the transfer to the bank and back
 
 1. The next request is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
    nothing writes to Kafka itself. When Kafka is down, the row is saved and the message comes later.
@@ -309,11 +369,11 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
    - **To the bank:** each send has the same id, and the proxy checks before it sends again.
    - **From the bank:** the same webhook message again changes nothing, and gets the same reply.
    - **Back to the transfer service:** a result is saved only while the transfer waits for it, and a `RETURNED` only once, so a second message does nothing.
-4. A try at the bank first saves "sending". It does that under the lock of the row, and only while the payment has no final
-   result and nobody asked to cancel it. A result and a cancellation take the same lock, so no send leaves after them. When the payment was sent before, the try asks for the status first, and sends
-   again only when the bank says that it does not have it.
+4. For a second or third send, the proxy first asks the bank for the status, and goes on only when the bank does not have the payment. For each send, it then
+   saves `IN_PROGRESS` with the time, and calls the bank after the commit. It saves under the lock of the row, and only while the payment has no final result and
+   nobody asked to cancel it. A result and a cancellation take the same lock, so no send is saved after them.
 5. While an instance of the proxy works on a payment, it holds a claim on the row that runs out. Two instances do not send the same
-   payment, and after a crash the next one sees "sending" and asks first.
+   payment, and after a crash the next one sees `IN_PROGRESS` and asks first.
 6. The answer of the bank can come in three ways: at once in the reply to the call, later through its webhook, or in the
    reply to a poll. The webhook of each bank is on the proxy, which checks its signature. All three go through the same rules.
 7. The final result is saved on the row of the proxy, and Debezium and Kafka bring it to the transfer. That is the normal
@@ -321,10 +381,10 @@ replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED
 
 | The bank says | The proxy |
 |---|---|
-| paid | saves "paid", and that is final |
-| failed | asks the bank for the status first. Only when that says "failed" too, it saves "not paid", and the money is returned. After a second or third send, "failed" can be about an earlier one. So it counts only when the status still says it 3 minutes after the last send |
+| paid | saves `PAID`, and that is final |
+| failed | asks the bank for the status first. Only when that says "failed" too, it saves `NOT_PAID`, and the money is returned. After a second or third send, "failed" can be about an earlier one. So it counts only when the status still says it 3 minutes after the last send |
 | in progress, or nothing | polls every 5 minutes, and does not send again |
-| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the setting of the bank allows it. Once the bank answers `CNCL`, it saves "not paid". No answer to that counts as nothing |
+| it does not have the payment | in the first 3 minutes after a send: the same as in progress. Later: sends it again with the same id, up to 3 sends in all. After that it sends a [cancellation request](#cancelling-a-payment), if the setting of the bank allows it. Once the bank answers `CNCL`, it saves `NOT_PAID`. No answer to that counts as nothing |
 
 ### When "not found" is trusted
 
@@ -358,12 +418,12 @@ same answers in both places:
 
 | Answer | From the proxy | From the bank |
 |---|---|---|
-| `CNCL` | it was not sent yet, and will not be. The money is returned | the proxy saves "not paid" |
+| `CNCL` | it was not sent yet, and will not be. The money is returned | the proxy saves `NOT_PAID` |
 | `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on. With the reason `NOOR`, the bank never had the payment: a person is told at once |
 | `PDCR`, or nothing | the job asks again | the polling goes on |
 
-- **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person checks before the
-  money is returned.
+- **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person is told. The money
+  stays in transit, see [no way out yet](#the-status-of-a-payment).
 - **Not the same as the request `RETURN`.** That request gives the money back in our ledger, after the payment is known as not paid.
 
 ### Rules for the result
@@ -378,9 +438,9 @@ same answers in both places:
   accepts it. That transfer waits for nothing, so no job would ask for a lost message. So the proxy keeps the return as a
   waiting request of its own, and gives it to the transfer service with the same [retry rule](#retries), until that has saved it.
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
-  saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
+  saves the send. So it knows for certain which payments never left. After the 3 tries it reports those as `NOT_PAID`, and
   their money is returned. They need no cancellation at the bank, and no person has to look.
-- **While a person looks,** the customer sees `PENDING`, the money stays in transit, and a late answer is still accepted. The
+- **While a person looks,** the customer sees `IN_PROGRESS`, or `PENDING` when the proxy never said that it tried the bank. In both cases the money stays in transit, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
 - **Every bank gets the same rule,** also one that does not promise to pay only once for an id. The check before each new send
   protects us there. **Accepted risk:** such a bank says "not found" after its time has passed, and is wrong. Then it can pay
