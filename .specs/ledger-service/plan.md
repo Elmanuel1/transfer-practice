@@ -255,14 +255,12 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 24a. Shared settings for metrics
 
-- **`Metrics`** gets a timer, a distribution and a value that is read. A timer has the limits of the histogram. The distribution has its own,
-  1, 5, 20, 100, 200 and 500, for the size of a batch
 - **Settings**, in one file of the `metrics` module that each app with metrics imports: the histogram for `grpc.server` and `grpc.client`, seconds as the
   unit, and the id of the instance. How often they are sent is a setting of each app: 10 seconds for `ledger-service`, 1 minute for `exchange-rates`
 - **Changes:** `exchange.rates.age` is sent in seconds. Nothing reads it yet. `ledger-service` depends on `metrics`, and gets `Metrics` with an `@Import`, because it is outside
   its package. Its tests turn the sending off, as those of `core` do
 - **Also:** the lock file of `ledger-service`, and `NOTES.md`, which says milliseconds
-- **Tests:** each kind of metric is sent with its limits and in seconds; Spring times a gRPC call by itself; two instances have two ids
+- **Tests:** what an app sends to a collector has the limits, seconds as the unit and the id; Spring times a gRPC call by itself; two instances have two ids
 
 ### 24b. Metrics of the ledger
 
@@ -271,6 +269,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **`ledger.requests.unanswered`** has every reason for which a caller hears `UNAVAILABLE`: not the writer, queue full, caller gone, and not saved
 - **`ledger.batch.failures`** is counted where the whole batch is saved, and not where its requests are then saved alone. The reason is the one of the exception that ended the save.
   `java_error` is counted before the error leaves the writer
+- **`Metrics`** gets a timer, a distribution and a value that is read. A timer has the limits of the histogram. The distribution has its own,
+  1, 5, 20, 100, 200 and 500, for the size of a batch
 - **`PendingRequest`** gets the moment at which it joined the queue, for `ledger.queue.duration`
 - **Tests:** each metric after the event that it counts, with its tags; one failure for a failed batch, with each of its reasons, however many of its requests then fail alone;
   every counter is there at zero after the start; no tag has an id; two instances, of which the sum of `ledger.writer.active` is 1
@@ -302,12 +302,12 @@ Points are an estimate, with 4 as the most for one pull request.
   long as its caller reads, so 5 slow callers would stop all reads. The period in the contract goes, because no app asks for one and no index supports it
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder between
 - **Its own balance type,** with an available and a posted amount. `AccountBalance` in `ledger-model` has a held amount, which the ledger does not have
-- **`Balance` in the contract** gets `posted_amount`. `amount` is the available one. See P18 in [decisions.md](decisions.md#decided-while-planning-open-to-veto)
-- **Statements:** one for both balances of an account, with joins and no subquery; one for a page of its entries with the names of the other accounts, which the index `ledger_entries_by_account` serves.
+- **`Balance` in the contract** gets `posted_amount`, which is set only when the request has `with_posted_amount`. `amount` is the available one. See P18 in [decisions.md](decisions.md#decided-while-planning-open-to-veto)
+- **Statements:** one for the available balances of an account; one for both, with joins and no subquery; one for a page of its entries with the names of the other accounts, which the index `ledger_entries_by_account` serves.
   Each ends after 1 second, a setting
 - **Not cached:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Build:** `settings.gradle`, `gradle.properties` and `gradle/nullaway.gradle` for the package, `gradle/coverage.gradle`, `architecture/build.gradle` with a run of its own, lock files, and the tables of `README.md`
-- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, in time; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
+- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, within the 200 ms that a caller waits; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
 
 ### 23a. Test load and a failing writer
 
@@ -425,9 +425,9 @@ Points are an estimate, with 4 as the most for one pull request.
   So the disk needs room for the limit and for the log of several checkpoints more. `README.md` says how much, and names the signal to act on before that: `safe_wal_size` of the slot below half of the limit. When Debezium is
   down for longer than that, the slot is lost and made again, with `offset.mismatch.strategy=trust_slot`. The job of manual confirm sends what was missed again
 - **A quiet database next to a busy one** also makes the slot keep the log. The heartbeat writes a small message to the log with
-  `pg_logical_emit_message`, so no table is needed. The documents of Debezium show a table for it, so a test here has to show that this works. If it does not, the limit alone protects the disk
+  `pg_logical_emit_message`, so no table is needed. The documents of Debezium show a table for it, so a test here has to show that this works. If it does not, the limit and the room protect the disk
 - **After a standby takes over** the slot must be there too: `slot.failover=true` for Debezium. The standby needs `sync_replication_slots`, `hot_standby_feedback`,
-  `primary_slot_name` with a physical slot on the main server, and a database name in `primary_conninfo`. The main server names that physical slot in `synchronized_standby_slots`. Before a planned takeover, `README.md` has
+  `primary_slot_name` with a physical slot on the main server, and a database name in `primary_conninfo`. The main server names that physical slot in `synchronized_standby_slots`, so Debezium waits while that standby is down, and its slot then keeps log up to the limit. Before a planned takeover, `README.md` has
   the query that shows whether the slot is ready. If it is not, the slot is made again, and the job of manual confirm sends what was missed
 - **CI:** a job with PostgreSQL set to `wal_level=logical`, Kafka and Debezium that repeats the four cases of the
   [probe](dependencies.md#probe), and carries one waiting request from the row to the ledger. Its images are fixed by digest and have a limit on their memory, and the daily security scan checks them
@@ -498,7 +498,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Starts empty:** no balance or entry is copied, because nothing is deployed. An environment that has transfers needs a
   copy of both first, which is not part of this plan
 - **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
-  from 5 to 4 dependencies. `AccountServiceImpl` reads both balances from the ledger, and all pages of the entries, and `QuoteServiceImpl` the currencies. The answers change as
+  from 5 to 4 dependencies. `AccountServiceImpl` reads both balances from the ledger, and all pages of the entries, and `QuoteServiceImpl` the currencies, without the posted balance. `TASK.md` and `NOTES.md` say that the entries add up to the available balance. The answers change as
   [decisions.md](decisions.md#what-changes-for-the-api) says. Without an answer of the ledger they give `503`
 - **Statements of a request:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
   request. The new state is built from the row that was read under the lock, so a `RETURNED` that arrived during the call stays. No transaction is open during a call
@@ -637,4 +637,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Each requirement has a pull request | PASS |
 | 17 to 21 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23b](#23b-test-a-lost-database) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
 | The steps that are not built, against the code at `84024eb` | Five audits: the ledger, the transfer side, Kafka and the users of the database, a search that did not know the plan, and what was decided before. All findings are in this text |
-| A separate reviewer, against the code | Three rounds, 16 findings, all fixed in this text |
+| A separate reviewer, against the code | Five rounds, 21 findings, all fixed in this text |

@@ -532,7 +532,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | `SCHEDULED` means that the money is taken | It can also mean that the ledger has not answered yet | D2 |
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
 | A bank event changes status and balance at once | They change when the consumer has recorded the request | D4 |
-| `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back. The list still has every entry | The ledger never changes an entry, and the fee is a transaction of its own |
+| `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back. The list still has every entry. The starting balance and the entries add up to `availableBalance`, and no longer to `postedBalance` | The ledger never changes an entry, and the fee is a transaction of its own |
 | Account and quote requests need one database | They answer `503` when the ledger does not answer | D1 |
 
 ## Decided while planning, open to veto
@@ -554,9 +554,9 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P13 | A column says what a transfer waits for: `waiting_for`, with `waiting_since` | It reads as a sentence, and also fits the result of a bank later |
 | P14 | A payment is closed also when its sender has no balance | The refusal names no account. Otherwise such a transfer would wait for ever |
 | P15 | Entries come in pages, without a period | A stream holds a connection for as long as its caller reads. No app asks for a period |
-| P16 | Debezium may lose its place, so that it cannot fill the disk | A full disk stops every payment. What was missed is found by manual confirm |
+| P16 | Debezium may lose its place, so that it does not fill the disk | A full disk stops every payment. What was missed is found by manual confirm |
 | P17 | The load tests and the tests with Kafka and Debezium run in CI | They need more than a developer's machine should run |
-| P18 | `GET /accounts/{id}` keeps `availableBalance` and `postedBalance`. The ledger stores the available one. The reader works out the posted one: the available one, plus the money and the fee of each payment that is sent, and neither delivered nor given back | The API stays as it is, and needs no new column. Both come from one statement, so they always fit together. Signal: the duration of `FindBalances`, because the statement reads all entries of the account |
+| P18 | `GET /accounts/{id}` keeps `availableBalance` and `postedBalance`. The ledger stores the available one. The reader works out the posted one: the available one, plus the money and the fee of each payment that is sent, and neither delivered nor given back | The API stays as it is, and needs no new column. Both come from one statement, so they always fit together. That statement reads all entries of the account, so it runs only for a caller that asks for the posted balance. A quote does not, so an account with very many entries can still pay. Signal: the duration of `FindBalances` |
 
 ## Smaller design that was considered
 
