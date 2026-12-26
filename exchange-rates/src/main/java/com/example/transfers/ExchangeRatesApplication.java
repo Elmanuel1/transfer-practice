@@ -3,7 +3,7 @@ package com.example.transfers;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/** It names what it uses of core, because the services of transfers, quotes and accounts need more than this app has. */
+/** It names what it uses of core, so it starts nothing for transfers, quotes or accounts. */
 @SpringBootApplication(
         scanBasePackages = {
             "com.example.transfers.apis.exchangerate",

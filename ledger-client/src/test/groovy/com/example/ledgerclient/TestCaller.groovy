@@ -27,9 +27,15 @@ class TestCaller implements AutoCloseable {
         ledger = context.getBean(LedgerClient)
     }
 
-    static TestCaller of(List<Integer> writers, List<Integer> readers = [1]) {
+    static TestCaller of(List<Integer> writers, List<Integer> readers = [1], String... more) {
         new TestCaller("--ledger.client.writer-target=instances:///${writers.join(',')}".toString(),
-                "--ledger.client.reader-target=instances:///${readers.join(',')}".toString())
+                "--ledger.client.reader-target=instances:///${readers.join(',')}".toString(), *more)
+    }
+
+    /** For a test that is not about time, so a slow machine does not fail it. */
+    static TestCaller patient(int port) {
+        of([port], [port], '--spring.grpc.client.channel.ledger-writer.default.deadline=10s',
+                '--spring.grpc.client.channel.ledger-reader.default.deadline=10s')
     }
 
     @Override

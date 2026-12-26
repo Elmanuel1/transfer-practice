@@ -32,7 +32,7 @@ class WriterChangeSpec extends Specification {
         ledger.close()
     }
 
-    def "a writer whose machine is gone is given up after about 12 seconds, though its connection stays open"() {
+    def "a writer whose machine is gone is given up within 15 seconds, though its connection stays open"() {
         given:
         def network = new SilentNetwork(first.port)
         def ledger = TestCaller.of([network.server.localPort, second.port])
@@ -43,11 +43,28 @@ class WriterChangeSpec extends Specification {
         second.writes(true)
 
         then:
-        answeredBy(second, ledger, 16)
+        answeredBy(second, ledger, 14)
 
         cleanup:
         ledger.close()
         network.close()
+    }
+
+    def "a connection stays open while nobody calls"() {
+        given:
+        def ledger = TestCaller.of([first.port], [first.port])
+        answeredBy(first, ledger, 10)
+        def opened = first.opened.get()
+
+        when: "longer than the 20 seconds after which Spring closes a quiet connection by default, and than two pings"
+        sleep(25_000)
+
+        then:
+        first.closed.get() == 0
+        first.opened.get() == opened
+
+        cleanup:
+        ledger.close()
     }
 
     // Several in a row: with two instances in turn, one lost call in two would still look fine now and then.

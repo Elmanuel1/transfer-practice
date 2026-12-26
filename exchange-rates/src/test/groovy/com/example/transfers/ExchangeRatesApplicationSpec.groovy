@@ -71,7 +71,7 @@ class ExchangeRatesApplicationSpec extends Specification {
         eventually { rates.find(USD, EUR, Instant.now()) == 0.95 }
     }
 
-    def "it starts no service for transfers and no client of the ledger, which would need more settings"() {
+    def "it starts no service for transfers, quotes or accounts, and no client of the ledger"() {
         expect:
         [TransferService, QuoteService, AccountService, LedgerClient].every { context.getBeanNamesForType(it).length == 0 }
     }

@@ -43,6 +43,7 @@ class LedgerRequestMapperSpec extends Specification {
         new Send(new ScheduledTransfer('tr', WITHOUT_DETAILS), NOW)    | toAda('', '')
         new DeliverInside(new ScheduledTransfer('tr', INSIDE), OF_THE_DAY, NOW) | new LedgerRequest.Deliver(90.00, EUR, null)
         new Deliver(PENDING, NOW)                                      | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
+        new Deliver(PENDING.returnEarly('AC04'), NOW)                  | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
         new Return(new ScheduledTransfer('tr', INSIDE), null, NOW)     | new LedgerRequest.Return(false)
         new Return(PENDING, 'AC04', NOW)                               | new LedgerRequest.Return(false)
         new Return(new BankTransfer.Settled('tr', OUTSIDE, OF_THE_DAY), 'AC04', NOW) | new LedgerRequest.Return(true)

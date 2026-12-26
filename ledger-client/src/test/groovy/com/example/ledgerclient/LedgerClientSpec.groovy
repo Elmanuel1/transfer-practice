@@ -13,6 +13,7 @@ import io.grpc.Status
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Duration
 import java.time.Instant
@@ -29,14 +30,7 @@ class LedgerClientSpec extends Specification {
 
     @Shared
     @AutoCleanup
-    TestCaller ledger = TestCaller.of([instance.port], [instance.port])
-
-    def setupSpec() {
-        // The first call also loads classes and connects, and that can take longer than its deadline.
-        ledger.record('tr_first', BACK)
-        instance.answer = FindBalancesResponse.defaultInstance
-        ledger.findBalances('acc_first')
-    }
+    TestCaller ledger = TestCaller.patient(instance.port)
 
     def setup() {
         instance.received.clear()
@@ -100,23 +94,29 @@ class LedgerClientSpec extends Specification {
 
     def "a ledger that is too slow gives no answer, and the same request can still get one"() {
         given:
-        instance.delay = Duration.ofMillis(600)
+        def caller = connected()
+        instance.received.clear()
+        instance.delay = Duration.ofMillis(1500)
 
         when:
         def started = System.nanoTime()
-        def answer = ledger.record('tr_slow', BACK)
+        def answer = caller.record('tr_slow', BACK)
 
         then:
         answer == new LedgerAnswer.NoAnswer('DEADLINE_EXCEEDED')
-        Duration.ofNanos(System.nanoTime() - started) < Duration.ofMillis(500)
+        Duration.ofNanos(System.nanoTime() - started) < Duration.ofMillis(1200)
 
-        when: "it does the work after the caller went away"
-        sleep(600)
+        and: "it does the work after the caller went away"
+        new PollingConditions(timeout: 10).eventually { assert instance.received*.clientId == ['tr_slow'] }
+
+        when:
         instance.delay = Duration.ZERO
 
         then:
         ledger.record('tr_slow', BACK) == new LedgerAnswer.Recorded()
-        instance.received*.clientId == ['tr_slow', 'tr_slow']
+
+        cleanup:
+        caller.close()
     }
 
     def "a call that fails is made once"() {
@@ -160,26 +160,30 @@ class LedgerClientSpec extends Specification {
 
     def "a read waits longer than a payment, and then fails"() {
         given:
+        def caller = connected()
         instance.answer = FindBalancesResponse.defaultInstance
 
         when:
         instance.delay = Duration.ofMillis(400)
 
         then:
-        ledger.findBalances('acc_a') == []
+        caller.findBalances('acc_a') == []
 
         when:
-        instance.delay = Duration.ofMillis(1300)
-        ledger.findBalances('acc_a')
+        instance.delay = Duration.ofMillis(1500)
+        caller.findBalances('acc_a')
 
         then:
         thrown(LedgerUnavailableException)
+
+        cleanup:
+        caller.close()
     }
 
     def "without any ledger, a payment gets no answer at once, and a read fails"() {
         given:
         def nobody = new ServerSocket(0).withCloseable { it.localPort }
-        def alone = TestCaller.of([nobody], [nobody])
+        def alone = TestCaller.patient(nobody)
 
         expect:
         alone.record('tr_1', BACK) == new LedgerAnswer.NoAnswer('UNAVAILABLE')
@@ -206,6 +210,17 @@ class LedgerClientSpec extends Specification {
         given           | missing
         'reader-target' | 'writer-target'
         'writer-target' | 'reader-target'
+    }
+
+    /** With the deadlines of production. The first calls also load classes and connect, which can take longer than that. */
+    private TestCaller connected() {
+        def caller = TestCaller.of([instance.port], [instance.port])
+        def answered = new PollingConditions(timeout: 10)
+        answered.eventually { assert caller.record('tr_first', BACK) == new LedgerAnswer.Recorded() }
+        instance.answer = FindBalancesResponse.defaultInstance
+        answered.eventually { assert caller.findBalances('acc_first') == [] }
+        instance.answer = answer(Outcome.OUTCOME_RECORDED)
+        caller
     }
 
     private static RecordResponse answer(Outcome outcome, Reason reason = Reason.REASON_UNSPECIFIED) {

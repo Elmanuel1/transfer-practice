@@ -2,7 +2,9 @@ package com.example.ledgerclient
 
 import com.example.ledger.generated.*
 import com.google.protobuf.Message
+import io.grpc.Attributes
 import io.grpc.Server
+import io.grpc.ServerTransportFilter
 import io.grpc.Status
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.netty.NettyServerBuilder
@@ -11,6 +13,7 @@ import io.grpc.stub.StreamObserver
 
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One instance of the ledger. It writes and reads, and answers with whatever the test says. */
 class FakeLedger implements AutoCloseable {
@@ -20,6 +23,8 @@ class FakeLedger implements AutoCloseable {
     volatile Status failure
     volatile Duration delay = Duration.ZERO
 
+    final AtomicInteger opened = new AtomicInteger()
+    final AtomicInteger closed = new AtomicInteger()
     private final HealthStatusManager health = new HealthStatusManager()
     private final Server server
 
@@ -28,6 +33,18 @@ class FakeLedger implements AutoCloseable {
         server = NettyServerBuilder.forAddress(new InetSocketAddress('127.0.0.1', 0))
                 .permitKeepAliveTime(5, TimeUnit.SECONDS)
                 .permitKeepAliveWithoutCalls(true)
+                .addTransportFilter(new ServerTransportFilter() {
+                    @Override
+                    Attributes transportReady(Attributes connection) {
+                        opened.incrementAndGet()
+                        connection
+                    }
+
+                    @Override
+                    void transportTerminated(Attributes connection) {
+                        closed.incrementAndGet()
+                    }
+                })
                 .addService(health.healthService)
                 .addService(new LedgerGrpc.LedgerImplBase() {
                     @Override
