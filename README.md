@@ -126,8 +126,8 @@ LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 ```
 
 A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
-the transfer. `ledger-service` and `ledger-reader` leave names, addresses, account numbers at a bank, passwords and tokens out of their logs. In the
-other apps, an error of PostgreSQL can still have the row that it refused.
+the transfer. The apps leave names, addresses, account numbers at a bank, passwords and tokens out of their logs, also when
+PostgreSQL refuses a row that has them.
 
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.
