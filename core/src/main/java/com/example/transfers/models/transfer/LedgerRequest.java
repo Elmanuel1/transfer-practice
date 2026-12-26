@@ -5,5 +5,13 @@ public enum LedgerRequest {
     PAY,
     SEND,
     DELIVER,
-    RETURN
+    RETURN;
+
+    /** The first request of a transfer takes the money from the sender. */
+    public boolean isFirst() {
+        return switch (this) {
+            case PAY, SEND -> true;
+            case DELIVER, RETURN -> false;
+        };
+    }
 }

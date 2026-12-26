@@ -1,7 +1,9 @@
 package com.example.transfers.repositories.transfer;
 
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -22,4 +24,6 @@ public interface TransferRepository {
 
     /** The scheduled transfers with this payment date or an earlier one, the oldest first. */
     List<String> findDueIds(LocalDate day);
+
+    Optional<Instant> findOldestWaitingSince(LedgerRequest request);
 }

@@ -43,13 +43,14 @@ public class Metrics {
         Gauge.builder(name, value).description(description).register(registry);
     }
 
-    /** Sends the time since a moment, which is read again each time. */
-    public void age(String name, String description, Supplier<Instant> since) {
+    /** Sends the time since a moment, which is read again each time. A moment in the future, by the clock of another app, is 0. */
+    public void age(String name, String description, Supplier<Instant> since, String... tags) {
         TimeGauge.builder(
                         name,
-                        () -> Duration.between(since.get(), Instant.now()).toMillis(),
+                        () -> Math.max(0, Duration.between(since.get(), Instant.now()).toMillis()),
                         TimeUnit.MILLISECONDS)
                 .description(description)
+                .tags(tags)
                 .register(registry);
     }
 }

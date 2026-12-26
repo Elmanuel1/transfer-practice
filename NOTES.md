@@ -8,6 +8,8 @@ export SPRING_DATASOURCE_USERNAME=... SPRING_DATASOURCE_PASSWORD=...
 ./gradlew :transfer-service:bootRun                    # http://localhost:8080
 SERVER_PORT=9090 ./gradlew :transfer-service:bootRun   # another port
 ./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day
+RETRIES_TOPICS_COPIES=1 RETRIES_TOPICS_MINCOPIESINSYNC=1 \
+  ./gradlew :transfer-consumer:bootRun                 # carries out what transfers wait for, here with one Kafka broker
 ./gradlew :exchange-rates:bootRun                      # fetches the exchange rates every minute
 ./gradlew test                                         # tests and architecture rules
 ./gradlew build                                        # everything the pre-commit hook checks
@@ -29,6 +31,9 @@ must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
 where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither.
+
+`SPRING_KAFKA_BOOTSTRAP_SERVERS` is the address of Kafka, `localhost:9092` without it. Only `transfer-consumer` needs it, and it does not
+start without Kafka. It makes its topics with 3 copies. A Kafka with one broker can only have 1, so the command above asks for that.
 
 ## Plan
 
@@ -74,9 +79,9 @@ moves at once; outside, it is held until the bank reports. A later payment date 
 caller sends the same two requests for both.
 
 **Modules**: `ledger-model` has what an amount, a balance and a ledger transaction are, and `database` opens a transaction.
-`core` uses both, and has the rules, the services and the repositories. Three apps are built from `core`. `transfer-service` answers
+`core` uses both, and has the rules, the services and the repositories. Four apps are built from `core`. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
-number of copies. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
+number of copies. `transfer-consumer` carries out what a transfer waits for, when a message says that it waits. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
 together. No app has Flyway: a container for each database runs its migrations, and is deployed separately from the apps. So the database user of an app
 cannot change a table.
 
@@ -122,7 +127,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app fills it yet, and `transfer-service` and `scheduler` can read a row that has it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app makes a new transfer wait yet. `transfer-service` and `scheduler` can read a row that waits, and `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -240,6 +245,7 @@ currencies, store each one against the dollar and calculate the others: 150 curr
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
+`scheduler` and `transfer-consumer` send theirs every minute, in the third table.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 
@@ -261,10 +267,21 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
 | `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is normally 1. While the writer changes it can be 0 or 2 for a short time. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
+| Metric of the requests to the ledger | What it is |
+|---|---|
+| `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
+| `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
+| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request` |
+
+**Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
+carries out what it waits for at that moment, so an old message or a second one does no harm. The row lock lets only one instance
+do it. With too little money the transfer becomes `REJECTED` with `AM04`, in the same database transaction. A first request that is younger
+than 5 seconds is left to the call of the customer that made it.
+
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `create` and `sendScheduled` on `TransferService`, and `receive` on `BankEventService`, each
+**Transactions**: `create`, `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one

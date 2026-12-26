@@ -1,5 +1,6 @@
 package com.example.transfers
 
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.dao.DataAccessException
@@ -9,6 +10,8 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
+
+import java.util.concurrent.TimeUnit
 
 // The permissions that README.md lists for this app are enough, and allow nothing else.
 @DirtiesContext
@@ -28,6 +31,9 @@ class PermissionsSpec extends Specification {
 
     @Autowired
     JdbcClient jdbc
+
+    @Autowired
+    MeterRegistry registry
 
     def "it sends a transfer whose payment date has come"() {
         given: "10 USD that a customer gets in EUR, at the rate of the day, held until today"
@@ -50,6 +56,26 @@ class PermissionsSpec extends Specification {
             assert jdbc.sql("SELECT status FROM transfers WHERE id = 'due'").query(String).single() == 'COMPLETED'
         }
         jdbc.sql("SELECT posted_balance FROM balances WHERE account_id = 'acc_4' AND currency = 'EUR'").query(BigDecimal).single() == 209.2
+    }
+
+    def "it reports how long the oldest request waits, and 0 when none does"() {
+        given: "two that wait for the ledger, for 5 and 2 minutes"
+        [5, 2].each {
+            PostgresDatabase.OWNER.sql("""
+                    INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id, received_currency,
+                        payment_date, omitted_fields, fee, exchange_rate, received_amount, expires_at)
+                    VALUES ('waits$it', 'waits$it', 'acc_1', 10, 'USD', 'acc_2', 'USD', CURRENT_DATE, '', 0, 1, 10, now());
+                    INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount, waiting_for, waiting_since)
+                    VALUES ('waits$it', 'waits$it', 'PENDING', FALSE, 1, 10, 'PAY', now() - INTERVAL '$it minutes')""".toString()).update()
+        }
+
+        expect:
+        oldestAge('PAY') in 300..330
+        ['SEND', 'DELIVER', 'RETURN'].every { oldestAge(it) in 0..1 }
+    }
+
+    private int oldestAge(String request) {
+        registry.get('transfer.requests.oldest.age').tag('request', request).timeGauge().value(TimeUnit.SECONDS) as int
     }
 
     def "it cannot #statement"() {
