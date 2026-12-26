@@ -1,14 +1,16 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.exception.UnansweredException;
+import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.database.WriterLock;
 import com.example.ledger.exception.LedgerChangedException;
 import com.example.ledger.exception.RequestFailedException;
 import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.services.ledger.LedgerService;
-import io.grpc.Status;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessResourceFailureException;
 
@@ -16,60 +18,70 @@ import org.springframework.dao.DataAccessResourceFailureException;
 @Slf4j
 record RequestBatch(List<PendingRequest> all) {
 
-    private static final Status NOT_KNOWN = Status.UNAVAILABLE.withDescription("No answer. Send the same request again");
-
     boolean isEmpty() {
         return all.isEmpty();
     }
 
     /** Each caller gets its answer, or a failed call. */
-    void save(LedgerService ledger, WriterLock lock) {
+    void save(LedgerService ledger, WriterLock lock, LedgerMetrics metrics) {
         try {
-            boolean saved = trySave(all, ledger, lock);
+            // Leaves out the callers that do not wait any more.
+            List<PendingRequest> waiting =
+                    all.stream().filter(PendingRequest::isWaiting).toList();
+            if (waiting.isEmpty()) {
+                return;
+            }
+            metrics.batchStarted(waiting.size());
+            boolean saved = trySave(waiting, ledger, lock, metrics, metrics::batchFailed);
             if (!saved) {
-                // One bad request fails the whole batch. Alone, it fails only itself.
-                for (PendingRequest request : all) {
-                    trySave(List.of(request), ledger, lock);
-                }
+                // One bad request fails the whole batch. Alone, it fails only itself, and is not counted again.
+                waiting.stream()
+                        .filter(PendingRequest::isWaiting)
+                        .forEach(request -> trySave(List.of(request), ledger, lock, metrics, _ -> {}));
             }
         } finally {
-            fail(NOT_KNOWN);
+            fail(UnansweredReason.NOT_SAVED);
         }
     }
 
     /** Does nothing for a caller that has its answer already. */
-    void fail(Status status) {
-        all.forEach(request -> request.answer().completeExceptionally(status.asRuntimeException()));
+    void fail(UnansweredReason reason) {
+        all.forEach(request -> request.answer().completeExceptionally(new UnansweredException(reason)));
     }
 
-    /** Leaves out the requests whose callers do not wait any more. Throws when this instance cannot save any more. */
-    private static boolean trySave(List<PendingRequest> requests, LedgerService ledger, WriterLock lock) {
-        List<PendingRequest> waiting =
-                requests.stream().filter(PendingRequest::isWaiting).toList();
-        if (waiting.isEmpty()) {
-            return true;
-        }
+    /** Throws when this instance cannot save any more. */
+    private static boolean trySave(
+            List<PendingRequest> requests, LedgerService ledger, WriterLock lock, LedgerMetrics metrics, Consumer<BatchFailure> onFailure) {
         try {
-            Iterator<LedgerAnswer> answers = ledger.recordAll(
-                    lock, waiting.stream().map(PendingRequest::request).toList()).iterator();
+            Iterator<LedgerAnswer> answers = metrics.timeSave(() -> ledger.recordAll(
+                    lock, requests.stream().map(PendingRequest::request).toList())).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
-            waiting.forEach(request -> request.answer().complete(answers.next()));
+            requests.forEach(request -> request.answer().complete(answers.next()));
             return true;
         } catch (RequestFailedException failed) {
-            waiting.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
+            requests.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
             // The stack is free again. After any other error, such as no memory, this instance cannot be trusted to go on.
             if (failed.getCause() instanceof Error error && !(error instanceof StackOverflowError)) {
+                onFailure.accept(BatchFailure.JAVA_ERROR);
                 throw error;
             }
+            onFailure.accept(BatchFailure.REQUEST_FAILED);
         } catch (WriterLockLostException lost) {
+            onFailure.accept(BatchFailure.LOCK_LOST);
             throw lost;
         } catch (LedgerChangedException changed) {
+            onFailure.accept(BatchFailure.BALANCE_CHANGED);
             log.error("Something other than the writer changed a balance. Find out what it was", changed);
         } catch (RuntimeException failed) {
-            log.warn("{} requests were not saved. The first is {}", waiting.size(), waiting.getFirst().request().clientId(), failed);
+            log.warn("{} requests were not saved. The first is {}", requests.size(), requests.getFirst().request().clientId(), failed);
             if (!lock.isHeld()) {
+                onFailure.accept(BatchFailure.CONNECTION_LOST);
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
+            onFailure.accept(BatchFailure.SAVE_FAILED);
+        } catch (Error error) {
+            onFailure.accept(BatchFailure.JAVA_ERROR);
+            throw error;
         }
         return false;
     }

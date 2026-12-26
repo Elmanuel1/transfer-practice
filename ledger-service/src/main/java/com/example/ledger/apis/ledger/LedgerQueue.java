@@ -1,13 +1,15 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.exception.UnansweredException;
+import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.config.WriterSizes;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRequest;
 import io.grpc.Context;
-import io.grpc.Status;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
 import io.grpc.protobuf.services.HealthStatusManager;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,18 +23,18 @@ import org.springframework.stereotype.Component;
 @Component
 class LedgerQueue implements AutoCloseable {
 
-    private static final Status NOT_THE_WRITER = Status.UNAVAILABLE.withDescription("This instance is not the writer");
-    private static final Status FULL = Status.UNAVAILABLE.withDescription("Too many requests wait");
-
     private final BlockingQueue<PendingRequest> pending;
     private final int batchSize;
     private final HealthStatusManager health;
-    private boolean isOpen;
+    private final LedgerMetrics metrics;
+    private volatile boolean isOpen;
 
-    LedgerQueue(WriterSizes sizes, HealthStatusManager health) {
+    LedgerQueue(WriterSizes sizes, HealthStatusManager health, LedgerMetrics metrics) {
         pending = new ArrayBlockingQueue<>(sizes.queueSize());
         batchSize = sizes.batchSize();
         this.health = health;
+        this.metrics = metrics;
+        metrics.watchQueue(pending::size, () -> isOpen);
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
     }
 
@@ -44,11 +46,11 @@ class LedgerQueue implements AutoCloseable {
 
     synchronized CompletableFuture<LedgerAnswer> add(LedgerRequest request) {
         if (!isOpen) {
-            return CompletableFuture.failedFuture(NOT_THE_WRITER.asRuntimeException());
+            return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.NOT_THE_WRITER));
         }
-        PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current());
+        PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current(), Timer.start());
         if (!pending.offer(added)) {
-            return CompletableFuture.failedFuture(FULL.asRuntimeException());
+            return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.QUEUE_FULL));
         }
         return added.answer();
     }
@@ -61,6 +63,7 @@ class LedgerQueue implements AutoCloseable {
             batch.add(first);
             pending.drainTo(batch, batchSize - 1);
         }
+        batch.forEach(request -> metrics.leftQueue(request.waited()));
         return new RequestBatch(batch);
     }
 
@@ -70,6 +73,6 @@ class LedgerQueue implements AutoCloseable {
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
         List<PendingRequest> left = new ArrayList<>();
         pending.drainTo(left);
-        new RequestBatch(left).fail(NOT_THE_WRITER);
+        new RequestBatch(left).fail(UnansweredReason.NOT_THE_WRITER);
     }
 }

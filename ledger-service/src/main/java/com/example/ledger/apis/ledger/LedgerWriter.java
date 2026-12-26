@@ -25,6 +25,7 @@ class LedgerWriter {
     private final LedgerQueue queue;
     private final LedgerService ledger;
     private final AccountBalanceService balances;
+    private final LedgerMetrics metrics;
 
     /** Returns when this instance is not the writer any more. Spring then calls it again, also after an error. */
     @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.SECONDS)
@@ -38,7 +39,7 @@ class LedgerWriter {
             while (lock.isHeld()) {
                 RequestBatch batch = queue.poll(POLL_TIMEOUT);
                 if (!batch.isEmpty()) {
-                    batch.save(ledger, lock);
+                    batch.save(ledger, lock, metrics);
                 }
             }
             log.warn("This instance is not the writer any more: its connection is lost. It connects again");
