@@ -81,7 +81,7 @@ all_is_right() { # <name>
     [ -z "$problems" ] || fail "$1: $(head -n 20 <<< "$problems")"
 }
 
-build
+build ledger-service ledger-reader
 start_the_report
 
 start_all standby

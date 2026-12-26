@@ -61,7 +61,7 @@ run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks] [ho
     report "$1"
 }
 
-build
+build ledger-service ledger-reader
 start_the_database
 for port in 9190 9191; do start ledger-service "$port" ledger_service; done
 for port in 9290 9291; do start ledger-reader "$port" ledger_reader; done
