@@ -5,6 +5,7 @@ dependencies {
     testImplementation project(':database')
     testImplementation project(':ledger-service')
     testImplementation project(':ledger-reader')
+    testImplementation project(':ledger-client')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
     testImplementation project(':scheduler')
@@ -37,5 +38,6 @@ def checkRules = { String name, String app, String rootPackage, String expectedC
 }
 checkRules('ledgerTest', 'ledger-service', ledgerPackage, 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest')
 checkRules('ledgerReaderTest', 'ledger-reader', ledgerReaderPackage, 'LedgerReaderApplication,services.ledger.LedgerService,models.ledger.LedgerEntry')
+checkRules('ledgerClientTest', 'ledger-client', ledgerClientPackage, 'clients.LedgerClient,config.LedgerClientConfig,models.ledger.LedgerRequest')
 
-tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest' }
+tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest' }

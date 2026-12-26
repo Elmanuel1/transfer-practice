@@ -1,6 +1,6 @@
 package com.example.ledger
 
-/** Stands between the app and PostgreSQL. When it is silent, no byte goes through, and no connection closes. */
+/** Stands between an app and a server that it calls. When it is silent, no byte goes through, and no connection closes. */
 class SilentNetwork implements AutoCloseable {
 
     final ServerSocket server = new ServerSocket()
