@@ -75,6 +75,8 @@ kill_app() { # <app, or port of an app of the ledger>
 
 # A bank tells of each payment that it has. It tells everything twice, at the same moment, and again until we have it.
 run_the_bank() {
+    # Its calls fail while the database or transfer-service is down, and when there is nothing to tell.
+    set +e
     while true; do
         transfers < load/bank_events.sql > "$OUT/bank.curl" 2> /dev/null
         curl --silent --parallel --config "$OUT/bank.curl" 2> /dev/null

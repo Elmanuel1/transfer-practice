@@ -58,7 +58,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
-| `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
+| `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
 database of their own. They have no login and no encryption yet, so they listen only on the machine they run on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
@@ -305,6 +305,36 @@ the first server while a payment waits, and loses the first server so that the s
 payment that is gone. It also shows that payments are lost when `synchronous_standby_names` is empty.
 
 They need Linux, Docker and Java 25, and take about 7 and 4 minutes. On GitHub they run when `load` changes, and by hand: Actions, Load test, Run workflow.
+
+## The fault test
+
+`load/faults.sh` starts every app with PostgreSQL, Redis, Kafka and Debezium. New customers come at a fixed rate and ask for a quote and a transfer. It breaks one
+thing under that load, repairs it, and waits until every transfer is done. Nobody has to look at the result. It fails when:
+
+- a transfer has another end than its kind must have, or still waits 2 minutes after the repair;
+- the ledger moved more or less money than that end says, or moved it twice;
+- a customer got no answer, or was told something that is not true;
+- a customer had to ask again, although the fault does not touch the answers.
+
+| Fault | What happens |
+|---|---|
+| `none` | Nothing. Shows the normal times, and that the check finds each kind of error |
+| `ledger_killed` | `ledger-service` dies |
+| `answers_late` | The ledger moves the money, but its answers come too late |
+| `ledger_reader_killed` | `ledger-reader` dies, so there are no quotes |
+| `kafka_killed`, `debezium_killed`, `redis_killed` | One of them dies |
+| `database_killed` | PostgreSQL dies, with both databases |
+| `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
+| `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |
+
+A fault lasts 20 seconds, apart from the last one. The apps have their normal settings, but wait for less long before they try again.
+
+```bash
+load/faults.sh ledger_killed
+```
+
+Without a name it runs all of them, one after the other. `RATE` is the number of new transfers in a second. It needs Linux, Docker and Java 25. On GitHub each fault
+has its own job. They run every night, when an app, a migration or the test changes, and by hand: Actions, Fault test, Run workflow. The summary of a run has a table with the times.
 
 ## The logs
 

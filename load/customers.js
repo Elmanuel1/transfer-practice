@@ -12,7 +12,7 @@ const GIVE_UP_AFTER = 80000;
 export const options = {
   scenarios: {
     transfers: {
-      executor: 'constant-arrival-rate', rate: Number(RATE), duration: DURATION, preAllocatedVUs: 1000, gracefulStop: '90s',
+      executor: 'constant-arrival-rate', rate: Number(RATE), duration: DURATION, preAllocatedVUs: 1600, gracefulStop: '90s',
     },
   },
   thresholds: { dropped_iterations: ['count==0'] },
