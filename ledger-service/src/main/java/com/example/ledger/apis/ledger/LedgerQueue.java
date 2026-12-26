@@ -5,7 +5,7 @@ import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
-import com.example.ledger.models.ledger.LedgerRequest;
+import com.example.ledger.models.ledger.LedgerQuestion;
 import io.grpc.Context;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
 import io.grpc.protobuf.services.HealthStatusManager;
@@ -47,11 +47,11 @@ class LedgerQueue implements AutoCloseable {
         return this;
     }
 
-    synchronized CompletableFuture<LedgerAnswer> add(LedgerRequest request) {
+    synchronized CompletableFuture<LedgerAnswer> add(LedgerQuestion question) {
         if (!isOpen) {
             return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.NOT_THE_WRITER));
         }
-        PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current(), Timer.start());
+        PendingRequest added = new PendingRequest(question, new CompletableFuture<>(), Context.current(), Timer.start());
         if (pending.offer(added)) {
             // With no other request in it, the queue was empty since the warning.
             isOverloaded = isOverloaded && pending.size() > 1;

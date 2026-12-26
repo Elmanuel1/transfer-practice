@@ -53,8 +53,9 @@ public final class Batch {
         this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 
-    /** Works out the answer to the request and what it changes. A wrong request changes nothing for the others. */
-    public void add(LedgerRequest request) {
+    /** Works out the answer to the question and what it changes. A wrong request changes nothing for the others. */
+    public void add(LedgerQuestion question) {
+        LedgerRequest request = question.request();
         ClientId clientId = request.clientId();
         RecordedPayment paymentBefore = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));
         try {
