@@ -1,5 +1,9 @@
 package com.example.ledger
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
@@ -14,6 +18,7 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.Bean
@@ -142,9 +147,9 @@ class WriterSpec extends LedgerSpecification {
         soon.eventually { assert waitsForTheStandby() }
         jdbc.sql("SELECT $how(${writerProcess()})").query(Boolean).single()
 
-        then:
-        call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
+        then: 'a writer that keeps the lock tries again by itself, so its caller waits too'
         soon.eventually { assert recorded().size() == 1 }
+        keepsTheLock ? !call.done : call.get(5, TimeUnit.SECONDS) == Status.Code.UNAVAILABLE
 
         when: 'it is sent again, and the standby is still away'
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -160,6 +165,7 @@ class WriterSpec extends LedgerSpecification {
 
         then:
         repeat.get(5, TimeUnit.SECONDS).outcome == Outcome.OUTCOME_RECORDED
+        call.get(5, TimeUnit.SECONDS) == (keepsTheLock ? null : Status.Code.UNAVAILABLE)
         balance(alice) == 60
 
         where:
@@ -224,7 +230,69 @@ class WriterSpec extends LedgerSpecification {
         then:
         ([first] + others).every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         jdbc.sql("SELECT count(DISTINCT xmin::text) FROM ledger_transactions WHERE client_id LIKE 'other%'").query(Integer).single() == 1
+        recorded('gone') == []
         booksAreRight()
+    }
+
+    def "when another connection has the writer lock, the log says so, and this instance waits for the lock"() {
+        given:
+        def app = writer()
+        def alice = newAccount(USD: 100)
+        def request = request(send: money(alice, BOB_OUTSIDE, 40))
+        def logger = LoggerFactory.getLogger('com.example.ledger.apis.ledger.LedgerWriter') as Logger
+        def lines = new ListAppender<ILoggingEvent>()
+        lines.start()
+        logger.addAppender(lines)
+
+        when: 'as behind a pooler, which gave this writer another connection'
+        JdbcClient.create(app.context.getBean(WriterConnection)).sql('SELECT pg_advisory_unlock(7001)').query(Boolean).single()
+        def other = dataSource.connection
+        other.createStatement().execute('SELECT pg_advisory_lock(7001)')
+
+        then:
+        failure { app.record(request) } == Status.Code.UNAVAILABLE
+        soon.eventually { assert app.status() == ServingStatus.NOT_SERVING }
+        soon.eventually { assert lines.list.any { it.level == Level.WARN && it.formattedMessage.contains('another connection has the writer lock') } }
+        recorded() == []
+
+        when:
+        other.close()
+
+        then:
+        soon.eventually { assert app.status() == ServingStatus.SERVING }
+        app.record(request).outcome == Outcome.OUTCOME_RECORDED
+        balance(alice) == 60
+
+        cleanup:
+        logger?.detachAppender(lines)
+        other?.close()
+    }
+
+    def "a request whose deadline passes in the queue is dropped, and the repeat is recorded"() {
+        given:
+        def app = writer()
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 100)]
+        def row = lockedRow(alice)
+        def first = app.later(named('first', alice))
+        waitingForARow(jdbc)
+
+        when:
+        def late = LedgerGrpc.newFutureStub(app.channel).withDeadlineAfter(200, TimeUnit.MILLISECONDS).record(named('late', bob))
+        def next = app.later(named('next', bob))
+        soon.eventually { assert app.waiting() == 2 }
+
+        then:
+        failureOf(late) == Status.Code.DEADLINE_EXCEEDED
+
+        when: 'the ledger has seen the deadline too'
+        Thread.sleep(200)
+        row.close()
+
+        then:
+        [first, next].every { it.get(5, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
+        recorded('late') == []
+        app.record(named('late', bob)).outcome == Outcome.OUTCOME_RECORDED
+        balance(bob) == 98
     }
 
     def "an instance that stops answers all that wait first"() {

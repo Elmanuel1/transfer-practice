@@ -1,0 +1,223 @@
+package com.example.ledger.apis.ledger
+
+import com.example.ledger.LedgerSpecification
+import com.example.ledger.TestWriter
+import com.example.ledger.exception.WriterLockLostException
+import com.example.ledger.models.ledger.*
+import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.models.currency.Currency
+import io.grpc.Context
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import org.springframework.dao.DataAccessException
+import org.springframework.jdbc.core.simple.JdbcClient
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+
+/** Bad requests among good ones, in batches that are chosen here. */
+class RequestBatchSpec extends LedgerSpecification {
+
+    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
+
+    /** An amount on which the ledger fails, as no request over the network can have. */
+    static class BadAmount extends BigDecimal {
+        final Error error
+
+        BadAmount(Error error) {
+            super(0)
+            this.error = error
+        }
+
+        @Override
+        int signum() {
+            throw error
+        }
+    }
+
+    def writer = new TestWriter(100 + NEXT.incrementAndGet())
+    def realLedger = writer.context.getBean(LedgerService)
+    int saves = 0
+    LedgerService counted = { lock, requests -> saves++; realLedger.recordAll(lock, requests) }
+
+    def cleanup() {
+        writer.close()
+        booksAreRight()
+    }
+
+    def "a request that the database always refuses fails alone, and the others are recorded once"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def bad = "bad_$transfer".toString()
+        jdbc.sql("ALTER TABLE ledger_transactions ADD CONSTRAINT $bad CHECK (client_id <> '$bad') NOT VALID".toString()).update()
+        def batch = batch(pay('first', alice, bob), pay(bad, alice, bob), pay('last', alice, bob))
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then:
+        answer(batch, 0) == RECORDED
+        answer(batch, 1) == Status.Code.UNAVAILABLE
+        answer(batch, 2) == RECORDED
+        saves == 1 + 3
+        balance(alice) == 98
+        writer.lock.held
+
+        cleanup:
+        jdbc.sql("ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS $bad".toString()).update()
+    }
+
+    def "when a batch fails for a moment, its requests are recorded one at a time"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
+        def failsOnce = { lock, requests ->
+            saves++
+            if (saves == 1) {
+                throw new IllegalStateException('on purpose')
+            }
+            realLedger.recordAll(lock, requests)
+        } as LedgerService
+
+        when:
+        batch.save(failsOnce, writer.lock)
+
+        then:
+        [0, 1].every { answer(batch, it) == RECORDED }
+        saves == 1 + 2
+    }
+
+    def "a request that uses up the stack gets an error, and the others are recorded"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('bad', alice, bob, new BadAmount(new StackOverflowError())), pay('last', alice, bob))
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then:
+        answer(batch, 0) == RECORDED
+        AnswerMapper.toAnswer(answer(batch, 1) as LedgerAnswer).outcome.name() == 'OUTCOME_ERROR'
+        answer(batch, 2) == RECORDED
+        balance(alice) == 98
+    }
+
+    def "a request that uses up the memory gets an error, nothing is saved, and the writer stops"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('bad', alice, bob, new BadAmount(new OutOfMemoryError('on purpose'))), pay('last', alice, bob))
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then:
+        thrown(OutOfMemoryError)
+        answer(batch, 0) == Status.Code.UNAVAILABLE
+        answer(batch, 1) instanceof LedgerAnswer.Wrong
+        answer(batch, 2) == Status.Code.UNAVAILABLE
+        saves == 1
+        balance(alice) == 100
+    }
+
+    def "a repeat that the ledger fails on gets no answer when the first one was #answered, and the next repeat gets that answer"() {
+        given:
+        def (alice, bob) = [newAccount(USD: dollars), newAccount(USD: 0)]
+        def first = batch(pay('first', alice, bob))
+        def failing = batch(pay('first', alice, bob, new BadAmount(new StackOverflowError())))
+        def next = batch(pay('first', alice, bob))
+
+        when:
+        first.save(counted, writer.lock)
+        failing.save(counted, writer.lock)
+
+        then: 'the writer starts again'
+        thrown(StackOverflowError)
+        answer(failing, 0) == Status.Code.UNAVAILABLE
+
+        when:
+        next.save(counted, writer.lock)
+
+        then:
+        answer(next, 0) == answer(first, 0)
+        answered.isInstance(answer(next, 0))
+        balance(alice) == 0
+
+        where:
+        dollars | answered
+        1       | LedgerAnswer.Recorded
+        0       | LedgerAnswer.Refused
+    }
+
+    def "nothing is tried again when the connection is lost"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
+        def process = JdbcClient.create(writer.connection).sql('SELECT pg_backend_pid()').query(Integer).single()
+        jdbc.sql("SELECT pg_terminate_backend($process, 5000)".toString()).query(Boolean).single()
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then: 'the writer connects again'
+        thrown(DataAccessException)
+        [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
+        saves == 1
+        balance(alice) == 100
+    }
+
+    def "nothing is tried again when another instance has the lock"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
+        JdbcClient.create(writer.connection).sql("SELECT pg_advisory_unlock($writer.number)".toString()).query(Boolean).single()
+        def other = dataSource.connection
+        other.createStatement().execute("SELECT pg_advisory_lock($writer.number)".toString())
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then: 'the writer connects again'
+        thrown(WriterLockLostException)
+        [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
+        saves == 1
+        balance(alice) == 100
+
+        cleanup:
+        other?.close()
+    }
+
+    def "a batch whose callers have all gone is not saved"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def call = Context.ROOT.withCancellation()
+        def batch = new RequestBatch([new PendingRequest(pay('gone', alice, bob), new CompletableFuture<LedgerAnswer>(), call)])
+        call.cancel(null)
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then:
+        saves == 0
+        batch.all()[0].answer().done
+    }
+
+    private static RequestBatch batch(LedgerRequest... requests) {
+        new RequestBatch(requests.collect { new PendingRequest(it, new CompletableFuture<LedgerAnswer>(), Context.ROOT) })
+    }
+
+    private LedgerRequest pay(String name, String sender, String receiver, BigDecimal fee = 0.0) {
+        def dollar = new Amount(1.0, Currency.USD)
+        def id = name.endsWith(transfer) ? name : "${transfer}_$name"
+        new LedgerRequest.Pay(new ClientId(Product.TRANSFER, id), new SentMoney(sender, dollar, fee), receiver, dollar)
+    }
+
+    /** The answer, or the status of the failed call. */
+    private static Object answer(RequestBatch batch, int index) {
+        try {
+            return batch.all()[index].answer().get(0, TimeUnit.SECONDS)
+        } catch (ExecutionException failed) {
+            return (failed.cause as StatusRuntimeException).status.code
+        }
+    }
+}

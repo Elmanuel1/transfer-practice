@@ -1,6 +1,7 @@
 package com.example.ledger.services.ledger;
 
 import com.example.ledger.database.WriterLock;
+import com.example.ledger.exception.RequestFailedException;
 import com.example.ledger.models.accountbalance.BalanceChange;
 import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.ClientId;
@@ -49,15 +50,21 @@ class LedgerServiceImpl implements LedgerService {
                         existingRecords,
                         balances.findAll(customers),
                         accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
-                for (LedgerRequest request : requests) {
-                    batch.add(request);
+                for (int i = 0; i < requests.size(); i++) {
+                    LedgerRequest request = requests.get(i);
+                    try {
+                        batch.add(request);
+                    } catch (Error failed) {
+                        existingRecords.throwIfAnsweredBefore(request, failed);
+                        throw new RequestFailedException(request.clientId().toString(), i, failed);
+                    }
                 }
 
                 balances.saveAll(tx, batch.balanceChanges());
                 ledger.insertTransactions(tx, batch.newTransactions());
                 ledger.insertRefusals(tx, batch.refusedPayments());
 
-                balances.requireUnchanged(tx, batch.balancesToCheck());
+                balances.requireUnchanged(batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
                     ledger.insertMark(tx);
                 }

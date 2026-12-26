@@ -4,6 +4,7 @@ import com.example.ledger.config.WriterSizes;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRequest;
+import io.grpc.Context;
 import io.grpc.Status;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
 import io.grpc.protobuf.services.HealthStatusManager;
@@ -45,7 +46,7 @@ class LedgerQueue implements AutoCloseable {
         if (!isOpen) {
             return CompletableFuture.failedFuture(NOT_THE_WRITER.asRuntimeException());
         }
-        PendingRequest added = new PendingRequest(request, new CompletableFuture<>());
+        PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current());
         if (!pending.offer(added)) {
             return CompletableFuture.failedFuture(FULL.asRuntimeException());
         }

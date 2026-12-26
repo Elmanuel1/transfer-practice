@@ -129,7 +129,7 @@ Points are an estimate, with 4 as the most for one pull request.
   2. Update the balances of the customers of all requests that it records, in one statement, each only if it is still what was read. A sender whose balance stays
      the same is in it too, so its row is locked
   3. Insert the transactions, the entries and the refusals: one statement each
-  4. For each refusal, lock the balance of the sender and compare it
+  4. For each refusal, read the balance of the sender again and compare it. Without a lock on its row, because only the writer changes a balance
 - **The checks:** a difference in 2 or 4 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
 - **Order matters:** the balances are read before the transactions. A payment that another writer records in between is then either among the
   transactions, or it has changed the balance and the check fails. In the other order, one writer could refuse what the other has recorded.
@@ -137,9 +137,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
   such an error
-- **Two groups can block each other,** because the balances of refused payments are locked after the changed ones, and PostgreSQL does not promise the order in which one `UPDATE` locks. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
+- **Two groups can block each other,** because PostgreSQL does not promise the order in which one `UPDATE` locks. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
   group is saved at a time
-- **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
   changed by hand; two writers at once for each of: pay twice, deliver and return, return
   twice, spend twice, refuse and record
@@ -190,7 +189,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this instance is not the writer,
   and saves nothing. A pooler could otherwise give two instances the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the standby, and PostgreSQL gives no warning
-- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the callers get `UNAVAILABLE`, and the repeat waits for the standby. PostgreSQL gives
+- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the writer sends its requests again one at a time, which waits for the standby, and then the callers get their answer. When the connection is lost they get `UNAVAILABLE`, and their repeat waits. PostgreSQL gives
   one when someone cancels the wait. The lock is not lost, so this instance stays the writer. The cached balances are cleared, as after every save that fails. The log
   has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
@@ -224,19 +223,24 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 21. Bad requests and slow callers
 
-- **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others
+- **A group that fails** is saved again one request at a time. So one bad request does not fail the others.
+  When the connection or the lock is lost, nothing is saved again: the callers send their requests again
 - **A request that breaks the writer:** requests are worked out one at a time, before anything is saved, so the writer knows which one it
   was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
   stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with
   `UNAVAILABLE`, the lock is free, and the other instance takes over
+- **A repeat that breaks the writer,** of a request that the ledger has recorded or refused, gets no answer: "error" would say that nothing was
+  recorded. All callers of the group get `UNAVAILABLE`, and the writer starts again
 - **It is not repeated for ever:** the job of manual confirm asks without working the request out (L46), and closes a first step after 15
   minutes. Until then the job sends the step again every 5 minutes. That interrupts the writer once each time.
   A new transfer can also stop it twice at the start, see [answers](decisions.md#answers-of-the-ledger)
 - **Accepted risks:** a later step, such as `DELIVER`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
   hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
   the request comes again. The signal for both is the number of restarts
-- **A caller that stopped waiting:** its request is dropped before it is worked out. The repeat gets the answer
-- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue
+- **A caller that stopped waiting:** its request is dropped before each try. One that stops during a save can still be recorded. The repeat gets the answer. The library ends the `Context` of a call when it is cancelled and when its
+  deadline passes, and the ledger looks at that
+- **The answer** of a request that breaks the writer is `OUTCOME_ERROR` with `REASON_INVALID_REQUEST`
+- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; the repeat of a recorded and of a refused request that the ledger fails on; a deadline that passes in the queue
 
 ### 24. Logs and metrics of the ledger
 
@@ -251,7 +255,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` keeps writing the whole error.
   The lines of `LedgerServiceImpl` for recorded and refused move to the thread of the call. The existing lines of the other apps get the field too
 - **Documents:** `README.md` says how to turn on JSON, and links to the dashboard table
-- **Tests:** each metric after the event that it counts, with its tags; every counter is there at zero after the start; no tag has an id; two instances, of which
+- **Tests:** each metric after the event that it counts, with its tags; one failure for a failed batch, with each of its reasons, however many of its requests then fail alone; every counter is there at zero after the start; no tag has an id; two instances, of which
   the sum of `ledger.writer.active` is 1; a line is valid JSON with `transfer_id`; a request with a wrong amount, and a save that a check
   refuses, are in the log with their message and stack trace; a quote that a check refuses leaves no name or account number there; a lost connection with 100 callers writes one `WARN`; the histogram has the limit of 200 ms
 
