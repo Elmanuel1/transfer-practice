@@ -3,7 +3,6 @@ package com.example.transfers.services.bankevent;
 import com.example.transfers.database.Database;
 import com.example.transfers.models.bankevent.BankEvent;
 import com.example.transfers.models.bankevent.RecordedBankEvent;
-import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.repositories.bankevent.BankEventRepository;
@@ -28,7 +27,7 @@ class BankEventServiceImpl implements BankEventService {
             // The transfer must exist. The lock comes first: two events for one transfer run one after the other.
             Transfer found = transfers.findForUpdate(tx, event.transferId());
             // This bank must be the one that sends it.
-            BankTransfer transfer = found.sentThrough(event.bank());
+            Transfer transfer = found.sentThrough(event.bank());
             Optional<RecordedBankEvent> earlier = events.findByBankAndEventId(event.bank(), event.eventId());
             if (earlier.isPresent()) {
                 earlier.get().requireRepeatedBy(event);

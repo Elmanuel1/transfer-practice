@@ -15,7 +15,7 @@ public record CompletedTransfer(String id, Quote quote, Price price) implements 
     }
 
     @Override
-    public List<AccountBalanceId> customerBalances() {
+    public List<AccountBalanceId> accountBalances() {
         AccountBalanceId sender = new AccountBalanceId(order().accountId(), order().currency());
         return order().counterparty() instanceof Counterparty.OurAccount(String receiver)
                 ? List.of(sender, new AccountBalanceId(receiver, price.receivedCurrency()))

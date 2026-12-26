@@ -2,7 +2,10 @@ package com.example.transfers.models.bankevent;
 
 import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.BankTransfer;
+import com.example.transfers.models.transfer.CompletedTransfer;
+import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
+import com.example.transfers.models.transfer.WaitingTransfer;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +27,12 @@ public record ReasonCodes(Map<String, String> rejections, Map<String, String> re
             case BankTransfer.Rejected rejected -> failure(rejected.reasonCode(), rejections);
             case BankTransfer.Returned returned -> failure(returned.reasonCode(), returns);
             case CancelledTransfer _ -> RATE_CHANGED;
-            default -> null;
+            case BankTransfer.Pending _,
+                    BankTransfer.ReturnedEarly _,
+                    BankTransfer.Settled _,
+                    ScheduledTransfer _,
+                    CompletedTransfer _,
+                    WaitingTransfer _ -> null;
         };
     }
 
