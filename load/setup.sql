@@ -1,4 +1,4 @@
--- The users of the two apps, with the permissions and the limits that README.md lists, and the customers of the test.
+-- The users of the two apps, with the permissions and the limits of connections that README.md lists, and the customers of the test.
 CREATE ROLE ledger_service LOGIN CONNECTION LIMIT 6;
 GRANT SELECT ON accounts, balances, ledger_transactions, ledger_entries, refused_payments TO ledger_service;
 GRANT INSERT ON accounts, ledger_transactions, ledger_entries, refused_payments TO ledger_service;

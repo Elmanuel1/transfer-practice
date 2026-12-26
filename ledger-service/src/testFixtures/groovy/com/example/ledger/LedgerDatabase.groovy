@@ -32,12 +32,12 @@ class LedgerDatabase {
     }
 
     static void createTables(String database) {
-        def owner = JdbcClient.create(PostgresServer.dataSource(database))
-        owner.sql("ALTER DATABASE $database OWNER TO $MIGRATIONS".toString()).update()
-        owner.sql(readme('DO $$')).update()
+        def admin = JdbcClient.create(PostgresServer.dataSource(database))
+        admin.sql("ALTER DATABASE $database OWNER TO $MIGRATIONS".toString()).update()
+        admin.sql(readme('DO $$')).update()
         Flyway.configure().dataSource(PostgresServer.url(MIGRATIONS, database), MIGRATIONS, '').locations('classpath:db/ledger').load().migrate()
-        PERMISSIONS.each { owner.sql("GRANT $it TO $APP".toString()).update() }
-        owner.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
+        PERMISSIONS.each { admin.sql("GRANT $it TO $APP".toString()).update() }
+        admin.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
     }
 
     /** The commands for the administrator in README.md that begin with this. */

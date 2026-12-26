@@ -9,7 +9,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
  */
 class LedgerApps {
 
-    /** As the owner of the tables. */
+    /** As a superuser. */
     static final JdbcClient JDBC = JdbcClient.create(LedgerDatabase.dataSource())
     private static final AppProcess SERVICE = new AppProcess('ledger.service.jar', LedgerDatabase.url())
     private static final AppProcess READER = new AppProcess('ledger.reader.jar', LedgerDatabase.readerUrl())

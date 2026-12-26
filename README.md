@@ -146,7 +146,8 @@ ALTER ROLE transfer_migrations CONNECTION LIMIT 3;
 ALTER ROLE debezium CONNECTION LIMIT 4;
 ```
 
-Together that is 96. PostgreSQL has 100 by default, and keeps 3 of them for superusers, so both databases fit on one server and no user can take the connections of another.
+Together that is 96. PostgreSQL has 100 by default, and keeps 3 of them for superusers, so both databases fit on one server and none of these users can take the
+connections of another. A user without a limit still can, so give one to every other user too, such as that of a monitoring tool, and raise `max_connections` for it.
 
 | App | Connections of one instance | The limit is enough for |
 |---|---|---|
@@ -157,7 +158,8 @@ Together that is 96. PostgreSQL has 100 by default, and keeps 3 of them for supe
 | `scheduler` | 2 | the same |
 | `exchange-rates` | 1 | the same |
 
-For more instances, raise the limit first, and `max_connections` when the sum no longer fits. Otherwise the new instance gets no connection. Another size for an
+For more instances, raise the limit first, and `max_connections` when the sum no longer fits. Otherwise the new instance gets no connection. When a whole machine
+is lost, PostgreSQL can keep its connections for 2 hours, and they count. With `tcp_keepalives_idle = 60` it is about 12 minutes. Another size for an
 app is `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`; `ledger-service` always has one.
 
 Which database each user may connect to:

@@ -57,7 +57,7 @@ class PermissionsSpec extends LedgerSpecification {
                       FROM pg_proc WHERE proname LIKE '%advisory%'""").query().singleRow().with { it.functions > 20 && it.allowed == 0 }
     }
 
-    def "each user connects only to its own database, and takes no connection of another"() {
+    def "no user connects to the database of the other side, or takes a connection of another"() {
         given:
         def server = JdbcClient.create(new DriverManagerDataSource(PostgresServer.url()))
         def others = ['transfer_service', 'transfer_consumer', 'scheduler', 'exchange_rates', 'transfer_migrations', 'debezium']
