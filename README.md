@@ -115,7 +115,7 @@ that a payment is recorded and the ledger does not have it once, or when a balan
 the first server while a payment waits, and loses the first server so that the standby takes over. It fails when a caller was told of a
 payment that is gone. It also shows that payments are lost when `synchronous_standby_names` is empty.
 
-They need Linux, Docker and Java 25, and take about 8 minutes each. On GitHub they run when `load` changes, and by hand: Actions, Load test, Run workflow.
+They need Linux, Docker and Java 25, and take about 7 and 4 minutes. On GitHub they run when `load` changes, and by hand: Actions, Load test, Run workflow.
 
 ## The logs
 

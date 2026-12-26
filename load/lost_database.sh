@@ -23,12 +23,13 @@ start_all() { # <name of the standby that a commit waits for, or nothing>
     SERVER=$FIRST
     PORT=$FIRST_PORT
     start_the_database
+    # Before the copy, so that the standby has the same setting.
+    wait_for_standby "$1"
     docker run --rm --user postgres --network host -v "$SECOND:/var/lib/postgresql/data" "$POSTGRES" \
         pg_basebackup -h 127.0.0.1 -p "$FIRST_PORT" -U postgres -D /var/lib/postgresql/data --write-recovery-conf --checkpoint=fast
     docker run -d --name "$SECOND" --network host --memory 2g --shm-size 256m -v "$SECOND:/var/lib/postgresql/data" "$POSTGRES" \
         -p "$SECOND_PORT" -c listen_addresses=127.0.0.1 -c cluster_name=standby -c wal_retrieve_retry_interval=500ms > /dev/null
     until_standby_is_back
-    wait_for_standby "$1"
     for port in 9190 9191; do start ledger-service "$port" ledger_service; done
     until_true writer
 }
