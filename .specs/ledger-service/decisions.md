@@ -417,7 +417,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 | `ledger.queue.size` | value now | how many wait |
 | `ledger.queue.duration` | time | how long a request waited before its group |
 | `ledger.group.size` | distribution | how many are saved together |
-| `ledger.batch.fallbacks` | count, by reason: `request_failed`, `balance_changed`, `save_failed` | how often a batch was not saved, so its requests are saved one at a time. A lost connection or lock is not one, because nothing is saved then |
+| `ledger.batch.failures` | count, by reason | how often a batch was not saved. After `request_failed`, `balance_changed` and `save_failed` its requests are saved one at a time. After `connection_lost`, `lock_lost` and `java_error` this instance stops being the writer, and nothing more is saved. A request that then fails alone is not counted again |
 | `ledger.save.duration` | time, by result: saved, refused by a check, failed | how fast the database saves. A result refused by a check means a second writer, or a change by hand |
 | `ledger.writer.active` | 1 or 0, for each instance | the sum over all instances must be 1 |
 | `ledger.calls` | count, by call and result: recorded, refused, missing, error, no answer, breaker open | what each app got from the ledger |
@@ -461,7 +461,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | The writer | sum of `ledger.writer.active` over the instances that still report | 0 for more than 1 minute, or no data. Over 1 for more than 5 minutes: a killed instance can still show its last value before that |
 | | restarts of containers, from Kubernetes, both instances together. A rollout makes new containers, so it does not count | 2 in 10 minutes: a request may break it |
 | | `ledger.save.duration`, refused by a check | above 0 |
-| | `ledger.batch.fallbacks` as a share of all batches, by reason. `ledger.group.size` counts each batch once, and not the saves of a fallback | over 1% over an hour. With the reason `balance_changed`: above 0 |
+| | `ledger.batch.failures` as a share of all batches, by reason. `ledger.group.size` counts each batch once, also one that fails, and not the requests that are then saved alone | over 1% over an hour. With the reason `balance_changed`: above 0 |
 | Reader | `grpc.server` of the reader, and connections in use | the slowest 1% is over 200 ms, or all 5 are in use |
 | Around it | the standby, when there is one: connected, and how far behind | not connected: payments wait |
 | | lag of Debezium and of the consumer, size of the kept log, free disk of the database | the lag grows for 5 minutes, or the disk is 80% full |
