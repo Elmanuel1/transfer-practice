@@ -45,7 +45,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, exception);
     }
 
-    /** A person must look at it. */
+    // A person must look at it.
     @ExceptionHandler
     ProblemDetail bankDisagrees(BankEventRefusedException exception) {
         log.atError().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());

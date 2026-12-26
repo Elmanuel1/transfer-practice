@@ -43,7 +43,7 @@ final class Require {
         return value;
     }
 
-    /** A name or a bank. */
+    /** Returns the name of a person or a bank. */
     static String text(Field field, String value) {
         that(!value.isBlank() && value.length() <= MAX_TEXT && value.indexOf('\0') < 0, field, NOT_SHOWN);
         return value;

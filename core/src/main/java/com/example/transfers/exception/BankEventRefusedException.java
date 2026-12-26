@@ -3,7 +3,7 @@ package com.example.transfers.exception;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
-/** The bank and we disagree on what happened to real money. */
+/** Says that the bank and we disagree on what happened to real money. */
 @Getter
 public abstract sealed class BankEventRefusedException extends RuntimeException
         permits BankEventIdReusedException, BankEventNotApplicableException {

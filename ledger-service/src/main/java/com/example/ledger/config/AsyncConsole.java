@@ -8,7 +8,7 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Writes the log to the console on a thread of its own, so a console that hangs stops nothing else. */
+/** Writes the log to the console on a thread of its own, so a console that hangs holds nothing up. */
 @Component
 class AsyncConsole {
 
