@@ -255,7 +255,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.requests.unanswered` | Requests whose caller got no answer, by `reason`: `not_the_writer`, `queue_full`, `caller_gone`, `not_saved`, or `failed` when the app itself failed on the call. A request that got its answer after its caller had gone is in both |
 | `ledger.queue.size`, `ledger.queue.duration` | How many requests wait, and how long each waited before its batch |
 | `ledger.batch.size` | How many requests are saved together. Each batch counts once, also one that fails |
-| `ledger.batch.failures` | Batches that were not saved, by `reason`. After `request_failed`, `balance_changed` and `save_failed` the requests are saved one at a time, and one that then fails alone is not counted. After `connection_lost`, `lock_lost` and `java_error` the instance stops being the writer |
+| `ledger.batch.failures` | Batches that were not confirmed as saved, by `reason`. The database can have one all the same, when only its confirmation failed. The repeat then finds it. After `request_failed`, `balance_changed` and `save_failed` the requests are saved one at a time, and one that then fails alone is not counted. After `connection_lost`, `lock_lost` and `java_error` the instance stops being the writer |
 | `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
 | `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is normally 1. While the writer changes it can be 0 or 2 for a short time. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
