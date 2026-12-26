@@ -118,6 +118,7 @@ class WaitingTransferSpec extends Specification {
         and:
         WAITING.findAll { it.value instanceof FirstRequest }.keySet() ==
                 WAITING.keySet().findAll { it.contains(' PAY') || it.contains(' SEND') }
+        WAITING.values().every { it.request().isFirst() == (it instanceof FirstRequest) }
 
         where:
         name << ['PENDING PAY', 'PENDING SEND', 'SCHEDULED SEND inside', 'SCHEDULED SEND through a bank']

@@ -2,7 +2,7 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :architecture:dependencies --write-locks
-at.yawk.lz4:lz4-java:1.11.2=testPmdAuxClasspath,testRuntimeClasspath
+at.yawk.lz4:lz4-java:1.11.4=testPmdAuxClasspath,testRuntimeClasspath
 biz.aQute.bnd:biz.aQute.bnd.annotation:7.1.0=testCompileClasspath
 ch.qos.logback:logback-classic:1.6.8=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 ch.qos.logback:logback-core:1.6.8=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
@@ -209,7 +209,7 @@ org.springframework:spring-test:7.1.1=testCompileClasspath,testPmdAuxClasspath,t
 org.springframework:spring-tx:7.1.1=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 org.springframework:spring-web:7.1.1=testPmdAuxClasspath,testRuntimeClasspath
 org.springframework:spring-webmvc:7.1.1=testPmdAuxClasspath,testRuntimeClasspath
-org.xerial.snappy:snappy-java:1.1.10.7=testPmdAuxClasspath,testRuntimeClasspath
+org.xerial.snappy:snappy-java:1.1.10.9=testPmdAuxClasspath,testRuntimeClasspath
 org.xmlresolver:xmlresolver:5.3.3=pmd
 org.xmlunit:xmlunit-core:2.14.0=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 org.yaml:snakeyaml:2.7=annotationProcessor,testAnnotationProcessor,testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath

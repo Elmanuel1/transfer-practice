@@ -2,7 +2,8 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :retries:dependencies --write-locks
-at.yawk.lz4:lz4-java:1.11.2=mainPmdAuxClasspath,runtimeClasspath,testPmdAuxClasspath,testRuntimeClasspath
+at.yawk.lz4:lz4-java:1.11.2=mainPmdAuxClasspath,testPmdAuxClasspath
+at.yawk.lz4:lz4-java:1.11.4=runtimeClasspath,testRuntimeClasspath
 biz.aQute.bnd:biz.aQute.bnd.annotation:7.1.0=compileClasspath,testCompileClasspath
 ch.qos.logback:logback-classic:1.6.8=compileClasspath,mainPmdAuxClasspath,runtimeClasspath,testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 ch.qos.logback:logback-core:1.6.8=compileClasspath,mainPmdAuxClasspath,runtimeClasspath,testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
@@ -156,7 +157,8 @@ org.springframework:spring-test:7.1.1=testCompileClasspath,testPmdAuxClasspath,t
 org.springframework:spring-tx:7.1.1=compileClasspath,mainPmdAuxClasspath,runtimeClasspath,testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 org.testcontainers:testcontainers-kafka:2.0.5=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 org.testcontainers:testcontainers:2.0.5=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
-org.xerial.snappy:snappy-java:1.1.10.7=mainPmdAuxClasspath,runtimeClasspath,testPmdAuxClasspath,testRuntimeClasspath
+org.xerial.snappy:snappy-java:1.1.10.7=mainPmdAuxClasspath,testPmdAuxClasspath
+org.xerial.snappy:snappy-java:1.1.10.9=runtimeClasspath,testRuntimeClasspath
 org.xmlresolver:xmlresolver:5.3.3=pmd
 org.xmlunit:xmlunit-core:2.14.0=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 org.yaml:snakeyaml:2.7=annotationProcessor,compileClasspath,mainPmdAuxClasspath,runtimeClasspath,testAnnotationProcessor,testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
