@@ -62,7 +62,7 @@ It says what the sender pays and what the receiver gets.
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
 - After an error of the server, also `503`, the transfer can exist. Sending the same `quoteId` again says so. It is `PENDING` or
-  `SCHEDULED` while its money has not moved yet. The service tries that again by itself, 3 times within 4 minutes, and the transfer can still
+  `SCHEDULED` while its money has not moved yet. The service tries that again by itself for up to 4 minutes, and the transfer can still
   become `REJECTED`. After that a person has to act.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has

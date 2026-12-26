@@ -176,7 +176,7 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, and one for
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which is the second one of `create`, and one for
 `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
@@ -206,7 +206,7 @@ waiting, and then moves the money in a second transaction. When the app stops in
 `transfer-consumer` does it. The customer gets an error then, and finds the transfer by sending the same quote again.
 
 **A customer has too little money. Why is that transfer saved?**
-The answer has to be the same however often it is asked. The transfer is `REJECTED` with `AM04`, the first request gets
+The decision has to stay the same however often the quote is sent. The transfer is `REJECTED` with `AM04`, the first request gets
 `422`, and the same quote returns that transfer from then on. A new try needs a new quote.
 
 **Can code still build a wrong state by hand?**
@@ -290,7 +290,8 @@ needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a 
 The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on
 `balances`, so it is one limit per currency. The total comes from `LedgerService`: the `HOLD` and `MOVE` entries of that
 account and currency since midnight. `TransferServiceImpl.askLedger` calls both once the balance is locked, which makes the
-check safe, also when `transfer-consumer` carries the transfer out. A transfer above the limit becomes `REJECTED`, with a reason code of its own. Ask first whose midnight counts, and
+check safe, also when `transfer-consumer` carries the transfer out. Only a `FirstRequest` is checked, because every later request moves money that we have already. A transfer above the
+limit becomes `REJECTED`, with a reason code of its own. A migration adds that code next to `AM04` and `AB03`, the codes that a transfer inside can have. Ask first whose midnight counts, and
 whether a rejected transfer gives its part of the limit back.
 
 **Why one `Transfer` for both routes, and not two services?**

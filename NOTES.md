@@ -172,7 +172,7 @@ most seven rows. All movements of one event go in one batch per table, with one 
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
 `Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.Pending` or a
-`ScheduledTransfer`. The transfer becomes the one inside when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. The `send` of the last one leads to one of the other two on the payment date, or to a
+`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. The `send` of a `ScheduledTransfer` leads to a `Pending` or a `CompletedTransfer` on the payment date, or to a
 `CancelledTransfer`, which is final. From `Pending` the bank decides:
 
 | State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
@@ -290,7 +290,7 @@ and others not, the next run saves a full set again. The architecture test names
 
 **Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
 the handler answers. Nothing is stored for a refused request or event, except a transfer with too little money: that is saved as `REJECTED`. A ledger transaction that does not add up to
-zero cannot be built. That is a bug in our code, so it answers `500` and stores nothing.
+zero cannot be built. That is a bug in our code, so it answers `500` and moves no money. A new transfer is saved by then, and keeps waiting.
 
 **Ledger checks**: after every API test, `cleanup()` in `ApiSpecification` checks that all entries add up to zero, that
 each ledger transaction has at least two entries in one currency that add up to zero, and that each stored balance

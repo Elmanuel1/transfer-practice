@@ -123,7 +123,7 @@ Every new transfer is saved as waiting first. `transfer-service` then moves its 
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests. A transfer that began to wait before the slot existed is
 not sent.
 
-`transfer-consumer` tries a request 3 times within 4 minutes. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
+`transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
 `transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
 [the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed.
 
