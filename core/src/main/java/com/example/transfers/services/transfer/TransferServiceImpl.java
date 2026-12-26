@@ -15,7 +15,6 @@ import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
-import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.repositories.transfer.TransferRepository;
 import com.example.transfers.services.quote.QuoteService;
@@ -89,9 +88,9 @@ class TransferServiceImpl implements TransferService {
             if (!(transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled)) {
                 return;
             }
-            TransferOutcome<?> outcome = scheduled.send(rate, now);
-            transfers.update(tx, outcome.transfer());
-            Object next = outcome.transfer() instanceof WaitingTransfer waiting ? waiting.request() : outcome.transfer().status();
+            Transfer sent = scheduled.send(rate, now);
+            transfers.update(tx, sent);
+            Object next = sent instanceof WaitingTransfer waiting ? waiting.request() : sent.status();
             log.atInfo().addKeyValue("transfer_id", id).log(
                     "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
                     id,
@@ -141,13 +140,12 @@ class TransferServiceImpl implements TransferService {
     private Optional<Transfer> save(WaitingTransfer asked, LedgerAnswer answer, Instant now) {
         return switch (answer) {
             case LedgerAnswer.Recorded ignored ->
-                saveIfStillWaiting(asked, waiting -> waiting.recorded(now).transfer());
+                saveIfStillWaiting(asked, waiting -> waiting.recorded(now));
             case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
                 saveIfStillWaiting(asked, ignored -> first.refused(switch (reason) {
                             case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
                             case CLOSED -> CLOSED;
-                        })
-                        .transfer());
+                        }));
             case LedgerAnswer.Refused(LedgerAnswer.Reason reason) -> keepWaiting(asked, reason.name());
             case LedgerAnswer.Error(String reason) -> keepWaiting(asked, reason);
             case LedgerAnswer.NoAnswer ignored -> Optional.empty();

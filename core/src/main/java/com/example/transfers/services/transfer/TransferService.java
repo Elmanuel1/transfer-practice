@@ -13,8 +13,8 @@ import java.util.Optional;
 public interface TransferService {
 
     /**
-     * Creates the transfer of a quote: moves the money to one of our accounts, or holds it until the bank reports. With a
-     * later payment date, it holds the money until that day. A quote gives one transfer: using it again returns that
+     * Creates the transfer of a quote, and takes the money from the sender. It goes to one of our accounts, or is in
+     * transit until the bank reports or the payment date comes. A quote gives one transfer: using it again returns that
      * transfer as it is now, also when it was refused. The transfer is saved before the ledger is asked. Without an answer
      * in time it is returned waiting, and {@link #carryOut} asks again later.
      */

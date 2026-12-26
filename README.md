@@ -41,7 +41,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 
 | Module | What it is |
 |---|---|
-| `ledger-model` | What an amount, an account balance and a ledger transaction are |
+| `ledger-model` | The currencies with their decimals, the banks, and the id of a balance: an account and a currency |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service` and `transfer-consumer` call it |
