@@ -5,4 +5,7 @@ dependencies {
     // Spring sends metrics over OTLP only when both of these are here. Without one it sends nothing, and says nothing.
     runtimeOnly libs.micrometer.registry.otlp
     runtimeOnly libs.spring.boot.opentelemetry
+
+    // Reads what an app sends.
+    testImplementation libs.opentelemetry.proto
 }
