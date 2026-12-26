@@ -80,7 +80,7 @@ outside, which decides the route, and the quote keeps the bank, or none. `Transf
 moves at once; outside, it is on its way until the bank reports. A later payment date takes it from the sender first on both routes. The
 caller sends the same two requests for both.
 
-**Modules**: `ledger-model` has what an amount, a balance and a ledger transaction are, and `database` opens a transaction.
+**Modules**: `ledger-model` has the currencies with their decimals, the banks, and the id of a balance. `database` opens a transaction.
 `core` uses both, and has the rules, the services and the repositories. All money is in the ledger. `ledger-client` calls it,
 and `LedgerRequestMapper` in `core` says what a waiting transfer asks it. Four apps are built from `core`. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
