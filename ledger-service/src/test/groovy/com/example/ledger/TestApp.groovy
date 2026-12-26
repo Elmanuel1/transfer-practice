@@ -8,6 +8,7 @@ import io.grpc.ManagedChannelBuilder
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
@@ -28,12 +29,21 @@ class TestApp implements AutoCloseable {
         LedgerGrpc.newBlockingStub(channel).record(request).answer
     }
 
+    Answer confirm(RecordRequest request) {
+        def asked = ConfirmRequest.newBuilder().addRequests(RequestToConfirm.newBuilder().setRequest(request)).build()
+        LedgerGrpc.newBlockingStub(channel).confirm(asked).requestsList.first().answer
+    }
+
     ListenableFuture<RecordResponse> later(RecordRequest request) {
         LedgerGrpc.newFutureStub(channel).record(request)
     }
 
     ServingStatus status(String service = LedgerGrpc.SERVICE_NAME) {
         HealthGrpc.newBlockingStub(channel).check(HealthCheckRequest.newBuilder().setService(service).build()).status
+    }
+
+    int writerActive() {
+        context.getBean(MeterRegistry).get('ledger.writer.active').gauge().value() as int
     }
 
     int waiting() {

@@ -12,7 +12,7 @@ class PostgresDatabase {
     static final JdbcClient OWNER = JdbcClient.create(PostgresServer.dataSource())
 
     static void useAs(String user, DynamicPropertyRegistry settings, List<String> permissions) {
-        Flyway.configure().dataSource(PostgresServer.dataSource()).placeholders([stored: 'STORED'])
+        Flyway.configure().dataSource(PostgresServer.dataSource())
                 .locations('classpath:db/migration', 'classpath:db/testdata').load().migrate()
         OWNER.sql("CREATE ROLE $user LOGIN".toString()).update()
         permissions.each { OWNER.sql("GRANT $it TO $user".toString()).update() }

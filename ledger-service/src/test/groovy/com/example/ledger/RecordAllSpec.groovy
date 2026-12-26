@@ -290,7 +290,7 @@ class RecordAllSpec extends LedgerSpecification {
 
     def "a group sees what others commit, whatever the default of the database"() {
         given:
-        def one = new SingleConnectionDataSource(PostgresServer.url(), true)
+        def one = new SingleConnectionDataSource(PostgresServer.url('postgres', LedgerDatabase.NAME), true)
         def client = JdbcClient.create(one)
         client.sql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ").update()
         def isolation = { client.sql('SHOW transaction_isolation').query(String).single() }

@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     implementation project(':core')
+    implementation project(':metrics')
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.boot.starter.webmvc
 
@@ -13,9 +14,10 @@ dependencies {
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.jdbc.test
     testImplementation libs.spring.boot.starter.webmvc.test
-    testRuntimeOnly libs.h2
 }
 
 bootRun {
     workingDir = rootDir
 }
+
+apply from: "$rootDir/gradle/ledger-apps.gradle"

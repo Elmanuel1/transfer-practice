@@ -2,11 +2,9 @@ package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.BankEventNotApplicableException;
 import com.example.transfers.models.bankevent.BankEventType;
-import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
-import java.util.List;
-import java.util.stream.Stream;
+import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,24 +13,24 @@ import org.jspecify.annotations.Nullable;
  */
 public sealed interface BankTransfer extends Transfer {
 
-    record Pending(String id, Quote quote, Price price) implements BankTransfer {
+    record Pending(String id, Quote quote, Price price)
+            implements BankTransfer, HeldTransfer, UnsettledTransfer, ReturnableTransfer {
 
         @Override
         public TransferStatus status() {
             return TransferStatus.PENDING;
         }
 
-        TransferOutcome<Settled> settle() {
-            return new TransferOutcome<>(new Settled(id, quote, price), TransferMovement.post(this));
+        Settled settle() {
+            return new Settled(id, quote, price);
         }
 
-        TransferOutcome<Rejected> reject(@Nullable String reasonCode) {
-            return new TransferOutcome<>(
-                    new Rejected(id, quote, price, reasonCode), TransferMovement.cancel(this));
+        Rejected reject(@Nullable String reasonCode) {
+            return new Rejected(id, quote, price, reasonCode);
         }
 
-        TransferOutcome<ReturnedEarly> returnEarly(@Nullable String reasonCode) {
-            return new TransferOutcome<>(new ReturnedEarly(id, quote, price, reasonCode), List.of());
+        ReturnedEarly returnEarly(@Nullable String reasonCode) {
+            return new ReturnedEarly(id, quote, price, reasonCode);
         }
     }
 
@@ -40,31 +38,29 @@ public sealed interface BankTransfer extends Transfer {
      * The bank reported the return before the settlement. The return proves that the bank settled the transfer, so
      * settling is the only move left.
      */
-    record ReturnedEarly(String id, Quote quote, Price price, @Nullable String reasonCode) implements BankTransfer {
+    record ReturnedEarly(String id, Quote quote, Price price, @Nullable String reasonCode)
+            implements BankTransfer, UnsettledTransfer {
 
         @Override
         public TransferStatus status() {
             return TransferStatus.PENDING;
         }
 
-        TransferOutcome<Returned> settle() {
-            return new TransferOutcome<>(
-                    new Returned(id, quote, price, reasonCode),
-                    Stream.concat(TransferMovement.post(this).stream(), TransferMovement.giveBack(this).stream())
-                            .toList());
+        /** The ledger gives the money to the bank first. Then it waits to go back to the sender. */
+        WaitingTransfer.Return settleFirst(Instant now) {
+            return new WaitingTransfer.Return(new Settled(id, quote, price), reasonCode, now);
         }
     }
 
-    record Settled(String id, Quote quote, Price price) implements BankTransfer {
+    record Settled(String id, Quote quote, Price price) implements BankTransfer, ReturnableTransfer {
 
         @Override
         public TransferStatus status() {
             return TransferStatus.SETTLED;
         }
 
-        TransferOutcome<Returned> giveBack(@Nullable String reasonCode) {
-            return new TransferOutcome<>(
-                    new Returned(id, quote, price, reasonCode), TransferMovement.giveBack(this));
+        Returned giveBack(@Nullable String reasonCode) {
+            return new Returned(id, quote, price, reasonCode);
         }
     }
 
@@ -84,27 +80,29 @@ public sealed interface BankTransfer extends Transfer {
         }
     }
 
+    @Override
     default boolean returnReceived() {
         return this instanceof ReturnedEarly || this instanceof Returned;
     }
 
-    /** The state and the event are known only when the request arrives, so this is the one place that can refuse. */
-    default TransferOutcome<? extends BankTransfer> apply(BankEventType event, @Nullable String reasonCode) {
+    /** The state and the event are known only when the request arrives, so this decides at run time. */
+    @Override
+    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
         return switch (this) {
             case Pending pending ->
                 switch (event) {
-                    case SETTLED -> pending.settle();
-                    case REJECTED -> pending.reject(reasonCode);
+                    case SETTLED -> new WaitingTransfer.Deliver(pending, now);
+                    case REJECTED -> new WaitingTransfer.Return(pending, reasonCode, now);
                     case RETURNED -> pending.returnEarly(reasonCode);
                 };
             case ReturnedEarly returnedEarly ->
                 switch (event) {
-                    case SETTLED -> returnedEarly.settle();
+                    case SETTLED -> new WaitingTransfer.Deliver(returnedEarly, now);
                     case REJECTED, RETURNED -> throw notApplicable("PENDING with a return received", event);
                 };
             case Settled settled ->
                 switch (event) {
-                    case RETURNED -> settled.giveBack(reasonCode);
+                    case RETURNED -> new WaitingTransfer.Return(settled, reasonCode, now);
                     case SETTLED, REJECTED -> throw notApplicable(status().name(), event);
                 };
             case Rejected rejected -> throw notApplicable(rejected.status().name(), event);
