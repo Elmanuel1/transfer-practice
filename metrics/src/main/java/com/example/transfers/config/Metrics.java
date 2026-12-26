@@ -39,8 +39,8 @@ public class Metrics {
     }
 
     /** Sends a value that goes up and down, which is read again each time. */
-    public void value(String name, String description, Supplier<Number> value) {
-        Gauge.builder(name, value).description(description).register(registry);
+    public void value(String name, String description, Supplier<Number> value, String... tags) {
+        Gauge.builder(name, value).description(description).tags(tags).register(registry);
     }
 
     /** Sends the time since a moment, which is read again each time. A moment in the future, by the clock of another app, is 0. */

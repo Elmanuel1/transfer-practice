@@ -5,9 +5,14 @@ dependencies {
     api project(':ledger-model')
     implementation project(':ledger-api')
     implementation libs.spring.boot.starter.grpc.client
+    implementation libs.spring.boot.starter.validation
+    implementation libs.resilience4j.circuitbreaker
+    // An app that calls the ledger has the metrics module itself. The others that are built from core do not get it from here.
+    compileOnly project(':metrics')
     // Has the balancing that sends calls only to a healthy instance.
     runtimeOnly libs.grpc.services
 
+    testImplementation project(':metrics')
     testImplementation libs.grpc.services
     testImplementation libs.grpc.netty
     testImplementation testFixtures(project(':ledger-service'))

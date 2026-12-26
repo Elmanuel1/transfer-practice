@@ -17,6 +17,7 @@ guava = "33.7.2-android"
 opentelemetry-proto = "1.5.0-alpha"
 lz4 = "1.11.4"
 snappy = "1.1.10.9"
+resilience4j = "2.4.0"
 
 # A library without a version takes the one its BOM manages.
 [libraries]
@@ -59,6 +60,7 @@ snappy = { module = "org.xerial.snappy:snappy-java", version.ref = "snappy" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
 grpc-netty = { module = "io.grpc:grpc-netty" }
+resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
 grpc-services = { module = "io.grpc:grpc-services" }
 grpc-stub = { module = "io.grpc:grpc-stub" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
