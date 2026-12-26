@@ -339,7 +339,8 @@ On the transfer, `PENDING` means that the proxy has not said yet that it tried t
   has none, so it cannot be sent before the bank was asked.
 - **`sendAgain` needs a `StatusCheck.NotFound`.** `notPaid` needs a `StatusCheck.Failed`, or a `Cancellation.Accepted`: the `CNCL` of the bank, in its reply or through its webhook. A reply to a send
   that says "failed" is another type, so it cannot give the money back.
-- **On the transfer, `reject` takes the final answer of the proxy.** No other code can make one.
+- **On the transfer, only the final answer of the proxy makes a payment wait for `RETURN`.** `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
+  `RETURN` is trusted when it is read.
 
 **What is checked at run time,** because only the row and the clock know it:
 
@@ -347,6 +348,9 @@ On the transfer, `PENDING` means that the proxy has not said yet that it tried t
   send is saved. So an instance that stopped for a while cannot use an old answer.
 - The time in which "not found" is not trusted, and the limit of 3 sends.
 - That the send is committed. The tests of the repository check that.
+- A `SavedSend` runs out after a setting, 30 seconds by default. The proxy checks that directly before the call, and the deadline of the call lies within it. After that it does not send, and asks for the
+  status like after a crash. The app does not start unless this time is shorter than the claim, and than the time in which "not found" is not trusted. So an instance that stopped after it saved a send does not
+  send minutes later. **Accepted risk:** a pause between this check and the call. Then a bank that does not promise to pay only once for an id can pay twice.
 - A message that does not fit the state of the row is refused, as today.
 
 A `switch` over these types has no `default`, so a new state does not compile until each place handles it. That there is no `default` is a rule of the build.
@@ -365,9 +369,9 @@ settles a payment is [out of scope](#out-of-scope). A payment gets that way out 
    - **To the bank:** each send has the same id, and the proxy checks before it sends again.
    - **From the bank:** the same webhook message again changes nothing, and gets the same reply.
    - **Back to the transfer service:** a result is saved only while the transfer waits for it, and a `RETURNED` only once, so a second message does nothing.
-4. A payment that was sent before is not sent again before the bank was asked for its status, and says that it does not have it. Then the proxy saves
-   `IN_PROGRESS` with the time of the send, and calls the bank after the commit. It saves under the lock of the row, and only while the payment has no final
-   result and nobody asked to cancel it. A result and a cancellation take the same lock, so no send is saved after them.
+4. For a second or third send, the proxy first asks the bank for the status, and goes on only when the bank does not have the payment. For each send, it then
+   saves `IN_PROGRESS` with the time, and calls the bank after the commit. It saves under the lock of the row, and only while the payment has no final result and
+   nobody asked to cancel it. A result and a cancellation take the same lock, so no send is saved after them.
 5. While an instance of the proxy works on a payment, it holds a claim on the row that runs out. Two instances do not send the same
    payment, and after a crash the next one sees `IN_PROGRESS` and asks first.
 6. The answer of the bank can come in three ways: at once in the reply to the call, later through its webhook, or in the
@@ -418,8 +422,8 @@ same answers in both places:
 | `RJCR` | it was sent already. The transfer waits for the result | the bank will not cancel it. The polling goes on. With the reason `NOOR`, the bank never had the payment: a person is told at once |
 | `PDCR`, or nothing | the job asks again | the polling goes on |
 
-- **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person checks before the
-  money is returned.
+- **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person is told. The money
+  stays in transit, see [no way out yet](#the-status-of-a-payment).
 - **Not the same as the request `RETURN`.** That request gives the money back in our ledger, after the payment is known as not paid.
 
 ### Rules for the result

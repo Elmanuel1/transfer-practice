@@ -110,6 +110,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
 | B34 | If a bank sends money back before it has said "paid", then the proxy shall save `PAID` and the return in one transaction. |
 | B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `CANCELLED`, and refuse a payment that comes later with that id. |
+| B36 | If more time than a setting has passed since a send was saved, then the proxy shall not call the bank for that send, and shall ask for the status. The setting shall be shorter than the claim, and than the time of B24. |
 
 ## Service levels
 
