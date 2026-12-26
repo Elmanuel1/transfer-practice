@@ -14,8 +14,8 @@ public interface RequestHandler {
     Set<String> requests();
 
     /**
-     * How long to wait before each retry. After the last one, the request is left to the job that asks for its answer. So is
-     * what waits in the topic of a delay that is removed from the end.
+     * How long to wait before each retry. After the last one, the request is left to the job that asks for its answer. With
+     * fewer delays than before, nobody reads the last topic any more, so what waits in it is left to the job too.
      */
     List<Duration> delays();
 

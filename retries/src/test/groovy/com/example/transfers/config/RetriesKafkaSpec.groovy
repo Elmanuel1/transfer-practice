@@ -4,10 +4,13 @@ import com.example.transfers.clients.KafkaServer
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AlterConfigOp
+import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.springframework.boot.WebApplicationType
@@ -171,6 +174,20 @@ class RetriesKafkaSpec extends Specification {
         soon.eventually { assert TRIES[id].size() == 2 }
     }
 
+    def "a request that cannot be sent to the topic of its next try stays in its own"() {
+        given:
+        limitRetryTopic(AlterConfigOp.OpType.SET)
+
+        when: 'it needs more tries than it has with the topics'
+        def id = send(failures: 4)
+
+        then:
+        soon.eventually { assert TRIES[id]?.size() == 5 }
+
+        cleanup:
+        limitRetryTopic(AlterConfigOp.OpType.DELETE)
+    }
+
     def "an app without a handler starts and listens to nothing"() {
         when:
         def without = start(AppWithoutHandler)
@@ -195,6 +212,12 @@ class RetriesKafkaSpec extends Specification {
     // As Debezium sends it: the two columns of the row.
     private static String message(String id, String waitingFor) {
         """{"id":"$id","waiting_for":$waitingFor}"""
+    }
+
+    // No message fits in 1 byte, so the topic refuses each one.
+    private void limitRetryTopic(AlterConfigOp.OpType change) {
+        def topic = new ConfigResource(ConfigResource.Type.TOPIC, "$TOPIC-retry-0")
+        admin.incrementalAlterConfigs([(topic): [new AlterConfigOp(new ConfigEntry('max.message.bytes', '1'), change)]]).all().get()
     }
 
     private double exhausted(String request) {
