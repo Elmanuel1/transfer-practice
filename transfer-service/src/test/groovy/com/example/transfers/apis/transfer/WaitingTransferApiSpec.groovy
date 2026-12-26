@@ -1,8 +1,13 @@
 package com.example.transfers.apis.transfer
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.transfers.ApiSpecification
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
+import com.example.transfers.exception.ApiExceptionHandler
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
@@ -11,7 +16,7 @@ import com.example.transfers.models.transfer.Transfer
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
-import com.example.transfers.services.transfer.TransferService
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Duration
@@ -27,9 +32,6 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
     @Autowired
     TransferRepository repository
-
-    @Autowired
-    TransferService transfers
 
     @Autowired
     QuoteService quotes
@@ -107,10 +109,16 @@ class WaitingTransferApiSpec extends ApiSpecification {
         def pending = transfers.find(id)
         def waiting = new FirstRequest.Send(pending, SINCE)
         update(waiting)
+        def log = new ListAppender<ILoggingEvent>()
+        log.start()
+        def logger = LoggerFactory.getLogger(ApiExceptionHandler) as Logger
+        logger.addAppender(log)
 
         expect:
-        bankEvent(id, 'SETTLED', "early-$id").status == 409
+        bankEventOnly(id, 'SETTLED', "early-$id").with { [it.status, it.body.detail] } ==
+                [409, "Transfer $id was not sent to the bank yet, so SETTLED cannot apply now".toString()]
         transfers.find(id) == waiting
+        log.list*.level == [Level.WARN]
 
         when:
         update(pending)
@@ -118,6 +126,61 @@ class WaitingTransferApiSpec extends ApiSpecification {
         then:
         bankEvent(id, 'SETTLED', "early-$id").status == 200
         get("/transfers/$id").body.status == 'SETTLED'
+
+        cleanup:
+        logger?.detachAppender(log)
+    }
+
+    def "#event is saved at once, and the money moves when the ledger did it"() {
+        given:
+        def account = newAccount(1000)
+        def id = pendingTransfer(account, 100)
+
+        when:
+        def replies = (1..2).collect { bankEventOnly(id, event, "event-$id", 'AC01') }
+
+        then: 'the customer sees no change yet, and the reason of the bank waits too'
+        replies*.status == [200, 200]
+        (transfers.find(id) as WaitingTransfer).request().name() == request
+        get("/transfers/$id").body.with { [it.status, it.failure] } == ['PENDING', null]
+        balances(account) == [1000, 899]
+
+        and: 'no other event can apply now, also when it says the same'
+        bankEventOnly(id, 'REJECTED').with { [it.status, it.body.detail] } ==
+                [409, "Transfer $id is PENDING and waits for $request, so REJECTED can never apply".toString()]
+
+        when:
+        carryOut(id)
+
+        then:
+        get("/transfers/$id").body.with { [it.status, it.failure?.code] } == [status, reason]
+        balances(account) == [balance, balance]
+
+        where:
+        event      | request   | status     | reason | balance
+        'SETTLED'  | 'DELIVER' | 'SETTLED'  | null   | 899
+        'REJECTED' | 'RETURN'  | 'REJECTED' | 'AC01' | 1000
+    }
+
+    def "a return of a settled payment shows its reason when the money is back"() {
+        given:
+        def account = newAccount(1000)
+        def id = pendingTransfer(account, 100)
+        bankEvent(id, 'SETTLED')
+
+        when:
+        bankEventOnly(id, 'RETURNED', "return-$id", 'AC04')
+
+        then:
+        get("/transfers/$id").body.with { [it.status, it.failure] } == ['SETTLED', null]
+        balances(account) == [899, 899]
+
+        when:
+        carryOut(id)
+
+        then:
+        get("/transfers/$id").body.with { [it.status, it.failure.code] } == ['RETURNED', 'AC04']
+        balances(account) == [999, 999]
     }
 
     def "a return that comes while the payment is not in the ledger yet gives the money back after it"() {
@@ -125,26 +188,24 @@ class WaitingTransferApiSpec extends ApiSpecification {
         def account = newAccount(1000)
         def id = pendingTransfer(account, 100)
         def held = balances(account)
-        update(new WaitingTransfer.Deliver(transfers.find(id), SINCE))
 
         when:
-        def reply = bankEvent(id, 'RETURNED', "return-$id", 'AC04')
+        def replies = [bankEventOnly(id, 'SETTLED')] + (1..2).collect { bankEventOnly(id, 'RETURNED', "return-$id", 'AC04') }
 
         then:
-        reply.status == 200
-        bankEvent(id, 'RETURNED', "return-$id", 'AC04').status == 200
+        replies*.status == [200, 200, 200]
         transfers.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['PENDING', 'DELIVER', true]
         balances(account) == held
 
         when:
-        recorded(id)
+        transfers.carryOut(id, Duration.ZERO, Instant.now())
 
         then:
         transfers.find(id).with { [it.status().name(), it.request().name()] } == ['SETTLED', 'RETURN']
         balances(account) == [held[1], held[1]]
 
         when:
-        recorded(id)
+        transfers.carryOut(id, Duration.ZERO, Instant.now())
 
         then:
         get("/transfers/$id").body.with { [it.status, it.failure.code] } == ['RETURNED', 'AC04']
@@ -169,10 +230,6 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
     private void update(Transfer transfer) {
         inTransaction { tx -> repository.update(tx, transfer) }
-    }
-
-    private void recorded(String id) {
-        inTransaction { tx -> transfers.save(tx, (transfers.findForUpdate(tx, id) as WaitingTransfer).recorded(Instant.now())) }
     }
 
     private void inTransaction(Closure<?> work) {

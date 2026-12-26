@@ -2,6 +2,7 @@ package com.example.transfers.models.transfer
 
 import com.example.transfers.Samples
 import com.example.transfers.exception.BankEventNotApplicableException
+import com.example.transfers.exception.BankEventTooEarlyException
 import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.bankevent.BankEventType
@@ -160,16 +161,15 @@ class WaitingTransferSpec extends Specification {
 
     def "a return that arrives while DELIVER waits is kept, moves nothing, and follows"() {
         when:
-        def outcome = WAITING['PENDING DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04')
+        def after = WAITING['PENDING DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
 
         then:
-        outcome.transfer() == WAITING['PENDING DELIVER after an early return']
-        outcome.ledgerTransactions() == []
+        after == WAITING['PENDING DELIVER after an early return']
     }
 
     def "a bank that reports #event on #name gets #refusal"() {
         when:
-        WAITING[name].sentThrough(Bank.PARTNER).apply(event, null)
+        WAITING[name].sentThrough(Bank.PARTNER).apply(event, null, NOW)
 
         then:
         thrown(refusal)
@@ -182,7 +182,17 @@ class WaitingTransferSpec extends Specification {
 
         where:
         [name, event] << [WAITING.keySet(), BankEventType.values()].combinations() - [['PENDING DELIVER', BankEventType.RETURNED]]
-        refusal = name == 'PENDING PAY' || name.startsWith('SCHEDULED') ? TransferNotFoundException : BankEventNotApplicableException
+        refusal = name == 'PENDING PAY' || name.startsWith('SCHEDULED') ? TransferNotFoundException
+                : name == 'PENDING SEND' ? BankEventTooEarlyException : BankEventNotApplicableException
+    }
+
+    def "a refused event says that a return was received already"() {
+        when:
+        WAITING['PENDING DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
+
+        then:
+        def refused = thrown(BankEventNotApplicableException)
+        refused.message == 'Transfer tr is PENDING with a return received and waits for DELIVER, so RETURNED can never apply'
     }
 
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {

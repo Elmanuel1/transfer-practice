@@ -6,8 +6,6 @@ import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
-import java.util.List;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,8 +31,8 @@ public sealed interface BankTransfer extends Transfer {
                     new Rejected(id, quote, price, reasonCode), TransferMovement.cancel(this));
         }
 
-        TransferOutcome<ReturnedEarly> returnEarly(@Nullable String reasonCode) {
-            return new TransferOutcome<>(new ReturnedEarly(id, quote, price, reasonCode), List.of());
+        ReturnedEarly returnEarly(@Nullable String reasonCode) {
+            return new ReturnedEarly(id, quote, price, reasonCode);
         }
     }
 
@@ -48,13 +46,6 @@ public sealed interface BankTransfer extends Transfer {
         @Override
         public TransferStatus status() {
             return TransferStatus.PENDING;
-        }
-
-        TransferOutcome<Returned> settle() {
-            return new TransferOutcome<>(
-                    new Returned(id, quote, price, reasonCode),
-                    Stream.concat(TransferMovement.post(this).stream(), TransferMovement.giveBack(this).stream())
-                            .toList());
         }
 
         /** The ledger gives the money to the bank first. Then it waits to go back to the sender. */
@@ -101,22 +92,22 @@ public sealed interface BankTransfer extends Transfer {
 
     /** The state and the event are known only when the request arrives, so this decides at run time. */
     @Override
-    default TransferOutcome<? extends BankTransfer> apply(BankEventType event, @Nullable String reasonCode) {
+    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
         return switch (this) {
             case Pending pending ->
                 switch (event) {
-                    case SETTLED -> pending.settle();
-                    case REJECTED -> pending.reject(reasonCode);
+                    case SETTLED -> new WaitingTransfer.Deliver(pending, now);
+                    case REJECTED -> new WaitingTransfer.Return(pending, reasonCode, now);
                     case RETURNED -> pending.returnEarly(reasonCode);
                 };
             case ReturnedEarly returnedEarly ->
                 switch (event) {
-                    case SETTLED -> returnedEarly.settle();
+                    case SETTLED -> new WaitingTransfer.Deliver(returnedEarly, now);
                     case REJECTED, RETURNED -> throw notApplicable("PENDING with a return received", event);
                 };
             case Settled settled ->
                 switch (event) {
-                    case RETURNED -> settled.giveBack(reasonCode);
+                    case RETURNED -> new WaitingTransfer.Return(settled, reasonCode, now);
                     case SETTLED, REJECTED -> throw notApplicable(status().name(), event);
                 };
             case Rejected rejected -> throw notApplicable(rejected.status().name(), event);

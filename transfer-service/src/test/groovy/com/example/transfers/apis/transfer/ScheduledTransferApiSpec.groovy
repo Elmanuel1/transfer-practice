@@ -3,7 +3,6 @@ package com.example.transfers.apis.transfer
 import com.example.transfers.ApiSpecification
 import com.example.transfers.Samples
 import com.example.transfers.exception.MissingExchangeRateException
-import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Instant
@@ -11,9 +10,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 class ScheduledTransferApiSpec extends ApiSpecification {
-
-    @Autowired
-    TransferService transfers
 
     LocalDate today = LocalDate.now(ZoneOffset.UTC)
 
