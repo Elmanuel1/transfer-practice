@@ -382,6 +382,7 @@ Points are an estimate, with 4 as the most for one pull request.
   not compile. A waiting scheduled transfer uses the rate in its row, not the one of the quote
 - **Rename:** `customerBalances()` becomes `accountBalances()`
 - **A bank event** for a waiting transfer finds its bank too. Otherwise it would get `404` in place of the `409` of L24
+- **A return while `DELIVER` waits** is kept from this step on (L25). An instance that refuses it with a final `409` would lose the money of the sender while 10 is deployed
 - **Rights:** `transfer-service` and `scheduler` may update the two columns. This changes the table in `README.md` and both `PermissionsSpec`. The administrator gives the right before the app is deployed
 - **Tests:** each row of the [requests](decisions.md#requests) with each answer; a row restored in each state gives the same ledger
   transactions; a waiting `PAY` credits the receiver
