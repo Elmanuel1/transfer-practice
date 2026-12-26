@@ -22,7 +22,8 @@ class TransferRepositoryImpl implements TransferRepository {
     private static final String SELECT =
             """
             SELECT q.*, t.id AS transfer_id, t.quote_id, t.status, t.return_received, t.reason_code,
-                   t.exchange_rate AS used_exchange_rate, t.received_amount AS paid_amount
+                   t.exchange_rate AS used_exchange_rate, t.received_amount AS paid_amount,
+                   t.waiting_for, t.waiting_since
             FROM transfers t
             JOIN quotes q ON q.id = t.quote_id
             """;
@@ -54,9 +55,9 @@ class TransferRepositoryImpl implements TransferRepository {
         jdbc.sql(
                         """
                         INSERT INTO transfers (id, quote_id, status, return_received, reason_code, exchange_rate,
-                                               received_amount)
+                                               received_amount, waiting_for, waiting_since)
                         VALUES (:transferId, :quoteId, :status, :returnReceived, :reasonCode, :usedExchangeRate,
-                                :paidAmount)
+                                :paidAmount, :waitingFor, :waitingSince)
                         """)
                 .paramSource(TransferRow.from(transfer))
                 .update();
@@ -68,7 +69,8 @@ class TransferRepositoryImpl implements TransferRepository {
                         """
                         UPDATE transfers
                         SET status = :status, return_received = :returnReceived, reason_code = :reasonCode,
-                            exchange_rate = :usedExchangeRate, received_amount = :paidAmount
+                            exchange_rate = :usedExchangeRate, received_amount = :paidAmount,
+                            waiting_for = :waitingFor, waiting_since = :waitingSince
                         WHERE id = :transferId
                         """)
                 .paramSource(TransferRow.from(transfer))

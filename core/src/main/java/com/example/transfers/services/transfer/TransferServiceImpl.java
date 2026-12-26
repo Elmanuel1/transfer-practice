@@ -98,7 +98,7 @@ class TransferServiceImpl implements TransferService {
     }
 
     private void moveMoney(DbTransaction tx, TransferOutcome<?> outcome) {
-        List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().customerBalances());
+        List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().accountBalances());
         ledger.record(tx, locked, outcome.ledgerTransactions());
     }
 }
