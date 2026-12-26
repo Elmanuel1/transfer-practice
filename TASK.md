@@ -63,8 +63,9 @@ It says what the sender pays and what the receiver gets.
   new try needs a new quote.
 - `201` also when the ledger does not answer in time. The transfer is then `IN_PROGRESS` or `SCHEDULED`, and its money may not have moved yet. The
   service keeps asking by itself until there is a final answer. The transfer can still become `REJECTED`: with `failure` code `AM04` when the
-  balance was too small, or `AB03` when we could not confirm in about 15 minutes that its money was taken. Money that was taken for a bank payment then
-  comes back, also the fee. A payment to one of our accounts whose money did move is `COMPLETED`, however late we learn it.
+  balance was too small, or `AB03` when we could not confirm in about 15 minutes that its money was taken. When we learn after
+  those 15 minutes that the money of a bank payment of today was taken, it comes back, also the fee. A payment for a later day then
+  stays `SCHEDULED`, and one to our own accounts is `COMPLETED`, however late we learn it. Without an answer the transfer keeps waiting.
 - After an error of the server the transfer can exist too. Sending the same `quoteId` again says so.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has
