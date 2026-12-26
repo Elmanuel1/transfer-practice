@@ -481,8 +481,10 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
   tables leave.
 - **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
   request. Both are in the ISO 20022 list that the project already ships.
-- **Reason of a bank:** saved together with the request `RETURN`. The reason constraint allows that. `failure` shows it once
-  the transfer is `REJECTED`.
+- **Reason of a bank:** saved together with the request `RETURN`. The reason constraint allows that, but not for a scheduled transfer, which was not at a
+  bank yet. `failure` shows it once the transfer is `REJECTED`.
+- **An early return is not forgotten:** a transfer that is `SETTLED` with `return_received` must wait for `RETURN`. Otherwise nothing would give the money
+  back to the sender.
 - **Route constraint:** what a row waits for says its route, as in the table of [requests](#requests): `PAY` is inside, a scheduled `DELIVER` too, and
   the other requests of a `PENDING` or `SETTLED` transfer are for a bank. A scheduled `SEND` or `RETURN` can have either route, and so can a payment that
   we refused, with `AM04` or `AB03`.
