@@ -3,6 +3,7 @@ package com.example.ledger.apis.ledger;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RecordResponse;
+import com.example.ledger.models.ledger.LedgerQuestion;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import jakarta.annotation.PostConstruct;
@@ -35,6 +36,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
     public void record(RecordRequest request, StreamObserver<RecordResponse> response) {
         CompletableFuture.completedFuture(request)
                 .thenApply(LedgerRequestMapper::toRequest)
+                .thenApply(LedgerQuestion.ToRecord::new)
                 .thenCompose(queue::add)
                 .whenCompleteAsync(new Reply(request, Context.current(), response, metrics), replies);
     }

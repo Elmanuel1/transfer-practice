@@ -53,8 +53,8 @@ record RequestBatch(List<PendingRequest> all) {
     private static boolean trySave(
             List<PendingRequest> requests, LedgerService ledger, WriterLock lock, LedgerMetrics metrics, Consumer<BatchFailure> onFailure) {
         try {
-            Iterator<LedgerAnswer> answers = metrics.timeSave(() -> ledger.recordAll(
-                    lock, requests.stream().map(PendingRequest::request).toList())).iterator();
+            Iterator<LedgerAnswer> answers = metrics.timeSave(() -> ledger.answerAll(
+                    lock, requests.stream().map(PendingRequest::question).toList())).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             requests.forEach(request -> request.answer().complete(answers.next()));
             log.debug("Answered {} requests together", requests.size());
@@ -79,7 +79,7 @@ record RequestBatch(List<PendingRequest> all) {
                 // The writer logs it.
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
-            String first = requests.getFirst().request().clientId().id();
+            String first = requests.getFirst().question().request().clientId().id();
             log.atWarn()
                     .addKeyValue("transfer_id", first)
                     .setCause(failed)

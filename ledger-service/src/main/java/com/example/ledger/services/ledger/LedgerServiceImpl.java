@@ -7,6 +7,7 @@ import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRecords;
+import com.example.ledger.models.ledger.LedgerQuestion;
 import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.OutsideAccount;
 import com.example.ledger.repositories.ledger.LedgerRepository;
@@ -28,7 +29,9 @@ class LedgerServiceImpl implements LedgerService {
     private final AccountService accounts;
 
     @Override
-    public List<LedgerAnswer> recordAll(WriterLock lock, List<LedgerRequest> requests) {
+    public List<LedgerAnswer> answerAll(WriterLock lock, List<LedgerQuestion> questions) {
+        List<LedgerRequest> requests =
+                questions.stream().map(LedgerQuestion::request).toList();
         Set<ClientId> clientIds = requests.stream().map(LedgerRequest::clientId).collect(Collectors.toSet());
         Set<AccountBalanceId> namedCustomers =
                 requests.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
@@ -47,11 +50,11 @@ class LedgerServiceImpl implements LedgerService {
                         existingRecords,
                         balances.findAll(customers),
                         accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
-                for (int i = 0; i < requests.size(); i++) {
-                    LedgerRequest request = requests.get(i);
+                for (int i = 0; i < questions.size(); i++) {
                     try {
-                        batch.add(request);
+                        batch.add(questions.get(i));
                     } catch (Error failed) {
+                        LedgerRequest request = requests.get(i);
                         existingRecords.throwIfAnsweredBefore(request, failed);
                         throw new RequestFailedException(request.clientId().toString(), i, failed);
                     }
