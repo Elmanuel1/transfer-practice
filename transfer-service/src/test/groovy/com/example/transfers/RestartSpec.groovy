@@ -13,15 +13,10 @@ import com.example.transfers.services.transfer.TransferService
 import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext
 import spock.lang.Specification
-import spock.lang.TempDir
 
-import java.nio.file.Path
 import java.time.Instant
 
 class RestartSpec extends Specification {
-
-    @TempDir
-    Path folder
 
     def "a waiting return, the balances and the key survive a restart"() {
         given:
@@ -47,9 +42,7 @@ class RestartSpec extends Specification {
     }
 
     private ConfigurableApplicationContext start() {
-        // A database of its own, also when the other tests run on PostgreSQL.
-        SpringApplication.run(TransferServiceApplication, '--server.port=0', '--spring.flyway.placeholders.stored=',
-                '--spring.datasource.username=sa', '--spring.datasource.password=',
-                "--spring.datasource.url=jdbc:h2:file:$folder/transfers;MODE=PostgreSQL;WRITE_DELAY=0".toString())
+        def sameSchema = SchemaOfItsOwn.settings('restarted').collect { name, value -> "--$name=$value".toString() }
+        SpringApplication.run(TransferServiceApplication, ['--server.port=0', *sameSchema] as String[])
     }
 }

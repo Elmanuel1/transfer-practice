@@ -82,7 +82,7 @@ docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD ledger-migration
 Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
 
 ```bash
-flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+flyway -locations=filesystem:flyway/transfers migrate
 flyway -locations=filesystem:flyway/ledger migrate
 ```
 
@@ -126,8 +126,8 @@ LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 ```
 
 A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
-the transfer. `ledger-service` and `ledger-reader` leave names, addresses, account numbers at a bank, passwords and tokens out of their logs. In the
-other apps, an error of PostgreSQL can still have the row that it refused.
+the transfer. The apps leave names, addresses, account numbers at a bank, passwords and tokens out of their logs, also when
+PostgreSQL refuses a row that has them.
 
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.

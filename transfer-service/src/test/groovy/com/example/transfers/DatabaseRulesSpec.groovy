@@ -93,6 +93,22 @@ class DatabaseRulesSpec extends ApiSpecification {
         ]
     }
 
+    def "the error of a refused quote does not have the name and the account number of the receiver"() {
+        given:
+        def receiver = [name: 'Zebedee Quux', accountNumber: 'DE89370400440532013000', bank: 'DEUTDEFF']
+        def quote = createQuote(order(newAccount(1000), 10) + [counterparty: receiver]).body.id
+
+        when:
+        jdbc.sql('UPDATE quotes SET amount = 0 WHERE id = ?').param(quote).update()
+
+        then:
+        def refused = thrown(DataIntegrityViolationException)
+        def logged = new StringWriter().tap { refused.printStackTrace(new PrintWriter(it)) }.toString()
+        logged.contains('quotes')
+        !logged.contains(receiver.name)
+        !logged.contains(receiver.accountNumber)
+    }
+
     def "an account of our own cannot be the #side of a quote"() {
         given:
         def quote = quote(newAccount(1000), newAccount(0), 10).body.id
