@@ -266,7 +266,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **What:** the rows of [logs and metrics](decisions.md#logs-and-metrics) that start with `ledger.`, except the two of the client, which come in 12b, and the outcome
   "missing", which comes in 4b
-- **`ledger.requests.unanswered`** has every reason for which a caller hears `UNAVAILABLE`: not the writer, queue full, caller gone, and not saved
+- **`ledger.requests.unanswered`** has every reason for which a caller gets no answer. For a call that ends with `UNAVAILABLE`: not the writer, queue full, caller gone, and not saved. When the app itself failed on a call: failed
 - **`ledger.batch.failures`** is counted where the whole batch is saved, and not where its requests are then saved alone. The reason is the one of the exception that ended the save.
   `java_error` is counted before the error leaves the writer
 - **`Metrics`** gets a timer, a distribution and a value that is read. A timer has the limits of the histogram. The distribution has its own,
@@ -353,7 +353,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Statements:** the same as for any batch. An answer that is recorded or refused waits for the standby, as a repeat does in 19. A missing one does not
 - **Each request has an answer of its own.** One that got none has the outcome "unspecified", and the call still succeeds. So one request that always fails does not stop the
   other 99. That also holds for a recorded request whose comparison uses up the stack: it alone gets no answer, and the writer goes on, because a look has changed nothing. After any other error of Java the writer starts again, as in 21. A full queue or a changed writer can also answer only a part. The next run asks again, and gets the same answers
-- **Metrics and logs:** `ledger.requests` counts `Confirm` too, with the outcome "missing". A call with more than 100 requests writes one line, because all its answers are the same
+- **Metrics and logs:** `ledger.requests` counts `Confirm` too, with the outcome "missing". An item with the outcome "unspecified" counts in `ledger.requests.unanswered`, by the reason why it got no answer, also when the call succeeds. A call with more than 100 requests writes one line, because all its answers are the same
 - **Tests:** before and after the first request; the same question twice; after a refusal; two currencies; in one batch: close then record, record then close, and close twice; a
   late request after the close; other amounts; a sender without a balance; closing a `deliver`; 101 requests; a missing `send` to someone new opens no account; a batch with only missing requests does not wait for the
   standby; a missing request that would break the writer; one request without an answer among 100; a recorded request whose comparison uses up the stack, among 100
@@ -361,7 +361,8 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 26. Test the transfer apps on PostgreSQL
 
 - **Why:** the columns, the generated column and the publication of 5 and 8a need PostgreSQL. H2 would need a copy of each migration
-- **Changes:** the tests of `core`, `transfer-service`, `scheduler` and `exchange-rates` use the container that `PermissionsSpec` uses already. Each app that a test starts has a schema of its own
+- **Changes:** the tests of `core`, `transfer-service`, `scheduler` and `exchange-rates` use the container that `PermissionsSpec` uses already. Each app that a test starts has a schema of its own, and from 8a on a database of its own.
+  `RestartSpec` starts its app twice on the same one
 - **Removes:** H2 from the build, and the placeholder `stored` of the migrations
 - **Personal data:** `core.properties` sets `logServerErrorDetail=false` for the driver, so a refused row does not reach the log
 - **Tests:** the existing ones; a quote that a check of the table refuses leaves no name or account number in the log
@@ -417,7 +418,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 8a. The publication
 
 - **Migration `V21`:** a publication with only `id` and `waiting_for`. The user of the migrations needs `CREATE` on the database for it, which `README.md` says
-- **Tests:** the publication has the two columns and no other; `UpgradeSpec` runs each time in a database of its own, because the name of a publication counts for the whole database
+- **Tests:** the publication has the two columns and no other; `UpgradeSpec` and each app that a test starts have a database of their own, because the name of a publication counts for the whole database
 
 ### 8b. Debezium
 
