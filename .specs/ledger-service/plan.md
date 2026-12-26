@@ -458,7 +458,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 12a. Client of the ledger service
 
-- **Adds:** module `ledger-client` with `LedgerClient`
+- **Adds:** module `ledger-client` with `LedgerClient`, in the package `com.example.ledgerclient`, with a run of its own of the architecture rules. An app that calls the ledger imports it by name. So `exchange-rates`,
+  which also starts what is in the shared folders `clients` and `config`, does not find it
 - **`exchange-rates` starts only what it uses.** Today it starts every service of `core`. From 13b on those of transfers, quotes and accounts need the ledger, so it would need its address too. It names the
   packages for exchange rates, the database, the caches and the jobs instead
 - **Channels:** one to the writer and one to the reader. The first knows all instances of `ledger-service` from a setting, uses `round_robin`, and asks each for the health of `ledger.v1.Ledger`,
@@ -471,7 +472,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **A name that the ledger refuses** never gets that far: the API of a quote refuses a name, bank or account number that is blank by the rule of the ledger, also one of other spaces of Unicode
 - **Tests**, with a ledger inside the test: two instances, of which the writer changes, after which calls are answered again within 2 seconds; a writer
   that goes silent with its connection open; a connection with only the health
-  watch on it, which stays open for 5 pings; `exchange-rates` starts without a service for transfers and without an address of the ledger; too slow, down, answered after the deadline, an error, an outcome from a newer version
+  watch on it, which stays open for 5 pings; `exchange-rates` starts without a service for transfers and without an address of the ledger, with `ledger-client` on its classpath; too slow, down, answered after the deadline, an error, an outcome from a newer version
 
 ### 12b. Circuit breaker
 
@@ -632,4 +633,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Each requirement has a pull request | PASS |
 | 17 to 21 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23b](#23b-test-a-lost-database) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
 | The steps that are not built, against the code at `84024eb` | Five audits: the ledger, the transfer side, Kafka and the users of the database, a search that did not know the plan, and what was decided before. All findings are in this text |
-| A separate reviewer, against the code | Round 1: 13 findings, all fixed in this text |
+| A separate reviewer, against the code | Three rounds, 16 findings, all fixed in this text |

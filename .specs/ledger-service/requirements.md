@@ -17,7 +17,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 | L5 | When a bank reports an event, the transfer service shall save the event, its reason and the request in one transaction. | 10 |
 | L6 | When a payment date comes, the scheduler shall save the rate and the request in one transaction. | 11 |
 | L7 | While a transfer waits for a request, the scheduler shall skip it. | 11 |
-| L8 | When a message arrives for a waiting transfer, the consumer shall carry out the request that the row has at that moment. | 7b |
+| L8 | When a message arrives for a waiting transfer, the consumer shall carry out the request that the row has at that moment, unless that is a first request younger than 5 seconds. That one gets the next try. | 7b |
 | L9 | If the ledger does not answer the consumer, then the consumer shall try again after 30 seconds and 3 minutes, and then stop. | 7a |
 | L10 | When a message arrives for a first request that has waited for more than 15 minutes, the consumer shall skip it. | 14 |
 | L27 | While a transfer is in manual confirm, the scheduler shall ask the ledger every 5 minutes what it has for the request, and save that answer. It shall ask the ledger to close a missing request only when that is a first request that has waited for more than 15 minutes. | 14 |
@@ -60,9 +60,9 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 | L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24c, 26 |
 | L49 | No metric shall have a tag with an id of a transfer, an account or a customer. | 24b |
 | L50 | When a waiting request gets its final answer from the consumer or the job, that app shall report how long the request waited, as a metric. | 7b, 14 |
-| L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. If it has recorded or refused the request before, then it shall fail the call with `UNAVAILABLE`. | 21 |
+| L45 | If working out one request of `Record` ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. If it has recorded or refused the request before, then it shall fail the call with `UNAVAILABLE`. | 21 |
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4b |
-| L57 | If one request of a `Confirm` call gets no answer, then the ledger shall still give the answers of the others. | 4b |
+| L57 | If one request of a `Confirm` call gets no answer, then the ledger shall still give the answers of the others, unless an error of Java stops the writer. | 4b |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12a |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22b |
 | L51 | When the ledger answers with something that was saved before, and the database has a standby that commits wait for, the ledger shall answer only after that standby has it. | 19 |
