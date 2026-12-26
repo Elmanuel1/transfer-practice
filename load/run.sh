@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 
 CALLERS=${CALLERS:-200}
 DURATION=${DURATION:-20s}
+OUT=$PWD/build/load
 # shellcheck source=load/common.sh
 source load/common.sh
 

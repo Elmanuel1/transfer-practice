@@ -13,7 +13,9 @@ if [ "${1:-}" = list ]; then
     exit
 fi
 if [ $# = 0 ]; then
-    for fault in "${FAULTS[@]}"; do load/faults.sh "$fault"; done
+    failed=()
+    for fault in "${FAULTS[@]}"; do load/faults.sh "$fault" || failed+=("$fault"); done
+    [ "${#failed[@]}" = 0 ] || { echo "FAILED: ${failed[*]}" >&2; exit 1; }
     exit
 fi
 
@@ -201,6 +203,12 @@ transfers -c 'COPY told FROM STDIN' < "$OUT/told.tsv"
 sql -c 'COPY (SELECT client_id, from_account_id, to_account_id, amount, currency FROM ledger_transactions) TO STDOUT' > "$OUT/ledger.tsv"
 transfers -c 'COPY in_ledger FROM STDIN' < "$OUT/ledger.tsv"
 
+{
+    echo '| Fault | Answers | 95% within, ms: before | during | after | Longest, ms | Had to ask again | Done after the repair, s |'
+    echo '|---|---|---|---|---|---|---|---|'
+    transfers -v fault="$FAULT" -v started="$started" -v broken="$broken" -v repaired="$repaired" -v recovered="$recovered" < load/faults_report.sql
+} | tee "$OUT/report.md"
+
 is_true_of_transfers "SELECT count(*) FILTER (WHERE asked_at < $started) > 50 AND count(*) FILTER (WHERE asked_at > $repaired) > 50 FROM told" \
     || fail 'too few customers paid before the fault or after it'
 problems=$(wrong_transfers < load/wrong_transfers.sql) || fail 'the check of the transfers did not run'
@@ -212,12 +220,6 @@ if [ "$FAULT" = confirmed_late ]; then
     is_true_of_transfers "SELECT count(DISTINCT client_id) > 0 FROM transfers JOIN in_ledger ON client_id = transfers.id WHERE reason_code = 'AB03'" \
         || fail 'no money that was taken came back'
 fi
-
-{
-    echo '| Fault | Answers | 95% within, ms: before | during | after | Longest, ms | Had to ask again | Done after the repair, s |'
-    echo '|---|---|---|---|---|---|---|---|'
-    transfers -v fault="$FAULT" -v started="$started" -v broken="$broken" -v repaired="$repaired" -v recovered="$recovered" < load/faults_report.sql
-} | tee "$OUT/report.md"
 
 if [ "$FAULT" = none ]; then
     ! grep ' ERROR ' "$OUT"/*-[0-9]*.log || fail 'an app wrote an error while nothing was broken'

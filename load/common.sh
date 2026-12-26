@@ -1,4 +1,5 @@
-# What the load tests share: the servers, the apps and the callers. Each test sources it, from the root of the repository.
+# What the load tests share: the servers, the apps and the callers. Each test sources it, from the root of the
+# repository, after it has set OUT to the folder for its files. That folder is emptied first.
 # shellcheck shell=bash
 
 POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -8,7 +9,6 @@ SECOND=ledger-load-standby
 CLIENTS=ledger-load-k6
 FIRST_PORT=55432
 SECOND_PORT=55433
-OUT=${OUT:-$PWD/build/load}
 declare -A pids=()
 containers=("$CLIENTS" "$FIRST" "$SECOND")
 

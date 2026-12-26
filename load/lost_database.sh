@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CALLERS=${CALLERS:-200}
+OUT=$PWD/build/load
 # shellcheck source=load/common.sh
 source load/common.sh
 
