@@ -481,10 +481,10 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 12b. Circuit breaker
 
 - **Adds:** a [circuit breaker](decisions.md#circuit-breaker) from `resilience4j-circuitbreaker` 2.4.0,
-  without its Spring starter, before each call, with one for the writer and one for the reader. It sends `ledger.calls` and
+  without its Spring starter, before each call, with one for the writer, one for the reader, and one for reads with the posted balance, so that a slow one does not stop the quotes. It sends `ledger.calls` and
   `ledger.breaker.open`, and writes one line when a breaker opens or closes
-- **The breaker of the writer** waits 1 second when it is open, and that of the reader 10
-- **Tests:** the breaker opens, tests with 3 calls and closes; a refusal does not open it; an open breaker of the reader does not stop a payment
+- **The breaker of the writer** waits 1 second when it is open, and those of the reader 10
+- **Tests:** the breaker opens, tests with 3 calls and closes; a refusal does not open it; an open breaker of the reader does not stop a payment, and that of the posted balance does not stop a quote
 
 ### 13a. Run the ledger in the tests of the transfer apps
 
@@ -637,4 +637,4 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Each requirement has a pull request | PASS |
 | 17 to 21 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23b](#23b-test-a-lost-database) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
 | The steps that are not built, against the code at `84024eb` | Five audits: the ledger, the transfer side, Kafka and the users of the database, a search that did not know the plan, and what was decided before. All findings are in this text |
-| A separate reviewer, against the code | Five rounds, 21 findings, all fixed in this text |
+| A separate reviewer, against the code | Six rounds, 24 findings, all fixed in this text |
