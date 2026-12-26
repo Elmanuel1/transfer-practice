@@ -111,7 +111,11 @@ table is deployed after that.
 writer is killed, its connection is cut, or the database stops. The test prints the speeds. It fails when a caller was told
 that a payment is recorded and the ledger does not have it once, or when a balance is not what its entries say.
 
-It needs Linux, Docker and Java 25, and takes about 8 minutes. On GitHub it runs when `load` changes, and by hand: Actions, Load test, Run workflow.
+`load/lost_database.sh` adds a standby, a second PostgreSQL that receives everything the first one saves. It stops the standby, restarts
+the first server while a payment waits, and loses the first server so that the standby takes over. It fails when a caller was told of a
+payment that is gone. It also shows that payments are lost when `synchronous_standby_names` is empty.
+
+They need Linux, Docker and Java 25, and take about 8 minutes each. On GitHub they run when `load` changes, and by hand: Actions, Load test, Run workflow.
 
 ## The logs
 
