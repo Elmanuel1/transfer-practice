@@ -30,7 +30,7 @@ class BothSides {
         def fee = [(['fee_income', transfer.currency]): transfer.fee]
         def money = switch (transfer.status) {
             case ['REJECTED', 'CANCELLED'] -> [:]
-            case ['PENDING', 'SCHEDULED'] -> fee + [(sender): -paid, (['in_transit', transfer.currency]): transfer.amount]
+            case ['PENDING', 'IN_PROGRESS', 'SCHEDULED'] -> fee + [(sender): -paid, (['in_transit', transfer.currency]): transfer.amount]
             case 'SETTLED' -> fee + [(sender): -paid, (["bank_clearing_$transfer.bank".toString(), transfer.received_currency]): transfer.received_amount]
             case 'RETURNED' -> fee + [(sender): -transfer.fee]
             case 'COMPLETED' -> fee + [(sender): -paid, ([transfer.receiver_account_id, transfer.received_currency]): transfer.received_amount]

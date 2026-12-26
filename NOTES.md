@@ -43,7 +43,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 
 | Id | Requirement | Source |
 |---|---|---|
-| R1 | A transfer to someone outside is `PENDING`; it lowers available by the amount and the fee, and posted only when the bank settles it | asked |
+| R1 | A transfer to someone outside is `IN_PROGRESS`; it lowers available by the amount and the fee, and posted only when the bank settles it | asked |
 | R2 | A key belongs to one account: the same body returns the first quote, another body is `422`, also when it only leaves out or adds a field, and a copy at the same moment can get `409` and is sent again; another account can use the same key | asked |
 | R3 | `400` missing key or invalid body, `404` unknown account, `422` wrong currency, or too little available for the transfer | asked |
 | R4 | `GET /transfers/{id}`, `GET /quotes/{id}` and `GET /accounts/{id}`, or `404` | asked |
@@ -156,20 +156,25 @@ answer is saved. So a crash at any point leaves a row that says what is still to
 the ledger can have the money of a transfer that still waits. The cost is one more save for each transfer. No payment locks a balance: the one writer of the ledger takes the payments in order.
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
-`Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.Pending` or a
-`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. On the payment date, the `send` of a `ScheduledTransfer` leads to a `Pending`, or it waits: with `DeliverInside` until it is a `CompletedTransfer`, or with `Return` until it is a
-`CancelledTransfer`, which is final. From `Pending` the bank decides. This is the state once the ledger did what the event asks for:
+`Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.InProgress` or a
+`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. On the payment date, the `send` of a `ScheduledTransfer` leads to an `InProgress`, or it waits: with `DeliverInside` until it is a `CompletedTransfer`, or with `Return` until it is a
+`CancelledTransfer`, which is final. From `InProgress` the bank decides. This is the state once the ledger did what the event asks for:
 
 | State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
 |---|---|---|---|---|
-| `Pending` | `PENDING` | `Settled` | `Rejected` | `ReturnedEarly` |
-| `ReturnedEarly` | `PENDING`, return received | `Returned` | refused | refused |
+| `InProgress` | `IN_PROGRESS` | `Settled` | `Rejected` | `ReturnedEarly` |
+| `ReturnedEarly` | `IN_PROGRESS`, return received | `Returned` | refused | refused |
 | `Settled` | `SETTLED` | refused | refused | `Returned` |
 | `Rejected`, `Returned` | the same name | refused | refused | refused |
 
 Until then the transfer keeps its status and waits: with `Deliver` after `SETTLED`, and with `Return` after `REJECTED`, or after `RETURNED` on a
-`Settled`. A `ReturnedEarly` that settles waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second. A `Pending`
+`Settled`. A `ReturnedEarly` that settles waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second. An `InProgress`
 that becomes `ReturnedEarly` waits for nothing, because its money stays in transit.
+
+**The status before the ledger answers**: a transfer that is not for a later day is saved as `PENDING` before the ledger is asked, and a timeout leaves it so. It means
+that we do not know yet whether the money was taken. `IN_PROGRESS` is saved once, when the ledger says that it took the money for a bank. `TransferResponse` shows a
+`PENDING` transfer as `IN_PROGRESS`: the balance of the customer can be lower already, and we are working on the payment. A row that is `PENDING` and waits for nothing, or
+for `DELIVER` or `RETURN`, comes from the version before `IN_PROGRESS`, and is read as in progress.
 
 **Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
 status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs
@@ -299,13 +304,14 @@ call, the return is kept, and follows. What each answer means:
 A customer who creates a transfer gets `201` with the waiting transfer in the last two cases. A first request that is younger
 than 5 seconds is left to the call of the customer that made it. One that is older than 15 minutes is left to the job below.
 
-**Manual confirm**: a transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`. A job of
+**Manual confirm**: a transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `IN_PROGRESS` or `SCHEDULED`. A job of
 `scheduler` runs every 5 minutes, and asks the ledger what it has for these requests, up to 100 in one call. No transaction is open during the call, and an answer is
 saved only if the transfer still waits for that request. Two instances at once do no harm, so the job also runs without Redis.
 
 | The ledger | What the job does |
 |---|---|
 | recorded or refused it | saves the answer, as `transfer-consumer` does |
+| took the money for a payment that a bank has to send today, and it is older than 15 minutes | saves that the transfer waits for `RETURN`. `transfer-consumer` gives back the money and the fee, once, and the transfer is `REJECTED` with `AB03`. A payment to one of our accounts stays: the receiver has the money. So does a scheduled one, which has time until its day |
 | does not have it | saves the transfer again as it is, so Debezium sends it and it gets 3 new tries |
 | does not have it, and it is the first request of the transfer and older than 15 minutes | the ledger closes the request in the same transaction, so a call that is still on its way is refused. The transfer is `REJECTED` with `AB03`, and no money was taken |
 | answers with an error | keeps it waiting, with an `ERROR` in the log |
@@ -394,7 +400,7 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 
 ## With more time
 
-- **Nothing calls the bank.** A transfer that is `PENDING` waits for events, as the task describes. A real bank needs
+- **Nothing calls the bank.** A transfer that is `IN_PROGRESS` waits for events, as the task describes. A real bank needs
   an outbox row, saved with the state of the transfer, and a worker that sends the holder, the receiver and the message to it.
 - A completed transfer between our accounts cannot be refunded. That is for our own staff, so it needs an admin API with
   a login. The ledger needs a request for it.

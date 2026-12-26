@@ -22,19 +22,19 @@ class ScheduledTransferSpec extends Specification {
 
         then: "the bank gets it at once, and only the money that goes back waits for the ledger"
         [sent.class, sent.price().exchangeRate(), sent.price().receivedAmount()] == [next, used, received]
-        sent instanceof BankTransfer.Pending || sent == new WaitingTransfer.Return(scheduled(limit), null, NOW)
+        sent instanceof BankTransfer.InProgress || sent == new WaitingTransfer.Return(scheduled(limit), null, NOW)
         sent.price().fee() == 1
         sent.quote().price().exchangeRate() == 0.92
 
         where:
         limit | rate     | next                   | used   | received
-        5     | 0.8924   | BankTransfer.Pending   | 0.8924 | 89.24
-        5     | 0.874    | BankTransfer.Pending   | 0.874  | 87.40
+        5     | 0.8924   | BankTransfer.InProgress   | 0.8924 | 89.24
+        5     | 0.874    | BankTransfer.InProgress   | 0.874  | 87.40
         5     | 0.873999 | WaitingTransfer.Return | 0.92   | 92
-        5     | 1.50     | BankTransfer.Pending   | 1.50   | 150
-        0     | 0.92     | BankTransfer.Pending   | 0.92   | 92
+        5     | 1.50     | BankTransfer.InProgress   | 1.50   | 150
+        0     | 0.92     | BankTransfer.InProgress   | 0.92   | 92
         0     | 0.919999 | WaitingTransfer.Return | 0.92   | 92
-        null  | 0.10     | BankTransfer.Pending   | 0.92   | 92
+        null  | 0.10     | BankTransfer.InProgress   | 0.92   | 92
     }
 
     def "inside, it waits with the rate of the day"() {

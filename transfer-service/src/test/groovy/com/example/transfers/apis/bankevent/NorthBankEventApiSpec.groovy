@@ -19,7 +19,7 @@ class NorthBankEventApiSpec extends ApiSpecification {
 
         where:
         statuses                                | status     | balances
-        ['RECEIVED', 'PROCESSING']              | 'PENDING'  | [1000, 700]
+        ['RECEIVED', 'PROCESSING']              | 'IN_PROGRESS'  | [1000, 700]
         ['RECEIVED', 'PROCESSING', 'COMPLETED'] | 'SETTLED'  | [700, 700]
         ['DECLINED']                            | 'REJECTED' | [1000, 1000]
         ['CANCELLED']                           | 'REJECTED' | [1000, 1000]

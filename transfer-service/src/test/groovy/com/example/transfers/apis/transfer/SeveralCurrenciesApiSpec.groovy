@@ -11,7 +11,7 @@ class SeveralCurrenciesApiSpec extends ApiSpecification {
         expect:
         createTransfer(createQuote(order(account, 100) + [currency: 'EUR']).body.id).with { [it.status, it.body.detail] } ==
                 [422, "Account $account has too little available EUR".toString()]
-        createTransfer(createQuote(order(account, 50) + [currency: 'EUR']).body.id).body.status == 'PENDING'
+        createTransfer(createQuote(order(account, 50) + [currency: 'EUR']).body.id).body.status == 'IN_PROGRESS'
         balances(account, 'USD') == [100, 100]
         balances(account, 'EUR') == [100, 49.5]
     }

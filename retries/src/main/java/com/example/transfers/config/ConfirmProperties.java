@@ -14,7 +14,7 @@ import org.springframework.validation.annotation.Validated;
  * @param every the time between two runs
  * @param after how long a request waits before the job asks for it
  * @param size how many requests one call asks for
- * @param takeMoneyLimit how long a request that takes money may wait. After that, a first one is closed
+ * @param takeMoneyLimit how long a request that takes money may wait. After that, a first one is closed, or a bank payment is given back
  * @param recordResultLimit how long a request that records a result may wait
  * @param timeForJob how much longer than its limit a request waits before a person is told. Longer than the time between two runs
  */

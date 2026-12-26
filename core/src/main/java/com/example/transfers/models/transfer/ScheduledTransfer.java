@@ -57,6 +57,6 @@ public record ScheduledTransfer(String id, Quote quote) implements HeldTransfer,
         if (quote.bank() == null) {
             return new WaitingTransfer.DeliverInside(this, price, now);
         }
-        return new BankTransfer.Pending(id, quote, price);
+        return new BankTransfer.InProgress(id, quote, price);
     }
 }

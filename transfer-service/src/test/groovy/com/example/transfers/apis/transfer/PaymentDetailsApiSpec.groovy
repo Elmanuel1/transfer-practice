@@ -42,7 +42,7 @@ class PaymentDetailsApiSpec extends ApiSpecification {
         ['REJECTED']            | 'ZZ99' | 'REJECTED' | [code: 'ZZ99']
         ['REJECTED']            | null   | 'REJECTED' | null
         ['SETTLED']             | 'AC01' | 'SETTLED'  | null
-        ['RETURNED']            | 'AC04' | 'PENDING'  | null
+        ['RETURNED']            | 'AC04' | 'IN_PROGRESS'  | null
     }
 
     def "North Bank gives its reason with the payment"() {

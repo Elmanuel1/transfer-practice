@@ -46,13 +46,13 @@ It says what the sender pays and what the receiver gets.
 - A quote gives one transfer. Sending the same `quoteId` again returns that transfer as it is now, also when the quote
   has expired since. So this request needs no `Idempotency-Key`.
 - To a person outside, the amount and the fee lower the available balance at once, and the posted balance later.
-  Status `PENDING`, until the bank reports.
+  Status `IN_PROGRESS`, until the bank reports.
 - To one of our accounts, the money moves at once. Status `COMPLETED`. When the ledger does not answer in time, the status
-  is `PENDING`, and the money moves later. A copy of the request at the same moment can get `PENDING` too.
+  is `IN_PROGRESS`, and the money moves later. A copy of the request at the same moment can get `IN_PROGRESS` too.
 - A payment of today is sent at exactly the price of the quote, also with a limit on the rate change. So is one for the
   next day whose quote is used just after midnight, while it is still valid.
 - With a later payment date, the money leaves the available balance at once on both routes. Status `SCHEDULED`. On the day it goes to the bank
-  (`PENDING`), or moves to our account a moment later (`COMPLETED`), at the price of the quote.
+  (`IN_PROGRESS`), or moves to our account a moment later (`COMPLETED`), at the price of the quote.
 - With a limit on the rate change, a scheduled transfer uses the rate at the moment of sending instead, also when it is
   better. That is on the payment date, or later when the scheduler or the rates were down that day. When the rate fell by
   more than the limit, or the receiver would get less than the smallest unit of the currency, nothing is sent and
@@ -61,9 +61,10 @@ It says what the sender pays and what the receiver gets.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
-- `201` also when the ledger does not answer in time. The transfer is then `PENDING` or `SCHEDULED`, and its money may not have moved yet. The
+- `201` also when the ledger does not answer in time. The transfer is then `IN_PROGRESS` or `SCHEDULED`, and its money may not have moved yet. The
   service keeps asking by itself until there is a final answer. The transfer can still become `REJECTED`: with `failure` code `AM04` when the
-  balance was too small, or `AB03` when its money had not moved after about 15 minutes.
+  balance was too small, or `AB03` when we could not confirm in about 15 minutes that its money was taken. Money that was taken for a bank payment then
+  comes back, also the fee. A payment to one of our accounts whose money did move is `COMPLETED`, however late we learn it.
 - After an error of the server the transfer can exist too. Sending the same `quoteId` again says so.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has
@@ -71,7 +72,7 @@ It says what the sender pays and what the receiver gets.
 
 `POST /bank-events` with body `{"eventId","transferId","type","reasonCode"}`, where type is one of:
 - `SETTLED`: the money left. The posted balance goes down. Status `SETTLED`.
-- `REJECTED`: the bank refused a pending transfer. All the money comes back, also the fee. Status `REJECTED`.
+- `REJECTED`: the bank refused a transfer that is in progress. All the money comes back, also the fee. Status `REJECTED`.
 - `RETURNED`: a settled transfer came back. The amount is credited again, and the fee stays with us. Status `RETURNED`.
 - `reasonCode` can be left out. It is an ISO 20022 code that says why, such as `AC01`. A code we do not know is
   accepted.

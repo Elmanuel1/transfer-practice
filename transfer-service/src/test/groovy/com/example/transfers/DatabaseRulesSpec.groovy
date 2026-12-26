@@ -40,6 +40,7 @@ class DatabaseRulesSpec extends ApiSpecification {
         where:
         inside | status
         true   | 'PENDING'
+        true   | 'IN_PROGRESS'
         true   | 'SETTLED'
         false  | 'COMPLETED'
     }
@@ -115,7 +116,7 @@ class DatabaseRulesSpec extends ApiSpecification {
         where:
         route            | allowed
         'inside'         | [['PENDING', 'PAY'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'DELIVER'], ['SCHEDULED', 'RETURN']]
-        'through a bank' | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
+        'through a bank' | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['IN_PROGRESS', 'DELIVER'], ['IN_PROGRESS', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
     }
 
     def "a transfer through a bank with #columns breaks #rule"() {
@@ -124,7 +125,7 @@ class DatabaseRulesSpec extends ApiSpecification {
 
         where:
         columns                                                                               | rule
-        [waiting_for: 'SEND']                                                                 | 'waiting_has_a_time'
+        [waiting_for: 'DELIVER']                                                              | 'waiting_has_a_time'
         [waiting_since: NOW]                                                                  | 'waiting_has_a_time'
         [waiting_for: 'REFUND', waiting_since: NOW]                                           | 'waiting_fits_the_status'
         [waiting_for: '', waiting_since: NOW]                                                 | 'waiting_fits_the_status'

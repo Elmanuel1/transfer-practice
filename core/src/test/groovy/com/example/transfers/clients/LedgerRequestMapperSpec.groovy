@@ -28,7 +28,7 @@ class LedgerRequestMapperSpec extends Specification {
     static final Quote INSIDE = Samples.quote(Samples.order('acc_a', 100, new Counterparty.OurAccount('acc_b')), QUOTED, null)
     static final Quote OUTSIDE = Samples.quote(Samples.order('acc_a', 100), QUOTED, Bank.NORTH)
     static final Quote WITHOUT_DETAILS = Samples.quote(Samples.order('acc_a', 100, new Counterparty.Outside('Ada', null, null)), QUOTED, Bank.NORTH)
-    static final BankTransfer.Pending PENDING = new BankTransfer.Pending('tr', OUTSIDE, OF_THE_DAY)
+    static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', OUTSIDE, OF_THE_DAY)
 
     def "#waiting.class.simpleName of a transfer that is #waiting.status() asks for #expected"() {
         expect:
@@ -39,13 +39,13 @@ class LedgerRequestMapperSpec extends Specification {
         new Pay(new CompletedTransfer('tr', INSIDE, QUOTED), NOW)      | new LedgerRequest.Pay('acc_a', 100.00, 1.00, USD, 'acc_b', 92.00, EUR)
         new Send(new ScheduledTransfer('tr', INSIDE), NOW)             | new LedgerRequest.Send('acc_a', 100.00, 1.00, USD, new Receiver.Customer('acc_b'), EUR, null)
         new Send(new ScheduledTransfer('tr', OUTSIDE), NOW)            | toAda('DEUTDEFF', 'DE89370400440532013000')
-        new Send(new BankTransfer.Pending('tr', OUTSIDE, QUOTED), NOW) | toAda('DEUTDEFF', 'DE89370400440532013000')
+        new Send(new BankTransfer.InProgress('tr', OUTSIDE, QUOTED), NOW) | toAda('DEUTDEFF', 'DE89370400440532013000')
         new Send(new ScheduledTransfer('tr', WITHOUT_DETAILS), NOW)    | toAda('', '')
         new DeliverInside(new ScheduledTransfer('tr', INSIDE), OF_THE_DAY, NOW) | new LedgerRequest.Deliver(90.00, EUR, null)
-        new Deliver(PENDING, NOW)                                      | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
-        new Deliver(PENDING.returnEarly('AC04'), NOW)                  | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
+        new Deliver(IN_PROGRESS, NOW)                                      | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
+        new Deliver(IN_PROGRESS.returnEarly('AC04'), NOW)                  | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
         new Return(new ScheduledTransfer('tr', INSIDE), null, NOW)     | new LedgerRequest.Return(false)
-        new Return(PENDING, 'AC04', NOW)                               | new LedgerRequest.Return(false)
+        new Return(IN_PROGRESS, 'AC04', NOW)                               | new LedgerRequest.Return(false)
         new Return(new BankTransfer.Settled('tr', OUTSIDE, OF_THE_DAY), 'AC04', NOW) | new LedgerRequest.Return(true)
     }
 

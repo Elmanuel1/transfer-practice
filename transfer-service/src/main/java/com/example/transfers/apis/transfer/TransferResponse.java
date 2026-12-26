@@ -21,7 +21,8 @@ record TransferResponse(
     static TransferResponse from(Transfer transfer, ReasonCodes reasonCodes) {
         return new TransferResponse(
                 transfer.id(),
-                transfer.status(),
+                // The money may be taken already, although nobody confirmed it. The customer sees that we work on it.
+                transfer.status() == TransferStatus.PENDING ? TransferStatus.IN_PROGRESS : transfer.status(),
                 reasonCodes.failureOf(transfer),
                 transfer.price().exchangeRate().stripTrailingZeros(),
                 transfer.price().receivedAmount(),

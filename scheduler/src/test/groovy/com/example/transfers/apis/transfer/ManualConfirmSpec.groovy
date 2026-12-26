@@ -42,8 +42,8 @@ import java.util.function.Consumer
 class ManualConfirmSpec extends Specification {
 
     static final Counterparty BEN = new Counterparty.OurAccount('acc_2')
-    static final Closure<Transfer> SEND = { id, quote, since -> new FirstRequest.Send(new BankTransfer.Pending(id, quote, quote.price()), since) }
-    static final Closure<Transfer> DELIVER = { id, quote, since -> new WaitingTransfer.Deliver(new BankTransfer.Pending(id, quote, quote.price()), since) }
+    static final Closure<Transfer> SEND = { id, quote, since -> new FirstRequest.Send(new BankTransfer.InProgress(id, quote, quote.price()), since) }
+    static final Closure<Transfer> DELIVER = { id, quote, since -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(id, quote, quote.price()), since) }
 
     @DynamicPropertySource
     static void ledger(DynamicPropertyRegistry settings) {
@@ -91,9 +91,44 @@ class ManualConfirmSpec extends Specification {
         job.run()
 
         then:
-        transfers.find(id) instanceof BankTransfer.Pending
+        transfers.find(id) instanceof BankTransfer.InProgress
         timer.count() == before[0] + 1
         (timer.totalTime(TimeUnit.MINUTES) - before[1]) as int == 6
+    }
+
+    def "money that was taken for a bank payment, but is only found after 15 minutes, goes back once"() {
+        given:
+        def id = waiting(16, SEND)
+        ledger.record(id, request(id))
+
+        when:
+        job.run()
+
+        then:
+        with(transfers.find(id) as WaitingTransfer.Return) {
+            status().name() == 'IN_PROGRESS'
+            reasonCode() == 'AB03'
+        }
+
+        when: "transfer-consumer gives it back, and is told twice"
+        2.times { transfers.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now()) }
+
+        then: "with the fee"
+        with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
+        LedgerApps.JDBC.sql('SELECT sum(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id WHERE t.client_id = ? AND e.account_id = ?')
+                .params(id, 'acc_1').query(BigDecimal).single() == 0
+    }
+
+    def "money that moved to another customer stays there, also when it is only found after 15 minutes"() {
+        given:
+        def id = waiting(16, { transferId, quote, since -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), since) }, BEN)
+        ledger.record(id, request(id))
+
+        when:
+        job.run()
+
+        then:
+        transfers.find(id) instanceof CompletedTransfer
     }
 
     def "a payment that the ledger refused is rejected with the reason of the ledger"() {
@@ -210,11 +245,11 @@ class ManualConfirmSpec extends Specification {
         [before, overdue(request)] == [0, 1]
 
         where: "its limit, and 6 minutes for the job"
-        request   | status      | limit | to          | make
-        'SEND'    | 'PENDING'   | 21    | Samples.ADA | SEND
-        'DELIVER' | 'PENDING'   | 11    | Samples.ADA | DELIVER
-        'DELIVER' | 'SCHEDULED' | 21    | BEN         | { id, quote, since -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(id, quote), quote.price(), since) }
-        'RETURN'  | 'SCHEDULED' | 11    | BEN         | { id, quote, since -> new WaitingTransfer.Return(new ScheduledTransfer(id, quote), null, since) }
+        request   | status        | limit | to          | make
+        'SEND'    | 'PENDING'     | 21    | Samples.ADA | SEND
+        'DELIVER' | 'IN_PROGRESS' | 11    | Samples.ADA | DELIVER
+        'DELIVER' | 'SCHEDULED'   | 21    | BEN         | { id, quote, since -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(id, quote), quote.price(), since) }
+        'RETURN'  | 'SCHEDULED'   | 11    | BEN         | { id, quote, since -> new WaitingTransfer.Return(new ScheduledTransfer(id, quote), null, since) }
     }
 
     def "an answer that cannot be saved does not stop the next one"() {
@@ -231,8 +266,8 @@ class ManualConfirmSpec extends Specification {
         then:
         1 * broken.findWaiting(since, '', 2) >> [first, second]
         1 * broken.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
-        1 * broken.saveAnswer(first, recorded, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
-        1 * broken.saveAnswer(second, recorded, _ as Instant) >> Optional.empty()
+        1 * broken.saveAnswer(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
+        1 * broken.saveAnswer(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
         1 * broken.findWaiting(since, second.id(), 2) >> []
     }
 

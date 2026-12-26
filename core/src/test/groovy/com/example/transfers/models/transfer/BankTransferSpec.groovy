@@ -24,7 +24,7 @@ class BankTransferSpec extends Specification {
     // These six histories and the thirteen refusals below cover every state against every event type.
     def "#events leaves the transfer #status"() {
         given:
-        def transfer = new BankTransfer.Pending('tr', QUOTE, PRICE)
+        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
 
         when:
         events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
@@ -34,17 +34,17 @@ class BankTransferSpec extends Specification {
 
         where:
         events              | status
-        []                  | TransferStatus.PENDING
+        []                  | TransferStatus.IN_PROGRESS
         [SETTLED]           | TransferStatus.SETTLED
         [REJECTED]          | TransferStatus.REJECTED
         [SETTLED, RETURNED] | TransferStatus.RETURNED
-        [RETURNED]          | TransferStatus.PENDING
+        [RETURNED]          | TransferStatus.IN_PROGRESS
         [RETURNED, SETTLED] | TransferStatus.RETURNED
     }
 
     def "a transfer restored from its row is in the same state after #events"() {
         given:
-        def transfer = new BankTransfer.Pending('tr', QUOTE, PRICE)
+        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
         events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
 
         expect:
@@ -53,7 +53,7 @@ class BankTransferSpec extends Specification {
 
         where:
         events              | state
-        []                  | BankTransfer.Pending
+        []                  | BankTransfer.InProgress
         [RETURNED]          | BankTransfer.ReturnedEarly
         [SETTLED]           | BankTransfer.Settled
         [REJECTED]          | BankTransfer.Rejected
@@ -72,16 +72,16 @@ class BankTransferSpec extends Specification {
 
         where:
         name                    | before                                                    | event    | next                                             | request
-        'at the bank'           | new BankTransfer.Pending('tr', QUOTE, PRICE)              | SETTLED  | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
-        'at the bank'           | new BankTransfer.Pending('tr', QUOTE, PRICE)              | REJECTED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
-        'at the bank'           | new BankTransfer.Pending('tr', QUOTE, PRICE)              | RETURNED | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC04') | 'nothing'
+        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | SETTLED  | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
+        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | REJECTED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
+        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | RETURNED | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC04') | 'nothing'
         'returned early'        | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC01') | SETTLED | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
         'settled'               | new BankTransfer.Settled('tr', QUOTE, PRICE)              | RETURNED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
     }
 
     def "#next can never apply after #events"() {
         given:
-        def transfer = new BankTransfer.Pending('tr', QUOTE, PRICE)
+        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
         events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
 
         when:

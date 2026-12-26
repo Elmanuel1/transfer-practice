@@ -50,7 +50,7 @@ It is `404`, and no money moves. It is never sent to a bank as a name.
 
 **Is a payment for today instant?**
 To one of our accounts, yes: it moves when the transfer is created. To someone outside the money leaves the sender and the transfer is
-`PENDING` at once, but it arrives when the banks are done. We learn that from the bank's `SETTLED`.
+`IN_PROGRESS` at once, but it arrives when the banks are done. We learn that from the bank's `SETTLED`.
 
 **What happens with a payment date next week?**
 The money leaves the sender, and the transfer is `SCHEDULED`. A job looks every minute for transfers whose date has
@@ -200,7 +200,8 @@ waiting, then asks the ledger, and then saves the answer. When the app stops in 
 `transfer-consumer` asks again. The ledger does each request once, so asking twice never pays twice.
 
 **The ledger does not answer. What does the customer get?**
-`201` with the transfer, `PENDING` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. `transfer-consumer` asks again, and the transfer then goes on, or
+`201` with the transfer, `IN_PROGRESS` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. Our own row says `PENDING`, because nobody
+confirmed the money yet. `transfer-consumer` asks again, and the transfer then goes on, or
 becomes `REJECTED`. An account or a quote gets `503`, because it needs the balances to answer.
 
 **The ledger answers with an error. Why does Kafka not send the message again?**
@@ -210,7 +211,7 @@ person has solved the cause. Until then each try writes the `ERROR` again. A new
 
 **Nobody gets an answer from the ledger for a long time. What becomes of the transfer?**
 A job of `scheduler` asks every 5 minutes what the ledger has for each request that has waited for 5. When the ledger recorded the payment and only the answer got lost, the
-transfer moves on. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
+transfer moves on. After 15 minutes that is too late for a payment that a bank has to send: its money goes back, and the transfer is `REJECTED`. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
 `REJECTED`. Only looking is not enough: the first call could still arrive after the look, and take money for a transfer that we reported as rejected.
 
 **A bank reports a return while the ledger is being asked. Is it lost?**
@@ -244,7 +245,7 @@ lock on the transfer makes the look safe: two copies of one event run one after 
 transfers at one moment gets past it. The constraint then stops the second one, with `409`.
 
 **A `RETURNED` comes first. Where does it wait?**
-The transfer becomes `ReturnedEarly`, stored as `PENDING` with `return_received`. The money stays in transit. After `SETTLED`
+The transfer becomes `ReturnedEarly`, stored as `IN_PROGRESS` with `return_received`. The money stays in transit. After `SETTLED`
 the transfer waits with `Deliver`, which gives the bank the money, and then with `Return`, which takes it back. In between it is `SETTLED`.
 So the statement shows the money going out and coming back.
 

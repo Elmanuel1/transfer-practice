@@ -131,9 +131,9 @@ class InternalTransferApiSpec extends ApiSpecification {
         where:
         receiver          | status
         'our account'     | 'COMPLETED'
-        'Ada'             | 'PENDING'
-        'acc_1'           | 'PENDING'
-        'fee_income_USD'  | 'PENDING'
+        'Ada'             | 'IN_PROGRESS'
+        'acc_1'           | 'IN_PROGRESS'
+        'fee_income_USD'  | 'IN_PROGRESS'
     }
 
     def "refused with #status: #currency from #from to #to"() {
