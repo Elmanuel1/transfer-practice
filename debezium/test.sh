@@ -106,7 +106,7 @@ docker run -d --name "$FIRST" --network host --memory 1g -e POSTGRES_HOST_AUTH_M
 until_true sql -c 'SELECT 1'
 docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$FIRST_PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
 sql < core/src/testFixtures/resources/db/testdata/V1000__add_test_customers.sql
-sql -c 'CREATE DATABASE busy' -c 'CREATE ROLE debezium LOGIN REPLICATION' -c 'GRANT SELECT (id, waiting_for) ON transfers TO debezium'
+sql -c 'CREATE DATABASE busy' -c 'CREATE ROLE debezium LOGIN REPLICATION CONNECTION LIMIT 4' -c 'GRANT SELECT (id, waiting_for) ON transfers TO debezium'
 docker exec "$FIRST" sed -i \
     '1i host transfers debezium all trust\nhost all,replication debezium all reject' /var/lib/postgresql/data/pg_hba.conf
 sql -c 'SELECT pg_reload_conf()' > /dev/null

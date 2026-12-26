@@ -36,6 +36,8 @@ processTestFixturesResources {
     from(rootProject.file('flyway/ledger')) {
         into 'db/ledger'
     }
+    // The tests run the commands that it lists for the administrator.
+    from(rootProject.file('README.md'))
 }
 
 bootRun {
