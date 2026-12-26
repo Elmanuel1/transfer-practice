@@ -36,18 +36,9 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
             return List.of();
         }
         return jdbc.sql(FIND)
-                .param("ids", pairs(ids))
-                .query(BALANCE)
-                .list();
-    }
-
-    @Override
-    public List<AccountBalance> findAllForUpdate(DbTransaction tx, Set<AccountBalanceId> ids) {
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        return jdbc.sql(FIND + "ORDER BY account_id, currency FOR UPDATE")
-                .param("ids", pairs(ids))
+                .param("ids", ids.stream()
+                        .map(id -> new Object[] {id.accountId(), id.currency().name()})
+                        .toList())
                 .query(BALANCE)
                 .list();
     }
@@ -76,9 +67,4 @@ class AccountBalanceRepositoryImpl implements AccountBalanceRepository {
                 .update();
     }
 
-    private static List<Object[]> pairs(Set<AccountBalanceId> ids) {
-        return ids.stream()
-                .map(id -> new Object[] {id.accountId(), id.currency().name()})
-                .toList();
-    }
 }

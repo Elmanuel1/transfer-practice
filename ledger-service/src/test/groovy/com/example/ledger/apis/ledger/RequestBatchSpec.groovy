@@ -60,7 +60,7 @@ class RequestBatchSpec extends LedgerSpecification {
         answer(batch, 0) == RECORDED
         answer(batch, 1) == Status.Code.UNAVAILABLE
         answer(batch, 2) == RECORDED
-        saves == 3 + 3
+        saves == 1 + 3
         balance(alice) == 98
         writer.lock.held
 
@@ -68,7 +68,7 @@ class RequestBatchSpec extends LedgerSpecification {
         jdbc.sql("ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS $bad".toString()).update()
     }
 
-    def "a batch that fails once is saved together at the next try"() {
+    def "when a batch fails for a moment, its requests are recorded one at a time"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
@@ -85,7 +85,7 @@ class RequestBatchSpec extends LedgerSpecification {
 
         then:
         [0, 1].every { answer(batch, it) == RECORDED }
-        saves == 2
+        saves == 1 + 2
     }
 
     def "a request that uses up the stack gets an error, and the others are recorded"() {

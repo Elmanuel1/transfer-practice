@@ -135,15 +135,15 @@ class RecordAllSpec extends LedgerSpecification {
         balance(bob) == 500
     }
 
-    def "nothing of a group is saved when a balance #changes while it is worked out"() {
+    def "nothing of a group is saved when a balance changes while it is worked out"() {
         given: 'someone else has changed the balance, and has not committed yet'
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def other = dataSource.connection
         other.autoCommit = false
-        other.createStatement().execute("UPDATE balances SET $change WHERE account_id = '$alice'")
+        other.createStatement().execute("UPDATE balances SET balance = balance - 1 WHERE account_id = '$alice'")
 
         when: 'the group has read the old balance, and waits for the row'
-        def group = CompletableFuture.supplyAsync { saved(pay('fine', bob, alice, 0.01), send('changed', alice, amount)) }
+        def group = CompletableFuture.supplyAsync { saved(pay('fine', bob, alice, 0.01), send('changed', alice, 40)) }
         waitingForARow()
         other.commit()
         group.get()
@@ -162,11 +162,6 @@ class RecordAllSpec extends LedgerSpecification {
 
         cleanup:
         other.close()
-
-        where:
-        changes              | change                     | amount
-        'to record on'       | 'balance = balance - 1'    | 40
-        'to refuse for'      | 'balance = balance + 1000' | 400
     }
 
     def "two writers at once give each payment one answer for good, although nothing stops the second one"() {

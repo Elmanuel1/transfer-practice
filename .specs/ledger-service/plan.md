@@ -129,7 +129,7 @@ Points are an estimate, with 4 as the most for one pull request.
   2. Update the balances of the customers of all requests that it records, in one statement, each only if it is still what was read. A sender whose balance stays
      the same is in it too, so its row is locked
   3. Insert the transactions, the entries and the refusals: one statement each
-  4. For each refusal, lock the balance of the sender and compare it
+  4. For each refusal, read the balance of the sender again and compare it. Without a lock on its row, because only the writer changes a balance
 - **The checks:** a difference in 2 or 4 undoes the whole group. The caller of a group of one gets a failed call, and repeats it
 - **Order matters:** the balances are read before the transactions. A payment that another writer records in between is then either among the
   transactions, or it has changed the balance and the check fails. In the other order, one writer could refuse what the other has recorded.
@@ -137,9 +137,8 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Answers leave after the commit.** `inTransaction` returns only once the batch is committed. It throws when it is not, and inside a transaction that is open already
 - **Wrong requests:** one that cannot be recorded gets its error, and the rest of the group is saved. A balance that would not fit in the table is
   such an error
-- **Two groups can block each other,** because the balances of refused payments are locked after the changed ones, and PostgreSQL does not promise the order in which one `UPDATE` locks. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
+- **Two groups can block each other,** because PostgreSQL does not promise the order in which one `UPDATE` locks. PostgreSQL ends one of them, and its callers repeat. From 19 on only one
   group is saved at a time
-- **Keeps** `findAllForUpdate` for 4 only
 - **Tests:** the existing ones, where a call that fails is sent again, as a real caller does; a group with a repeat, a refusal and an error; money that arrives and is spent in one group; a balance
   changed by hand; two writers at once for each of: pay twice, deliver and return, return
   twice, spend twice, refuse and record
@@ -190,7 +189,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Each save asks for the lock again,** in a statement of its own before any read, with `pg_try_advisory_xact_lock`. While another connection has the lock, it is refused. Then this instance is not the writer,
   and saves nothing. A pooler could otherwise give two instances the lock through one shared connection, and let them save through others
 - **The writer sets `synchronous_commit` to `on`** for its connection. With `off` or `local`, a commit does not wait for the standby, and PostgreSQL gives no warning
-- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the writer tries the group again, which waits for the standby, and then the callers get their answer. When the connection is lost they get `UNAVAILABLE`, and their repeat waits. PostgreSQL gives
+- **A commit with a warning** is not confirmed (`CommitNotConfirmedException`): the writer sends its requests again one at a time, which waits for the standby, and then the callers get their answer. When the connection is lost they get `UNAVAILABLE`, and their repeat waits. PostgreSQL gives
   one when someone cancels the wait. The lock is not lost, so this instance stays the writer. The cached balances are cleared, as after every save that fails. The log
   has the code and the text of the warning. See [4q](dependencies.md) for all warnings of a commit. Older
   warnings of the connection, such as those from connecting, are cleared before the commit, so they do not count. The writer sets `client_min_messages` to `warning`, because a default
@@ -224,8 +223,8 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 21. Bad requests and slow callers
 
-- **A group that fails** is tried 3 times, and then one request at a time. So one bad request does not fail the others.
-  When the connection is lost, nothing is tried again: the callers send their requests again
+- **A group that fails** is saved again one request at a time. So one bad request does not fail the others.
+  When the connection or the lock is lost, nothing is saved again: the callers send their requests again
 - **A request that breaks the writer:** requests are worked out one at a time, before anything is saved, so the writer knows which one it
   was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
   stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with

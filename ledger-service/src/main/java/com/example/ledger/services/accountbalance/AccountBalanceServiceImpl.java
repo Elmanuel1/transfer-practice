@@ -38,9 +38,9 @@ class AccountBalanceServiceImpl implements AccountBalanceService {
     }
 
     @Override
-    public void requireUnchanged(DbTransaction tx, List<AccountBalance> expected) {
+    public void requireUnchanged(List<AccountBalance> expected) {
         Set<AccountBalanceId> ids = expected.stream().map(AccountBalance::id).collect(Collectors.toSet());
-        if (!Set.copyOf(balances.findAllForUpdate(tx, ids)).equals(Set.copyOf(expected))) {
+        if (!Set.copyOf(balances.findAllByIds(ids)).equals(Set.copyOf(expected))) {
             throw new LedgerChangedException(expected.size());
         }
     }

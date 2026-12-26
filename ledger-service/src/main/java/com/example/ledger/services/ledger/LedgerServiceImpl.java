@@ -62,7 +62,7 @@ class LedgerServiceImpl implements LedgerService {
                 ledger.insertTransactions(tx, batch.newTransactions());
                 ledger.insertRefusals(tx, batch.refusedPayments());
 
-                balances.requireUnchanged(tx, batch.balancesToCheck());
+                balances.requireUnchanged(batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
                     ledger.insertMark(tx);
                 }

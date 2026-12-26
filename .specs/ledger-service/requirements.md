@@ -54,7 +54,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose step has wa
 | L37 | If 10,000 requests wait, then the ledger shall fail a new one with `UNAVAILABLE`. | 19 |
 | L38 | If the writer loses its connection, then it shall fail the requests that wait, and ask for the lock again. | 19 |
 | L39 | The ledger shall cache a balance only after a commit, and clear the cache when a save fails or the lock is lost. | 20 |
-| L40 | If a group cannot be saved after 3 tries, then the ledger shall save its requests one at a time. | 21 |
+| L40 | If a group cannot be saved, then the ledger shall save its requests one at a time. | 21 |
 | L41 | If a save ends with an error of Java, then the app shall fail its calls and free the lock. | 19 |
 | L42 | If a caller stopped waiting before its request is worked out, then the ledger shall drop the request. | 21 |
 | L43 | The ledger shall report its calls, answers, queue, groups, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24 |
