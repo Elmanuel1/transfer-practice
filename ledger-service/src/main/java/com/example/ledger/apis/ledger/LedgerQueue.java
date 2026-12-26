@@ -17,9 +17,11 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /** The requests that wait to be saved. It is open only while this instance is the writer, and the health check says so. */
+@Slf4j
 @Component
 class LedgerQueue implements AutoCloseable {
 
@@ -28,6 +30,7 @@ class LedgerQueue implements AutoCloseable {
     private final HealthStatusManager health;
     private final LedgerMetrics metrics;
     private volatile boolean isOpen;
+    private volatile boolean isOverloaded;
 
     LedgerQueue(WriterSizes sizes, HealthStatusManager health, LedgerMetrics metrics) {
         pending = new ArrayBlockingQueue<>(sizes.queueSize());
@@ -49,10 +52,18 @@ class LedgerQueue implements AutoCloseable {
             return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.NOT_THE_WRITER));
         }
         PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current(), Timer.start());
-        if (!pending.offer(added)) {
-            return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.QUEUE_FULL));
+        if (pending.offer(added)) {
+            return added.answer();
         }
-        return added.answer();
+        var refused = CompletableFuture.<LedgerAnswer>failedFuture(new UnansweredException(UnansweredReason.QUEUE_FULL));
+        if (isOverloaded) {
+            return refused;
+        }
+        isOverloaded = true;
+        int waiting = pending.size();
+        // On another thread, because all callers wait for this one.
+        Thread.startVirtualThread(() -> log.warn("{} requests wait, so the ledger refuses more", waiting));
+        return refused;
     }
 
     /** Takes the requests that wait, up to the size of a batch. Empty when none came before the timeout. */
@@ -62,6 +73,9 @@ class LedgerQueue implements AutoCloseable {
         if (first != null) {
             batch.add(first);
             pending.drainTo(batch, batchSize - 1);
+        }
+        if (pending.isEmpty()) {
+            isOverloaded = false;
         }
         batch.forEach(request -> metrics.leftQueue(request.waited()));
         return new RequestBatch(batch);

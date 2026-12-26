@@ -31,9 +31,13 @@ final class Require {
         }
     }
 
+    static boolean isId(String value) {
+        return ID.matcher(value).matches();
+    }
+
     /** A wrong one can be anything, such as an email address, so it is not in the error. */
     static String id(Field field, String value) {
-        that(ID.matcher(value).matches(), field, "not shown");
+        that(isId(value), field, "not shown");
         return value;
     }
 

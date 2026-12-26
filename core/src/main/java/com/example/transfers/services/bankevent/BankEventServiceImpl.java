@@ -32,14 +32,14 @@ class BankEventServiceImpl implements BankEventService {
             Optional<RecordedBankEvent> earlier = events.findByBankAndEventId(event.bank(), event.eventId());
             if (earlier.isPresent()) {
                 earlier.get().requireRepeatedBy(event);
-                log.info("Skipped repeated event {} from {}", event.eventId(), event.bank());
+                log.atInfo().addKeyValue("transfer_id", transfer.id()).log("Skipped repeated event {} from {}", event.eventId(), event.bank());
                 return;
             }
             events.insert(tx, event);
             // The state must allow it: a rejected transfer cannot settle.
             TransferOutcome<?> outcome = transfer.apply(event.type(), event.reasonCode());
             transfers.save(tx, outcome);
-            log.info("Applied {} to transfer {}", event.type(), transfer.id());
+            log.atInfo().addKeyValue("transfer_id", transfer.id()).log("Applied {} to transfer {}", event.type(), transfer.id());
         });
     }
 }

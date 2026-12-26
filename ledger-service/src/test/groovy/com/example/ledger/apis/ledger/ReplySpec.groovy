@@ -3,8 +3,9 @@ package com.example.ledger.apis.ledger
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
 import com.example.ledger.exception.UnansweredException.UnansweredReason
-import com.example.ledger.generated.RecordRequest.RequestCase
+import com.example.ledger.generated.RecordRequest
 import com.example.ledger.generated.RecordResponse
+import com.example.ledger.generated.Send
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.RefusalReason
 import com.example.transfers.config.Metrics
@@ -22,7 +23,7 @@ class ReplySpec extends Specification {
     def registry = new SimpleMeterRegistry()
     def call = Context.ROOT.withCancellation()
     StreamObserver<RecordResponse> response = Mock()
-    def reply = new Reply(RequestCase.SEND, call, response, new LedgerMetrics(new Metrics(registry)))
+    def reply = new Reply(RecordRequest.newBuilder().setSend(Send.defaultInstance).build(), call, response, new LedgerMetrics(new Metrics(registry)))
 
     def "a caller whose answer cannot be built gets a failed call, and does not wait"() {
         when:

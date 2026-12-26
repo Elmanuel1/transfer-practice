@@ -101,6 +101,27 @@ The tests of each app check that these permissions are enough, and `PermissionsS
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
 
+## The logs
+
+Every app writes its log to the console, as plain text. In a deployment, this setting makes each line one JSON object:
+
+```bash
+LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
+```
+
+A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
+the transfer. Names, addresses, account numbers at a bank, passwords and tokens are never in a log.
+
+| Level | Means |
+|---|---|
+| `ERROR` | A person must act |
+| `WARN` | Handled, but worse than normal |
+| `INFO` | One line for each event of the business, or change of state |
+| `DEBUG` | The inside of an app, off by default |
+
+An amount next to the id of a transfer can be traced to a person. So only the people who run the apps may read the logs, and
+the deployment deletes them after a set time.
+
 ## What fails the build
 
 | Check | Where |
