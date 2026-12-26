@@ -17,8 +17,8 @@ public interface LedgerClient {
     LedgerAnswer record(String transferId, LedgerRequest request);
 
     /**
-     * Asks what the ledger has for requests that got no answer. It moves no money. At most 100, and one for each transfer.
-     * Returns an answer for each transfer id: one that the ledger left out is there without an answer.
+     * Asks what the ledger has for at most 100 requests, one for each transfer, and moves no money. Returns an answer for
+     * each transfer id, also for one that the ledger left out.
      *
      * @throws LedgerUnavailableException when the whole call gets no answer
      */

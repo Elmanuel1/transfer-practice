@@ -293,7 +293,7 @@ call, the return is kept, and follows. What each answer means:
 |---|---|---|
 | recorded | goes to its next state | done |
 | refused, only for `PAY` and `SEND` | is `REJECTED`, with `AM04` for too little money, or `AB03` when it was given up | done |
-| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer. When the call of a customer got the error, the message of the new transfer still leads to one more try |
+| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer. The job below sends the request again while the ledger does not have it, and closes a first one after 15 minutes |
 | none in time | keeps waiting | tried again later |
 
 A customer who creates a transfer gets `201` with the waiting transfer in the last two cases. A first request that is younger
@@ -319,7 +319,7 @@ had its turn. Each run starts with counting them and writes the number in one `E
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
+**Transactions**: `sendScheduled`, `carryOut` and `saveAnswer` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `receive` saves the event together with what the transfer waits for. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
 transaction opens, and the ledger is never called inside one. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
