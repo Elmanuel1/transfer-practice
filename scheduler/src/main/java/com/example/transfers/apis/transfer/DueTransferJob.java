@@ -22,7 +22,10 @@ class DueTransferJob {
                 // The time of this transfer, not of the run: the rate can get too old while the others are sent.
                 transfers.sendScheduled(id, Instant.now());
             } catch (RuntimeException exception) {
-                log.error("Scheduled transfer {} was not sent, the next run tries it again", id, exception);
+                log.atError()
+                        .addKeyValue("transfer_id", id)
+                        .setCause(exception)
+                        .log("Scheduled transfer {} was not sent, the next run tries it again", id);
             }
         }
     }

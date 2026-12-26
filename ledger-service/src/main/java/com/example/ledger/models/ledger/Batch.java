@@ -83,7 +83,7 @@ public final class Batch {
             unknown.addAll(request.customers());
             unknown.removeAll(balancesNow.keySet());
             if (!unknown.isEmpty()) {
-                throw new UnknownAccountException(unknown);
+                throw new UnknownAccountException(unknown.size());
             }
 
             List<AccountBalance> balancesAfter = balancesNowOf(customers).stream()

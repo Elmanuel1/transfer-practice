@@ -1,5 +1,6 @@
 package com.example.ledger.apis.ledger
 
+import com.example.ledger.LogLines
 import com.example.ledger.config.WriterSizes
 import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
@@ -11,6 +12,7 @@ import io.grpc.StatusRuntimeException
 import io.grpc.protobuf.services.HealthStatusManager
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Duration
 import java.util.concurrent.Callable
@@ -38,6 +40,30 @@ class LedgerQueueSpec extends Specification {
         waiting.every { !it.done }
         queue.poll(Duration.ZERO).all().size() == 500
         !queue.add(REQUEST).done
+    }
+
+    def "a queue that becomes full writes one warning, until it was empty again"() {
+        given:
+        def log = new LogLines()
+        def small = new LedgerQueue(new WriterSizes(5, 5, 100), new HealthStatusManager(), new LedgerMetrics(new Metrics(new SimpleMeterRegistry())))
+        def warnings = { log.all.count { it.formattedMessage.contains('the ledger refuses more') } }
+        small.open()
+
+        when:
+        10.times { small.add(REQUEST) }
+
+        then:
+        new PollingConditions().eventually { assert warnings() == 1 }
+
+        when:
+        small.poll(Duration.ZERO)
+        10.times { small.add(REQUEST) }
+
+        then:
+        new PollingConditions().eventually { assert warnings() == 2 }
+
+        cleanup:
+        log?.close()
     }
 
     def "the metrics say how many wait, how long they waited, and whether this instance is the writer"() {
