@@ -43,6 +43,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
+| `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
 database of their own. They have no login and no encryption yet, so they listen only on the machine they run on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
@@ -103,6 +104,14 @@ The tests of each app check that these permissions are enough, and `PermissionsS
 
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
+
+## The load test of the ledger
+
+`load/run.sh` starts PostgreSQL, two instances of `ledger-service` and two of `ledger-reader`. Many callers then pay, while the
+writer is killed, its connection is cut, or the database stops. The test prints the speeds. It fails when a caller was told
+that a payment is recorded and the ledger does not have it once, or when a balance is not what its entries say.
+
+It needs Linux, Docker and Java 25, and takes about 10 minutes. On GitHub it runs when `load` changes, and by hand: Actions, Load test, Run workflow.
 
 ## The logs
 
