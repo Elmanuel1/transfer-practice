@@ -9,7 +9,7 @@
 
 - A balance is the most sensitive data here. Every app that shares the database can change it.
 - `transfer-service` is meant to face customers. The part that changes balances should not be reachable from outside.
-- Today one database transaction saves the transfer and moves the money. Two services cannot share one, so each step can
+- Today one database transaction saves the transfer and moves the money. Two services cannot share one, so each request can
   succeed on one side and be unknown on the other.
 - A customer must still hear "not enough money" in the same request.
 
@@ -20,10 +20,10 @@
   accounts it passes through.
 - **The transfer is saved first, then the ledger is called** over gRPC, once, with a deadline of 200 ms.
 - **A missing answer is repeated** through Debezium, Kafka and `transfer-consumer`: 3 tries within 5 minutes.
-- **The ledger gives one answer per step, forever**, also a refusal. So a repeat is always safe.
-- **After 5 minutes the transfer is in manual confirm.** A job asks the ledger every 5 minutes what it has. A step that the ledger does not
-  have is tried again. A first step is closed there after 15 minutes, and a late call is then refused.
-- **A payment has a result, or a person has it, within about 1 hour.** Each step has its part of that hour.
+- **The ledger gives one answer per request, forever**, also a refusal. So a repeat is always safe.
+- **After 5 minutes the transfer is in manual confirm.** A job asks the ledger every 5 minutes what it has. A request that the ledger does not
+  have is tried again. A first request is closed there after 15 minutes, and a late call is then refused.
+- **A payment has a result, or a person has it, within about 1 hour.** Each request has its part of that hour.
 
 ## Industry practice
 
@@ -34,7 +34,7 @@
 | Save the id before sending. A failed id stays failed | [TigerBeetle](https://docs.tigerbeetle.com/coding/reliable-transaction-submission/) | Followed |
 | Same request, same answer. Other content is an error | [AWS](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) | Followed |
 | Retry in one place only | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) | Followed |
-| Saga: each step has one that undoes it | [microservices.io](https://microservices.io/patterns/data/saga.html) | Followed. The transfer side runs it |
+| Saga: each request has one that undoes it | [microservices.io](https://microservices.io/patterns/data/saga.html) | Followed. The transfer side runs it |
 | Outbox table for messages | [Debezium](https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/) | Departs. The `transfers` row is the message, so the fact is written once. An outbox protects other teams from our columns, and here the only reader is ours |
 
 ## Consequences
