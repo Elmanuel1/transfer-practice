@@ -30,7 +30,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 18 | Save a batch of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
 | 19 | Let one instance write, with a lock and a queue | 4 | L35, L36, L37, L38, L41, L51 |
 | 20 | Cache the balances in the writer, in one pull request with 19 | 2 | L39 |
-| 25 | Record each movement as a debit and a credit, also for people outside | 4 | L53, L54, L55 |
+| 25 | Record each movement as a debit and a credit, also for people outside | 4 | L53, L54, L55, L56 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |
 | 24a | Share the settings for metrics | 2 | L43 |
 | 24b | Add the metrics of the ledger | 3 | L43, L49 |
@@ -55,8 +55,8 @@ Points are an estimate, with 4 as the most for one pull request.
 | 12b | Add the circuit breaker | 2 | L30, not used yet |
 | 13a | Run the ledger in the tests of the transfer apps | 2 | none, only tests |
 | 13b | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23, L25 |
-| 13c | Remove the old ledger code | 1 | none, no behaviour change |
-| 14 | Settle the transfers in manual confirm with a job | 4 | L10, L27, L28, L29, L30, L31 |
+| 13c | Remove the old ledger types | 1 | none, no behaviour change |
+| 14 | Settle the transfers in manual confirm with a job | 4 | L10, L27, L28, L29, L30, L31, L50 |
 | 15 | Drop the old ledger tables | 1 | none |
 | 16 | Limit the locks and connections of each database user | 2 | L21, L44, L52 |
 
@@ -85,7 +85,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Bookkeeping:** `Bookkeeping` turns a request into ledger transactions, as [decisions.md](decisions.md#bookkeeping) says.
   `Bank` moves to `ledger-model`, because both sides name a bank
 - **Package:** `com.example.ledger`, with its migrations in `flyway/ledger`. `core` has classes and migrations of the same
-  names until 13 and 15
+  names until 13c and 15
 - **Build:** the architecture rules run once for each base package, each with its list of classes that must be found. The
   rule on open transactions names the shared `DbTransaction` in both runs. The null checks cover both packages
 - **Start-up:** the app imports the shared `Database` by name, because it is outside its package
@@ -350,15 +350,15 @@ Points are an estimate, with 4 as the most for one pull request.
 - **A look saves nothing.** It searches for the account of someone outside, and never opens one
 - **Statements:** the same as for any batch. An answer that is recorded or refused waits for the standby, as a repeat does in 19. A missing one does not
 - **Each request has an answer of its own.** One that got none has the outcome "unspecified", and the call still succeeds. So one request that always fails does not stop the
-  other 99. A full queue or a changed writer can also answer only a part. The next run asks again, and gets the same answers
+  other 99. That also holds for a recorded request whose comparison uses up the stack: it alone gets no answer, and the writer goes on, because a look has changed nothing. After any other error of Java the writer starts again, as in 21. A full queue or a changed writer can also answer only a part. The next run asks again, and gets the same answers
 - **Metrics and logs:** `ledger.requests` counts `Confirm` too, with the outcome "missing"
 - **Tests:** before and after the first request; the same question twice; after a refusal; two currencies; in one batch: close then record, record then close, and close twice; a
   late request after the close; other amounts; a sender without a balance; closing a `deliver`; 101 requests; a missing `send` to someone new opens no account; a batch with only missing requests does not wait for the
-  standby; a missing request that would break the writer; one request without an answer among 100
+  standby; a missing request that would break the writer; one request without an answer among 100; a recorded request whose comparison uses up the stack, among 100
 
 ### 26. Test the transfer apps on PostgreSQL
 
-- **Why:** the columns, the generated column and the publication of 5 and 8 need PostgreSQL. H2 would need a copy of each migration
+- **Why:** the columns, the generated column and the publication of 5 and 8a need PostgreSQL. H2 would need a copy of each migration
 - **Changes:** the tests of `core`, `transfer-service`, `scheduler` and `exchange-rates` use the container that `PermissionsSpec` uses already. Each test class has a schema of its own
 - **Removes:** H2 from the build, and the placeholder `stored` of the migrations
 - **Personal data:** `core.properties` sets `logServerErrorDetail=false` for the driver, so a refused row does not reach the log
@@ -405,10 +405,11 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Statements:** read the transfer. If it waits: lock it, lock the balances, update them, insert the transactions and
   entries, update the transfer. The new state is built from the row that was read under the lock, because a bank event can have changed it since
 - **Too little money** is an answer of `LedgerService` and no exception, because the transfer is then saved as `REJECTED` with `AM04` in the same transaction
-- **Age:** it leaves a transfer younger than 5 seconds to the call of the customer that made it
+- **Age:** the consumer leaves a first request younger than 5 seconds to the call of the customer that made it. `carryOut` gets the age that a first request must have. The consumer passes 5 seconds, a setting, and `create` in 9 passes none.
+  A later request, such as `DELIVER`, is carried out at once
 - **Metrics:** the scheduler reports `transfer.requests.oldest.age`, and the consumer `transfer.requests.exhausted` and `transfer.requests.duration`. For the last, `TransferService.carryOut` returns the
   request that got its final answer, and since when it waited. So `TransferServiceImpl` needs no sixth dependency
-- **Tests:** a request already done; a transfer younger and older than 5 seconds; too little money; a `RETURNED` that arrives while `DELIVER` is carried out; two consumers with the same message
+- **Tests:** a request already done; a first request younger and older than 5 seconds; a new `DELIVER`, which is carried out at once; too little money; a `RETURNED` that arrives while `DELIVER` is carried out; two consumers with the same message
 
 ### 8a. The publication
 
@@ -457,7 +458,9 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 12a. Client of the ledger service
 
-- **Adds:** module `ledger-client` with `LedgerClient`. It is not in `core`, because `exchange-rates` uses that too, and would then need the address of the ledger
+- **Adds:** module `ledger-client` with `LedgerClient`
+- **`exchange-rates` starts only what it uses.** Today it starts every service of `core`. From 13b on those of transfers, quotes and accounts need the ledger, so it would need its address too. It names the
+  packages for exchange rates, the database, the caches and the jobs instead
 - **Channels:** one to the writer and one to the reader. The first knows all instances of `ledger-service` from a setting, uses `round_robin`, and asks each for the health of `ledger.v1.Ledger`,
   so calls go only to the writer. It has a deadline per call from a setting (200 ms), retries off
 - **Answers:** recorded, refused, error, or no answer. An outcome that it does not know is no answer, and a refusal without a known reason is an error. It turns a transfer and its request into
@@ -468,7 +471,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **A name that the ledger refuses** never gets that far: the API of a quote refuses a name, bank or account number that is blank by the rule of the ledger, also one of other spaces of Unicode
 - **Tests**, with a ledger inside the test: two instances, of which the writer changes, after which calls are answered again within 2 seconds; a writer
   that goes silent with its connection open; a connection with only the health
-  watch on it, which stays open for 5 pings; too slow, down, answered after the deadline, an error, an outcome from a newer version
+  watch on it, which stays open for 5 pings; `exchange-rates` starts without a service for transfers and without an address of the ledger; too slow, down, answered after the deadline, an error, an outcome from a newer version
 
 ### 12b. Circuit breaker
 
@@ -482,7 +485,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** a test fixture of `ledger-service` and `ledger-reader` that starts both, each in a process of its own, because all apps have settings of the same file name. It uses the PostgreSQL of 22a,
   makes the accounts and balances of the test customers, and checks after each test that all books agree
-- **Tests:** a payment through the client of 12, from the call to the entry
+- **Tests:** a payment through the client of 12a, from the call to the entry
 
 ### 13b. Switch
 
@@ -490,17 +493,18 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Starts empty:** no balance or entry is copied, because nothing is deployed. An environment that has transfers needs a
   copy of both first, which is not part of this plan
 - **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
-  from 5 to 4 dependencies. `AccountServiceImpl` reads the balances and the entries from the ledger, and `QuoteServiceImpl` the currencies. The answers change as
+  from 5 to 4 dependencies. `AccountServiceImpl` reads the balances from the ledger, and all pages of the entries, and `QuoteServiceImpl` the currencies. The answers change as
   [decisions.md](decisions.md#what-changes-for-the-api) says. Without an answer of the ledger they give `503`
 - **Statements of a request:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
   request. The new state is built from the row that was read under the lock, so a `RETURNED` that arrived during the call stays. No transaction is open during a call
+- **Removed** from `core`: the services and repositories of the ledger and the account balances, with their tests, because the build refuses a public method that nothing calls
 - **Rights:** no app of the transfer side may use `balances` or the old ledger tables any more
 - **Tests:** the 18 classes that need a ledger use the fixture of 13a. After each test, both sides must agree. Also no answer,
-  a late answer, an error, and a `RETURNED` during the call for `DELIVER`
+  a late answer, an error, a `RETURNED` during the call for `DELIVER`, and an account with 501 entries, which are all in the answer
 
-### 13c. Remove the old ledger code
+### 13c. Remove the old ledger types
 
-- **Removed** from `core`: the services and repositories of the ledger and the account balances, `TransferMovement`, `TransferOutcome` and their tests
+- **Removed** from `core`: `TransferMovement`, `TransferOutcome` and their tests
 - **Removed** from `ledger-model`: `LedgerTransaction`, `LedgerEntry`, `LedgerTransactionKind`, `AccountBalance` and `UnbalancedLedgerException`. `ledger-service` does not use them
 - **Tests:** the existing ones
 
@@ -511,8 +515,10 @@ Points are an estimate, with 4 as the most for one pull request.
   listen to Kafka, and `transfer-consumer` does not ask. For the call, `LedgerClient` gets `confirm`, with its
   own deadline of 5 seconds and no circuit breaker. `withoutRedis` is `RUN`
 - **It remembers which request it asked about,** and saves the answer only if the transfer still waits for that one. The answer names only the transfer. So without this check, "recorded" for `DELIVER` could count for a `RETURN` that waits since
+- **One request without an answer** does not end the run. Only a call that fails does
 - **Saving the row again** also happens under the lock, and only while the transfer still waits for the same request
 - **Metrics:** `transfer.requests.overdue`, read from the database at each export, and `transfer.requests.duration` for the requests that the job settles
+- **`JobsConfig`** accepts an app without a job. Today such an app does not start, and `transfer-consumer` would be one
 - **Threads:** the scheduler gets two, so that a long run does not hold up scheduled payments
 - **Changes:** the consumer skips a first request older than 15 minutes
 - **Statements:** read the requests that have waited for more than 5 minutes, 100 at a time by id; call; for each answer
@@ -587,7 +593,7 @@ use the ledger or a balance, the 4 places that open a transaction, the 30 log li
 
 | What | Where | What happens to it |
 |---|---|---|
-| Ledger and balance services and repositories | 8 files in `core` | removed in 13c |
+| Ledger and balance services and repositories | 8 files in `core` | removed in 13b |
 | Ledger and balance types | 7 files in `core` | shared ones move in 1. `TransferMovement` goes in 13c, `PostedEntry` stays |
 | Transfer states and service | 6 files in `core` | changed in 6, 9, 11 and 13b |
 | Account API | 3 files in `transfer-service` | changed in 13b |
@@ -624,6 +630,6 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | Industry practice | PASS. Two departures, with their reasons, in [ADR 0001](adr/0001-split-the-ledger.md) and [ADR 0002](adr/0002-one-writer.md) |
 | Security | PASS for local use. The gaps before a deployment are listed above |
 | Each requirement has a pull request | PASS |
-| 17 to 22 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23b](#23b-test-a-lost-database) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
+| 17 to 21 against a test version of the writer | PASS, see [ADR 0002](adr/0002-one-writer.md). Not tested: a deployment, separate machines, and what [23b](#23b-test-a-lost-database) adds: a writer that finds a new main database, reads during payments, and bank payments under load |
 | The steps that are not built, against the code at `84024eb` | Five audits: the ledger, the transfer side, Kafka and the users of the database, a search that did not know the plan, and what was decided before. All findings are in this text |
-| A separate reviewer, against the code | REVIEWROW |
+| A separate reviewer, against the code | Round 1: 13 findings, all fixed in this text |

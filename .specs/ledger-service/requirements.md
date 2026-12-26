@@ -59,7 +59,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 | L43 | The ledger shall report its calls, answers, queue, batches, saves, and whether it is the writer, as the metrics in [logs and metrics](decisions.md#logs-and-metrics). | 24a, 24b |
 | L48 | The ledger shall write one log line for each answer that it gives, with the id of the transfer. An error shall be logged with its message, its causes and its stack trace. No log line of any app shall have a name, an address or an account number at a bank. | 24c, 26 |
 | L49 | No metric shall have a tag with an id of a transfer, an account or a customer. | 24b |
-| L50 | When a waiting request gets its final answer from the consumer or the job, that app shall report how long the request waited, as a metric. | 7b |
+| L50 | When a waiting request gets its final answer from the consumer or the job, that app shall report how long the request waited, as a metric. | 7b, 14 |
 | L45 | If working out one request ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. If it has recorded or refused the request before, then it shall fail the call with `UNAVAILABLE`. | 21 |
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4b |
 | L57 | If one request of a `Confirm` call gets no answer, then the ledger shall still give the answers of the others. | 4b |

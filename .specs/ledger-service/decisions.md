@@ -39,7 +39,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D5 | Repeats | A request has one answer, forever, also a refusal. The same recorded request with other amounts is an error |
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
-| D8 | Names of requests | The request to the ledger. The status says whether the transfer is scheduled |
+| D8 | Names of requests | `PAY`, `SEND`, `DELIVER` and `RETURN`, as in the contract of the ledger. The status says whether the transfer is scheduled |
 | D9 | Migrations | A container for each database, deployed separately from the apps, with a database user of its own. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
@@ -223,7 +223,8 @@ call with 5 seconds to answer. At an estimated 5 ms per request, a full call tak
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
 | does not have it | Up to 15 minutes old: the same as a later request. Older: it closes the request, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
 | answers with an error | other amounts, or a request that the ledger cannot read: keeps waiting, with an `ERROR` log | other amounts: the same |
-| does not answer | nothing changes, and the run ends | the same |
+| does not answer the call | nothing changes, and the run ends | the same |
+| answers the call, but not for this request | nothing changes, and the run goes on | the same |
 
 - **Why close it:** only looking is not enough. The first call can still arrive after the look, and take money for a
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
@@ -532,7 +533,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
 | A bank event changes status and balance at once | They change when the consumer has recorded the request | D4 |
 | `GET /accounts/{id}` shows `postedBalance` and `availableBalance` | It shows one `balance`: the money that the customer can spend | The ledger takes the money when a payment is sent, so it has no held amount |
-| `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back | The ledger never changes an entry, and the fee is a transaction of its own |
+| `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back. The list still has every entry | The ledger never changes an entry, and the fee is a transaction of its own |
 | Account and quote requests need one database | They answer `503` when the ledger does not answer | D1 |
 
 ## Decided while planning, open to veto
@@ -551,7 +552,6 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
 | P11 | At most 500 requests in a batch, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
 | P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |
-
 | P13 | A column says what a transfer waits for: `waiting_for`, with `waiting_since` | It reads as a sentence, and also fits the result of a bank later |
 | P14 | A payment is closed also when its sender has no balance | The refusal names no account. Otherwise such a transfer would wait for ever |
 | P15 | Entries come in pages, without a period | A stream holds a connection for as long as its caller reads. No app asks for a period |

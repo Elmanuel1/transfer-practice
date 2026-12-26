@@ -34,7 +34,7 @@
 | Save the id before sending. A failed id stays failed | [TigerBeetle](https://docs.tigerbeetle.com/coding/reliable-transaction-submission/) | Followed |
 | Same request, same answer. Other content is an error | [AWS](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) | Followed |
 | Retry in one place only | [AWS](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) | Followed |
-| Saga: each request has one that undoes it | [microservices.io](https://microservices.io/patterns/data/saga.html) | Followed. The transfer side runs it |
+| Saga: a chain of local transactions, with one that undoes what was done when a later one fails | [microservices.io](https://microservices.io/patterns/data/saga.html) | Followed. The transfer side runs it |
 | Outbox table for messages | [Debezium](https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/) | Departs. The `transfers` row is the message, so the fact is written once. An outbox protects other teams from our columns, and here the only reader is ours |
 
 ## Consequences

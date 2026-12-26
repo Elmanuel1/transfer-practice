@@ -45,7 +45,7 @@ and one statement for each change, saved with 200 callers:
 | Row locks | 1,518 | 304 |
 | One writer | 2,959 | 3,508 |
 
-Not measured: payments to a bank, and reads at the same time. [23](../plan.md#23-test-load-and-failures) adds both.
+Not measured: payments to a bank, and reads at the same time. [23a](../plan.md#23a-test-load-and-a-failing-writer) adds both.
 
 | Two writers without the lock, stopped and started again | Result |
 |---|---|
