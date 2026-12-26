@@ -45,7 +45,7 @@ class UpgradeSpec extends Specification {
         ].each { jdbc.sql(it).update() }
 
         when:
-        flyway('latest').migrate()
+        flyway('21').migrate()
 
         then:
         rows('SELECT a.id, u.street FROM accounts a JOIN users u ON u.id = a.user_id ORDER BY a.id') ==
@@ -56,6 +56,15 @@ class UpgradeSpec extends Specification {
                 [['in', null, null, null], ['out', null, null, 'BANK']]
         rows('SELECT account_id FROM ledger_entries ORDER BY id') ==
                 [['a'], ['bank_clearing_NORTH_USD'], ['a'], ['in_transit_USD']]
+
+        when: "the ledger has a database of its own"
+        flyway('latest').migrate()
+
+        then: "its old tables are gone, and the transfers and the accounts are still there"
+        rows("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename").flatten() ==
+                ['accounts', 'bank_events', 'exchange_rates', 'flyway_schema_history', 'quotes', 'transfers', 'users']
+        rows('SELECT id FROM transfers ORDER BY id') == [['in'], ['out']]
+        rows('SELECT id FROM accounts WHERE user_id IS NOT NULL ORDER BY id') == [['a'], ['b']]
     }
 
     private List<List<Object>> rows(String sql) {
