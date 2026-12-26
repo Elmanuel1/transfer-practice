@@ -17,10 +17,8 @@ import java.util.Optional;
 public interface TransferService {
 
     /**
-     * Creates the transfer of a quote, and takes the money from the sender. It goes to one of our accounts, or is in
-     * transit until the bank reports or the payment date comes. A quote gives one transfer: using it again returns that
-     * transfer as it is now, also when it was refused. The transfer is saved before the ledger is asked. Without an answer
-     * in time it is returned waiting, and {@link #carryOut} asks again later. The clock is read once the quote is locked.
+     * Creates the transfer of a quote, or returns the one that it gave before, as it is now. The clock is read once the
+     * quote is locked, so a request that waited until the quote had expired is refused.
      */
     Transfer create(String quoteId, InstantSource clock);
 

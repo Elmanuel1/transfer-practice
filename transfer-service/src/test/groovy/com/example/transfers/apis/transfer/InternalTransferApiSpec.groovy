@@ -104,7 +104,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         database.inTransaction({ tx ->
             jdbc.sql('SELECT id FROM quotes WHERE id = ? FOR UPDATE').param(quoted).query(String).single()
             waiting = CompletableFuture.supplyAsync { createTransfer(quoted) }
-            new PollingConditions(timeout: 10).eventually {
+            new PollingConditions(timeout: 5).eventually {
                 assert jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
                         .query(Integer).single() == 1
             }

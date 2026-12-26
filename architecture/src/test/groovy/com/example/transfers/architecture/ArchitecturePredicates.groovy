@@ -243,13 +243,15 @@ class ArchitecturePredicates {
         }
     }
 
+    private static final List<String> CLOCKS = ['java.time.Clock', 'java.time.InstantSource']
+
     static ArchCondition<JavaClass> notInjectClock() {
-        classCondition('not inject java.time.Clock') { JavaClass javaClass ->
-            def fields = javaClass.fields.findAll { it.rawType.name == 'java.time.Clock' }*.fullName
+        classCondition('not inject a clock') { JavaClass javaClass ->
+            def fields = javaClass.fields.findAll { it.rawType.name in CLOCKS }*.fullName
             def constructors = javaClass.constructors.findAll { constructor ->
-                constructor.rawParameterTypes.any { it.name == 'java.time.Clock' }
+                constructor.rawParameterTypes.any { it.name in CLOCKS }
             }*.fullName
-            (fields + constructors).collect { "$it takes a Clock in ${javaClass.sourceCodeLocation}" }
+            (fields + constructors).collect { "$it takes a clock in ${javaClass.sourceCodeLocation}" }
         }
     }
 
