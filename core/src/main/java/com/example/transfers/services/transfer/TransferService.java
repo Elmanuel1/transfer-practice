@@ -54,7 +54,6 @@ public interface TransferService {
     /**
      * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
      * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
-     * When the money for a bank was taken, but the transfer has waited since before closeBefore, the money goes back.
      */
     Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now);
 

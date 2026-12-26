@@ -15,6 +15,7 @@ import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -267,6 +268,23 @@ class TransferServiceSpec extends Specification {
         'exactly 15'   | LIMIT.toMillis()     | IN_PROGRESS
         'more than 15' | LIMIT.toMillis() + 1 | new WaitingTransfer.Return(IN_PROGRESS, 'AB03', NOW)
         described = next == IN_PROGRESS ? 'stays for the bank' : 'goes back'
+    }
+
+    def "a new bank payment that the ledger took at once stays for the bank, although the database rounds its time down"() {
+        given:
+        def rounded = IN_PROGRESS.quote().expiresAt().minusSeconds(1)
+        FirstRequest.Send saved = null
+
+        when:
+        def created = service.create('q', rounded.plusNanos(999))
+
+        then:
+        created.status() == TransferStatus.IN_PROGRESS
+        1 * repository.findByQuoteId('q') >> Optional.empty()
+        1 * repository.insert(_ as DbTransaction, _ as FirstRequest.Send) >> { tx, transfer -> saved = transfer }
+        1 * ledger.record(_ as String, _ as LedgerRequest.Send) >> new LedgerAnswer.Recorded()
+        1 * repository.findByIdForUpdate(_ as DbTransaction, _ as String) >> { new FirstRequest.Send(saved.sent(), rounded) }
+        1 * repository.update(_ as DbTransaction, _ as BankTransfer.InProgress)
     }
 
     def "a request that the ledger does not have is saved again as it is"() {

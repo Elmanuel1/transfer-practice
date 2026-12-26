@@ -164,7 +164,8 @@ class TransferServiceImpl implements TransferService {
             case LedgerAnswer.Recorded ignored ->
                 saveIfStillWaiting(
                         asked,
-                        waiting -> waiting.since().isBefore(closeBefore)
+                        // The time that was asked with. The database rounds the one of a new transfer, so that can be before its own limit.
+                        waiting -> asked.since().isBefore(closeBefore)
                                 ? waiting.recordedLate(CLOSED, now)
                                 : waiting.recorded(now));
             case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
