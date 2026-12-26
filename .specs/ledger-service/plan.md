@@ -36,7 +36,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 24b | Add the metrics of the ledger | 3 | L43, L49 |
 | 24c | Add the logs of the ledger, and answer callers on other threads | 3 | L48 |
 | 22a | Share the test database of the ledger | 1 | none, only tests |
-| 22b | Add the app that reads balances and entries | 3 | L44 |
+| 22b | Add the app that reads balances and entries | 3 | L44, L58 |
 | 23a | Test load and a failing writer with one command | 3 | none, only tests |
 | 23b | Test a lost database | 2 | none, only tests |
 | 4a | Let the queue take a question | 1 | none, no behaviour change |
@@ -54,7 +54,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 12a | Add the client of the ledger service | 3 | L47, not used yet |
 | 12b | Add the circuit breaker | 2 | L30, not used yet |
 | 13a | Run the ledger in the tests of the transfer apps | 2 | none, only tests |
-| 13b | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23, L25 |
+| 13b | Use the ledger service for all money | 4 | L2, L3, L11, L17, L23, L25, L58 |
 | 13c | Remove the old ledger types | 1 | none, no behaviour change |
 | 14 | Settle the transfers in manual confirm with a job | 4 | L10, L27, L28, L29, L30, L31, L50 |
 | 15 | Drop the old ledger tables | 1 | none |
@@ -301,12 +301,13 @@ Points are an estimate, with 4 as the most for one pull request.
 - **`FindEntries` answers in pages** and not in a stream: the entries of an account before a given one, newest first, at most 500. A stream would hold a connection for as
   long as its caller reads, so 5 slow callers would stop all reads. The period in the contract goes, because no app asks for one and no index supports it
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder between
-- **Its own balance type,** with one amount. `AccountBalance` in `ledger-model` has a posted and a held amount, which the ledger does not have
-- **Statements:** one for the balances of an account; one for a page of its entries with the names of the other accounts, which the index `ledger_entries_by_account` serves.
+- **Its own balance type,** with an available and a posted amount. `AccountBalance` in `ledger-model` has a held amount, which the ledger does not have
+- **`Balance` in the contract** gets `posted_amount`. `amount` is the available one. See P18 in [decisions.md](decisions.md#decided-while-planning-open-to-veto)
+- **Statements:** one for both balances of an account, with joins and no subquery; one for a page of its entries with the names of the other accounts, which the index `ledger_entries_by_account` serves.
   Each ends after 1 second, a setting
 - **Not cached:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Build:** `settings.gradle`, `gradle.properties` and `gradle/nullaway.gradle` for the package, `gradle/coverage.gradle`, `architecture/build.gradle` with a run of its own, lock files, and the tables of `README.md`
-- **Tests:** two currencies; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
+- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, in time; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
 
 ### 23a. Test load and a failing writer
 
@@ -420,16 +421,19 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** the settings of Debezium Server: `column.include.list`, `snapshot.mode=no_data`, no automatic publication, `ExtractNewRecordState`, so that a message has only the
   two columns, and a file for its position, which needs a disk that stays. Rows without a request are sent too, and the consumer skips them
-- **Its slot cannot fill the disk.** The ledger is on the same server, so a full disk stops every payment. `max_slot_wal_keep_size` limits what the slot keeps. When Debezium is
+- **Its slot must not fill the disk.** The ledger is on the same server, so a full disk stops every payment. `max_slot_wal_keep_size` limits what the slot keeps, but PostgreSQL applies it only at a checkpoint.
+  So the disk needs room for the limit and for the log of several checkpoints more. `README.md` says how much, and names the signal to act on before that: `safe_wal_size` of the slot below half of the limit. When Debezium is
   down for longer than that, the slot is lost and made again, with `offset.mismatch.strategy=trust_slot`. The job of manual confirm sends what was missed again
 - **A quiet database next to a busy one** also makes the slot keep the log. The heartbeat writes a small message to the log with
   `pg_logical_emit_message`, so no table is needed. The documents of Debezium show a table for it, so a test here has to show that this works. If it does not, the limit alone protects the disk
-- **After a standby takes over** the slot must be there too: `slot.failover=true`, and `sync_replication_slots` and `synchronized_standby_slots` in PostgreSQL
+- **After a standby takes over** the slot must be there too: `slot.failover=true` for Debezium. The standby needs `sync_replication_slots`, `hot_standby_feedback`,
+  `primary_slot_name` with a physical slot on the main server, and a database name in `primary_conninfo`. The main server names that physical slot in `synchronized_standby_slots`. Before a planned takeover, `README.md` has
+  the query that shows whether the slot is ready. If it is not, the slot is made again, and the job of manual confirm sends what was missed
 - **CI:** a job with PostgreSQL set to `wal_level=logical`, Kafka and Debezium that repeats the four cases of the
   [probe](dependencies.md#probe), and carries one waiting request from the row to the ledger. Its images are fixed by digest and have a limit on their memory, and the daily security scan checks them
 - **To run it:** Debezium's user needs `REPLICATION` and may read the two columns. That right would also allow a copy of the whole server, so `pg_hba.conf` refuses it that kind of connection. The process is restarted when it exits.
   `README.md` says how to replace a lost slot
-- **Tests:** a slot that is lost and made again; a slot that moves on while only the other database is busy
+- **Tests:** a slot that is lost and made again; a slot that moves on while only the other database is busy; a slot that is ready on a standby, and is used after the standby takes over
 
 ### 9. New transfers
 
@@ -494,7 +498,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Starts empty:** no balance or entry is copied, because nothing is deployed. An environment that has transfers needs a
   copy of both first, which is not part of this plan
 - **Changes:** `TransferServiceImpl` uses `LedgerClient` in place of `AccountBalanceService` and `LedgerService`, so it goes
-  from 5 to 4 dependencies. `AccountServiceImpl` reads the balances from the ledger, and all pages of the entries, and `QuoteServiceImpl` the currencies. The answers change as
+  from 5 to 4 dependencies. `AccountServiceImpl` reads both balances from the ledger, and all pages of the entries, and `QuoteServiceImpl` the currencies. The answers change as
   [decisions.md](decisions.md#what-changes-for-the-api) says. Without an answer of the ledger they give `503`
 - **Statements of a request:** read the transfer; call; lock the transfer, and save the answer if it still waits for that
   request. The new state is built from the row that was read under the lock, so a `RETURNED` that arrived during the call stays. No transaction is open during a call

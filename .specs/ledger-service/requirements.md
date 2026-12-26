@@ -63,6 +63,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 | L45 | If working out one request of `Record` ends with an `Error`, then the ledger shall answer that request with an error, and save nothing of it. If it has recorded or refused the request before, then it shall fail the call with `UNAVAILABLE`. | 21 |
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4b |
 | L57 | If one request of a `Confirm` call gets no answer, then the ledger shall still give the answers of the others, unless an error of Java stops the writer. | 4b |
+| L58 | When an app asks for the balances of an account, the reader shall give for each currency the available balance, and the posted one: the available balance plus the money and the fee of each payment that is sent and neither delivered nor given back. | 22b, 13b |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12a |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22b |
 | L51 | When the ledger answers with something that was saved before, and the database has a standby that commits wait for, the ledger shall answer only after that standby has it. | 19 |

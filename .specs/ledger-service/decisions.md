@@ -532,7 +532,6 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | `SCHEDULED` means that the money is taken | It can also mean that the ledger has not answered yet | D2 |
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
 | A bank event changes status and balance at once | They change when the consumer has recorded the request | D4 |
-| `GET /accounts/{id}` shows `postedBalance` and `availableBalance` | It shows one `balance`: the money that the customer can spend | The ledger takes the money when a payment is sent, so it has no held amount |
 | `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back. The list still has every entry | The ledger never changes an entry, and the fee is a transaction of its own |
 | Account and quote requests need one database | They answer `503` when the ledger does not answer | D1 |
 
@@ -543,7 +542,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P1 | One `Record` call does all of a request | A payment and its fee are two transactions. Two calls could stop halfway |
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
-| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small. The switch then changes only what the account API shows |
+| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small. The switch then changes what the account API lists, and the answers when the ledger is late or down: a transfer that stays `PENDING` or `SCHEDULED`, and `503` for accounts and quotes |
 | P5 | The limits on locks and connections of the database users come last | They are then set once, for the final tables and apps |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first request that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
@@ -557,6 +556,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P15 | Entries come in pages, without a period | A stream holds a connection for as long as its caller reads. No app asks for a period |
 | P16 | Debezium may lose its place, so that it cannot fill the disk | A full disk stops every payment. What was missed is found by manual confirm |
 | P17 | The load tests and the tests with Kafka and Debezium run in CI | They need more than a developer's machine should run |
+| P18 | `GET /accounts/{id}` keeps `availableBalance` and `postedBalance`. The ledger stores the available one. The reader works out the posted one: the available one, plus the money and the fee of each payment that is sent, and neither delivered nor given back | The API stays as it is, and needs no new column. Both come from one statement, so they always fit together. Signal: the duration of `FindBalances`, because the statement reads all entries of the account |
 
 ## Smaller design that was considered
 
