@@ -281,8 +281,8 @@ The apps stop when the tests end, also when these are killed. A test opens accou
 down. After 1 second for the writer, or 10 for the reader, it lets 3 calls through. When fewer than half of them fail, it calls the ledger again.
 A refusal or an error is an answer, so it does not count. A ledger with too much to do counts as one without an answer: when the queue of the writer is
 full, or too many reads of the posted balance run at once. The writer, the reader and the reads of the posted balance have a breaker each. A
-payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The settings
-are `ledger.client.breaker.*`.
+payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The job
+that asks what became of a request has none: it calls seldom, and has to see when the ledger is back. The settings are `ledger.client.breaker.*`.
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
 asks the ledger for what it waits for at that moment, so an old message or a second one does no harm. Two instances can ask at the same time: the ledger
