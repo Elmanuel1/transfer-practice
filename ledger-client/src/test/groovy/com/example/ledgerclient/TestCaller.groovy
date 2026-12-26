@@ -25,6 +25,9 @@ class TestCaller implements AutoCloseable {
         NameResolverRegistry.defaultRegistry.register(new Instances())
     }
 
+    private static final List<String> PATIENT = ['--spring.grpc.client.channel.ledger-writer.default.deadline=10s',
+                                                '--spring.grpc.client.channel.ledger-reader.default.deadline=10s']
+
     @Delegate(interfaces = false)
     final LedgerClient ledger
     final MeterRegistry metrics
@@ -46,10 +49,14 @@ class TestCaller implements AutoCloseable {
         context.getBean(Crash).crashes = crashes
     }
 
+    /** With deadlines that do not fail a slow machine. */
+    static TestCaller with(Map<String, String> addresses) {
+        new TestCaller(*(addresses.collect { name, address -> "--$name=$address".toString() } + PATIENT))
+    }
+
     /** For a test that is not about time, so a slow machine does not fail it. */
     static TestCaller patient(int port, String... more) {
-        of([port], [port], '--spring.grpc.client.channel.ledger-writer.default.deadline=10s',
-                '--spring.grpc.client.channel.ledger-reader.default.deadline=10s', *more)
+        of([port], [port], *PATIENT, *more)
     }
 
     @Override

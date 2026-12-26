@@ -4,9 +4,13 @@ import com.example.transfers.database.PostgresServer
 import org.flywaydb.core.Flyway
 import org.springframework.jdbc.core.simple.JdbcClient
 
+import javax.sql.DataSource
+
 /** The tables of the ledger, where each app logs in as a user with only the permissions that README.md lists. */
 class LedgerDatabase {
 
+    /** A database of its own, because the one of the transfers has tables with the same names. */
+    static final String NAME = 'ledger'
     static final String APP = 'ledger_service'
     static final String READER = 'ledger_reader'
 
@@ -22,7 +26,8 @@ class LedgerDatabase {
     static {
         def server = JdbcClient.create(PostgresServer.dataSource())
         [APP, READER].each { server.sql("CREATE ROLE $it LOGIN".toString()).update() }
-        createTables('postgres')
+        server.sql("CREATE DATABASE $NAME".toString()).update()
+        createTables(NAME)
     }
 
     static void createTables(String database) {
@@ -33,12 +38,17 @@ class LedgerDatabase {
         owner.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
     }
 
-    static String url(String database = 'postgres', int port = PostgresServer.port) {
+    /** Logs in as the owner of the tables, and not as an app. */
+    static DataSource dataSource() {
+        PostgresServer.dataSource(NAME)
+    }
+
+    static String url(String database = NAME, int port = PostgresServer.port) {
         PostgresServer.url(APP, database, port)
     }
 
     static String readerUrl() {
-        PostgresServer.url(READER)
+        PostgresServer.url(READER, NAME)
     }
 
     /** Each transaction has two sides that add up to zero, each balance is what its entries say, and no payment uses money of another. */

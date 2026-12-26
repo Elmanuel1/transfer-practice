@@ -198,4 +198,4 @@ org.yaml:snakeyaml:2.7=annotationProcessor,compileClasspath,mainPmdAuxClasspath,
 tools.jackson.core:jackson-core:3.1.9=testPmdAuxClasspath,testRuntimeClasspath
 tools.jackson.core:jackson-databind:3.1.9=testPmdAuxClasspath,testRuntimeClasspath
 tools.jackson:jackson-bom:3.1.9=testPmdAuxClasspath,testRuntimeClasspath
-empty=
+empty=ledgerReader,ledgerService
