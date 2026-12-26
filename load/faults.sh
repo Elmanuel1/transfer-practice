@@ -92,6 +92,9 @@ toxiproxy() { curl --silent --show-error --fail --retry 30 --retry-all-errors --
 delay_answers() { toxiproxy POST /ledger/toxics --json '{"name": "late", "type": "latency", "stream": "downstream", "attributes": {"latency": 300}}'; }
 stop_delaying_answers() { toxiproxy DELETE /ledger/toxics/late; }
 
+# An app saved it there, so the apps use this Redis.
+redis_has_a_rate() { [ "$(docker exec "$CACHE" redis-cli -p 56379 EXISTS exchange-rate:USD:EUR)" = 1 ]; }
+
 break_it() {
     case $FAULT in
         none) ;;
@@ -100,7 +103,7 @@ break_it() {
         ledger_reader_killed) kill_app 9091 ;;
         kafka_killed) docker kill "$BROKER" ;;
         debezium_killed) docker kill "$DEBEZIUM" ;;
-        redis_killed) docker kill "$CACHE" ;;
+        redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
         database_killed) docker kill "$SERVER" ;;
         transfer_service_killed) kill_app transfer-service ;;
         transfer_consumer_killed) kill_app transfer-consumer ;;
