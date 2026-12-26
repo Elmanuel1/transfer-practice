@@ -12,7 +12,23 @@ INSERT INTO balances (account_id, currency, starting_balance, balance)
 SELECT 'customer_' || number, currency, 1000000, 1000000
 FROM generate_series(1, 10000) AS number CROSS JOIN (VALUES ('USD'), ('EUR')) AS money (currency);
 INSERT INTO accounts (id, kind) VALUES ('customer_full', 'CUSTOMER');
-INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('customer_full', 'USD', 9999999999999999, 9999999999999999);
+INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('customer_full', 'USD', 0, 0);
+ALTER TABLE balances ADD CONSTRAINT refuses_a_payment CHECK (account_id <> 'customer_full' OR balance = starting_balance);
 
 -- What the callers were told. See callers.js.
-CREATE TABLE told (asked TEXT, client_id TEXT, answered_at BIGINT, took BIGINT, outcome TEXT);
+CREATE TABLE told (asked TEXT, client_id TEXT, sender TEXT, receiver TEXT, answered_at BIGINT, took BIGINT, outcome TEXT);
+-- When the test broke something, in milliseconds.
+CREATE TABLE breaks (broken_at BIGINT);
+-- What the ledger must have for a request that is recorded.
+CREATE TABLE movements_of_a_request (asked TEXT, from_account TEXT, to_account TEXT, amount NUMERIC, currency TEXT);
+INSERT INTO movements_of_a_request
+VALUES ('pay', 'SENDER', 'RECEIVER', 10.00, 'USD'),
+       ('pay', 'SENDER', 'fee_income', 0.10, 'USD'),
+       ('pay_and_exchange', 'SENDER', 'exchange', 10.00, 'USD'),
+       ('pay_and_exchange', 'exchange', 'RECEIVER', 9.00, 'EUR'),
+       ('pay_and_exchange', 'SENDER', 'fee_income', 0.10, 'USD'),
+       ('send', 'SENDER', 'in_transit', 10.00, 'USD'),
+       ('send', 'SENDER', 'fee_income', 0.10, 'USD'),
+       ('deliver', 'in_transit', 'bank_clearing_PARTNER', 10.00, 'USD'),
+       ('return', 'in_transit', 'SENDER', 10.00, 'USD'),
+       ('return', 'fee_income', 'SENDER', 0.10, 'USD');

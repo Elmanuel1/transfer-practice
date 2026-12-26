@@ -9,6 +9,7 @@ DURATION=${DURATION:-20s}
 POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 K6=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 SERVER=ledger-load-postgres
+CLIENTS=ledger-load-k6
 PORT=55432
 OUT=$PWD/build/load
 declare -A pids
@@ -21,61 +22,70 @@ stop_all() {
     status=$?
     [ "$status" = 0 ] || tail -n 30 "$OUT"/*.log || true
     [ "${#pids[@]}" = 0 ] || kill "${pids[@]}" 2> /dev/null || true
-    docker rm -f "$SERVER" > /dev/null 2>&1 || true
+    docker rm -fv "$CLIENTS" "$SERVER" > /dev/null 2>&1 || true
 }
 trap stop_all EXIT
 
 start() { # <app> <port> <user>
+    # The one with its version, and not the plain one or the one with test classes.
+    jar=$(ls "$1"/build/libs/"$1"-*[0-9].jar)
     SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PORT/ledger" SPRING_DATASOURCE_USERNAME=$3 \
-        java -Xmx512m -jar "$1"/build/libs/"$1"-*.jar --spring.grpc.server.port="$2" --management.otlp.metrics.export.enabled=false \
+        java -Xmx512m -jar "$jar" --spring.grpc.server.port="$2" --management.otlp.metrics.export.enabled=false \
         >> "$OUT/$1-$2.log" 2>&1 &
     pids[$2]=$!
     until_true bash -c "echo > /dev/tcp/127.0.0.1/$2"
 }
 
-port_of_writer() {
-    for port in 9190 9191; do
-        if grep 'This instance is' "$OUT/ledger-service-$port.log" | tail -n 1 | grep -q 'This instance is the writer'; then
-            echo "$port"
-            return
-        fi
-    done
-    return 1
+# The process whose connection has the lock.
+writer() {
+    port=$(sql -c "SELECT client_port FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE locktype = 'advisory' AND granted")
+    [ -n "$port" ] && ss -tnpH "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2
 }
+another_writer() { new=$(writer) && [ "$new" != "$1" ]; }
+broken_now() { sql -c "INSERT INTO breaks VALUES ($(date +%s%3N))"; }
 
 kill_the_writer() {
     for _ in 1 2; do
-        port=$(port_of_writer)
-        kill -9 "${pids[$port]}"
-        sleep 5
-        start ledger-service "$port" ledger_service
+        killed=$(writer)
+        broken_now
+        kill -9 "$killed"
+        until_true another_writer "$killed"
+        for port in 9190 9191; do
+            [ "${pids[$port]}" != "$killed" ] || start ledger-service "$port" ledger_service
+        done
+        sleep 3
     done
 }
 
 cut_the_connection() {
     for _ in 1 2 3 4 5; do
-        sql -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted" > /dev/null
+        until_true writer
         sleep 2
+        broken_now
+        cut=$(sql -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted")
+        [ "$cut" = t ] || fail 'no connection was cut'
     done
 }
 
 stop_the_database() {
+    broken_now
     docker kill "$SERVER" > /dev/null
     sleep 10
     docker start "$SERVER" > /dev/null
 }
 
 check() {
-    sql < load/wrong_answers.sql
-    sql < ledger-service/src/testFixtures/resources/wrong_books.sql
+    sql < load/wrong_answers.sql && sql < ledger-service/src/testFixtures/resources/wrong_books.sql
 }
 
 run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks]
-    sql -c 'TRUNCATE told'
+    sql -c 'TRUNCATE told, breaks'
+    duration=$DURATION
+    [ -z "${6:-}" ] || duration=40s
     : > "$OUT/$1.tsv"
-    docker run --rm --network host --memory 2g --user "$(id -u)" -v "$PWD/load:/load:ro" -v "$OUT:/out" \
+    docker run --rm --name "$CLIENTS" --network host --memory 2g --user "$(id -u)" -v "$PWD/load:/load:ro" -v "$OUT:/out" \
         -v "$PWD/ledger-api/src/main/proto:/proto:ro" -e NAME="$1" -e PAYMENTS="$2" -e CALLERS="$3" -e READERS="$4" \
-        -e BAD_REQUESTS="$5" -e DURATION="$DURATION" "$K6" run --quiet --log-format raw --console-output "/out/$1.tsv" /load/callers.js \
+        -e BAD_REQUESTS="$5" -e DURATION="$duration" "$K6" run --quiet --log-format raw --console-output "/out/$1.tsv" /load/callers.js \
         > "$OUT/$1-k6.log" 2>&1 &
     callers=$!
     if [ -n "${6:-}" ]; then
@@ -87,9 +97,10 @@ run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks]
     sql -c 'COPY told FROM STDIN' < "$OUT/$1.tsv"
     [ "$(sql -c "SELECT count(*) > 1000 FROM told WHERE asked <> 'read'")" = t ] || fail "$1 made too few payments to prove anything"
     if [ -n "${6:-}" ]; then
-        [ "$(sql -c 'SELECT max(took) > 200 FROM told')" = t ] || fail "nobody noticed $6"
+        [ "$(sql -c 'SELECT count(*) > 0 FROM breaks')" = t ] || fail "nothing broke in $1"
+        [ -z "$(sql < load/breaks_without_load.sql)" ] || fail "$1 broke something while nobody paid"
     fi
-    problems=$(check)
+    problems=$(check) || fail "the check of $1 did not run"
     [ -z "$problems" ] || fail "$1: $(head -n 20 <<< "$problems")"
     sql -v name="$1" < load/report.sql | tee -a "$OUT/report.md"
 }
@@ -107,7 +118,10 @@ sql < load/setup.sql
 
 for port in 9190 9191; do start ledger-service "$port" ledger_service; done
 for port in 9290 9291; do start ledger-reader "$port" ledger_reader; done
-until_true port_of_writer
+until_true writer
+
+# Not in the report: the first calls are slow, because Java has not compiled the code yet.
+run warm_up through_a_bank "$CALLERS" 100 false
 
 cat > "$OUT/report.md" <<'TABLE'
 | Case | What | Answers | In a second | 95% within, ms | Later than 200 ms | Longest wait, ms | Longest pause, ms |
@@ -119,12 +133,37 @@ for payments in one_currency two_currencies through_a_bank; do
 done
 run without_a_bad_request one_currency 600 0 false
 run with_bad_requests one_currency 600 0 true
-grep -q 'requests were not saved' "$OUT"/ledger-service-*.log || fail 'no batch failed because of a bad request'
+failed_batch=$(grep -ho '[0-9]* requests were not saved' "$OUT"/ledger-service-*.log | cut -d' ' -f1 | sort -n | tail -n 1)
+[ "${failed_batch:-0}" -ge 100 ] || fail "the largest batch with a bad request had ${failed_batch:-0} requests"
 run writer_killed through_a_bank "$CALLERS" 0 false kill_the_writer
 run connection_cut through_a_bank "$CALLERS" 0 false cut_the_connection
 run database_stopped through_a_bank "$CALLERS" 0 false stop_the_database
+[ "$(sql -v name=x < load/report.sql | cut -d'|' -f9)" -ge 10000 ] || fail 'the database did not stop for 10 seconds'
 
-# The check itself must find a payment that is missing, and a wrong balance.
-sql -c "INSERT INTO told VALUES ('pay', 'never_recorded', 0, 0, 'OUTCOME_RECORDED')"
+tee -a "$OUT/report.md" <<NOTES
+
+The largest batch that failed because of a bad request had $failed_batch requests, which were then saved one at a time.
+Each caller waits for its answer before it asks again. So a pause makes at most one answer of each caller late.
+NOTES
+
+# The check itself must find each of these: a lost payment, a wrong amount, a missing fee, one movement too many, and a
+# wrong balance.
+found() { # <problem> <change of the data>
+    sql -c 'TRUNCATE told' -c "INSERT INTO told VALUES ('pay', 'sample', 'customer_1', 'customer_2', 0, 0, 'OUTCOME_RECORDED')"
+    sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'" -c "
+        INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
+        VALUES ('TRANSFER', 'sample', 'customer_1', 'customer_2', 10.00, 'USD', 'USD'), ('TRANSFER', 'sample', 'customer_1', 'fee_income', 0.10, 'USD', 'USD')"
+    [ -z "$(sql < load/wrong_answers.sql)" ] || fail 'the check does not accept a payment that is right'
+    sql -c "$2"
+    [ -n "$(sql < load/wrong_answers.sql)" ] || fail "the check does not find $1"
+}
+found 'a lost payment' "DELETE FROM ledger_transactions WHERE client_id = 'sample'"
+found 'a wrong amount' "UPDATE ledger_transactions SET amount = 1 WHERE client_id = 'sample' AND to_account_id = 'customer_2'"
+found 'a missing fee' "DELETE FROM ledger_transactions WHERE client_id = 'sample' AND to_account_id = 'fee_income'"
+found 'one movement too many' "INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
+    VALUES ('TRANSFER', 'sample', 'in_transit', 'customer_1', 10.00, 'USD', 'USD')"
+sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'"
+[ -z "$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql)" ] || fail 'the check does not accept books that are right'
 sql -c "UPDATE balances SET balance = balance + 1 WHERE account_id = 'customer_1' AND currency = 'USD'"
-[ "$(check | wc -l)" = 2 ] || fail 'the check does not find a wrong answer and a wrong balance'
+[ -n "$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql)" ] || fail 'the check does not find a wrong balance'
+echo 'All answers and balances are right.'

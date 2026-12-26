@@ -2,7 +2,7 @@ import grpc from 'k6/net/grpc';
 import { sleep } from 'k6';
 
 // The apps that call the ledger. Each caller makes one call at a time, and writes a line for each answer:
-// what it asked, the id, when it had the answer, how long that took in milliseconds, and the outcome.
+// what it asked, the id, the sender, the receiver, when it had the answer, how long that took in milliseconds, and the outcome.
 const { NAME, PAYMENTS, CALLERS, READERS, BAD_REQUESTS, DURATION } = __ENV;
 const CUSTOMERS = 10000;
 const GIVE_UP_AFTER = 30000;
@@ -36,64 +36,68 @@ function call(app, method, message) {
   }
 }
 
-function tell(asked, id, started, outcome) {
+function tell(asked, id, sender, receiver, started, outcome) {
   const now = Date.now();
-  console.log([asked, id, now, now - started, outcome].join('\t'));
+  console.log([asked, id, sender, receiver, now, now - started, outcome].join('\t'));
 }
 
 // No answer means the same request again, to the other instance.
-function record(asked, id, request) {
+function record(asked, sender, receiver, request) {
+  const id = `${NAME}_${__VU}_${__ITER}`;
   const started = Date.now();
   while (Date.now() - started < GIVE_UP_AFTER) {
-    const response = call(writers[writer], 'Ledger/Record', { product: 'TRANSFER', client_id: id, [asked]: request });
+    const response = call(writers[writer], 'Ledger/Record', { product: 'TRANSFER', client_id: id, ...request });
     if (response) {
-      tell(asked, id, started, response.answer.outcome);
+      tell(asked, id, sender, receiver, started, response.answer.outcome);
       return;
     }
     writer = 1 - writer;
     sleep(0.05);
   }
-  tell(asked, id, started, 'GAVE_UP');
+  tell(asked, id, sender, receiver, started, 'GAVE_UP');
 }
 
-const customer = () => 1 + Math.floor(Math.random() * CUSTOMERS);
-const transfer = () => `${NAME}_${__VU}_${__ITER}`;
+const customer = () => `customer_${1 + Math.floor(Math.random() * (CUSTOMERS / 2))}`;
+const otherCustomer = () => `customer_${CUSTOMERS / 2 + 1 + Math.floor(Math.random() * (CUSTOMERS / 2))}`;
 
-function pay(receivedAmount, receiverCurrency) {
+// The amounts and the fee are in setup.sql too, with what the ledger must have for each of these.
+function pay(asked, receivedAmount, receiverCurrency) {
   const sender = customer();
-  record('pay', transfer(), {
-    sender_account_id: `customer_${sender}`, sent_amount: '10.00', fee: '0.10', sender_currency: 'USD',
-    receiver_account_id: `customer_${(sender % CUSTOMERS) + 1}`, received_amount: receivedAmount, receiver_currency: receiverCurrency,
-  });
+  const receiver = otherCustomer();
+  record(asked, sender, receiver, { pay: {
+    sender_account_id: sender, sent_amount: '10.00', fee: '0.10', sender_currency: 'USD',
+    receiver_account_id: receiver, received_amount: receivedAmount, receiver_currency: receiverCurrency,
+  } });
 }
 
-export const one_currency = () => pay('10.00', 'USD');
-export const two_currencies = () => pay('9.00', 'EUR');
+export const one_currency = () => pay('pay', '10.00', 'USD');
+export const two_currencies = () => pay('pay_and_exchange', '9.00', 'EUR');
 
 export function through_a_bank() {
-  record('send', transfer(), {
-    sender_account_id: `customer_${customer()}`, sent_amount: '10.00', fee: '0.10', sender_currency: 'USD',
+  const sender = customer();
+  record('send', sender, 'Bob', { send: {
+    sender_account_id: sender, sent_amount: '10.00', fee: '0.10', sender_currency: 'USD',
     receiver_outside: { name: 'Bob', bank: 'Bobs bank', account_number: '0123456789' }, receiver_currency: 'USD', paying_bank: 'PARTNER',
-  });
+  } });
   if (__ITER % 2 === 0) {
-    record('deliver', transfer(), { received_amount: '10.00', receiver_currency: 'USD', paid_by_bank: 'PARTNER' });
+    record('deliver', sender, 'Bob', { deliver: { received_amount: '10.00', receiver_currency: 'USD', paid_by_bank: 'PARTNER' } });
   } else {
-    record('return', transfer(), {});
+    record('return', sender, 'Bob', { return: {} });
   }
 }
 
 export function balances() {
   const started = Date.now();
-  const id = `customer_${customer()}`;
+  const id = customer();
   const found = call(readers[__VU % 2], 'LedgerReader/FindBalances', { account_id: id });
-  tell('read', id, started, found && found.balances.length === 2 ? 'FOUND' : 'NOT_FOUND');
+  tell('read', id, id, id, started, found && found.balances.length === 2 ? 'FOUND' : 'NOT_FOUND');
 }
 
-// Its receiver has the most money that a balance can have, so the database refuses the whole batch.
+// The database refuses a change of this receiver, and so the whole batch. See setup.sql.
 export function bad_request() {
   call(writers[writer], 'Ledger/Record', {
-    product: 'TRANSFER', client_id: `bad_${transfer()}`,
-    pay: { sender_account_id: `customer_${customer()}`, sent_amount: '10.00', fee: '0', sender_currency: 'USD',
+    product: 'TRANSFER', client_id: `bad_${NAME}_${__ITER}`,
+    pay: { sender_account_id: customer(), sent_amount: '10.00', fee: '0', sender_currency: 'USD',
       receiver_account_id: 'customer_full', received_amount: '10.00', receiver_currency: 'USD' },
   });
   sleep(1);
