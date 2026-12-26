@@ -61,6 +61,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .param("products", clientIds.stream().map(id -> id.product().name()).toArray(String[]::new))
                 .param("clientIds", clientIds.stream().map(ClientId::id).toArray(String[]::new))
                 .query(TRANSACTION)
+                .list()
                 .stream()
                 .collect(Collectors.groupingBy(
                         LedgerTransaction::clientId,
