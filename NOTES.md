@@ -128,7 +128,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -173,7 +173,7 @@ most seven rows. All movements of one request go in one batch per table, with on
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
 `Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.Pending` or a
-`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. The `send` of a `ScheduledTransfer` leads to a `Pending` or a `CompletedTransfer` on the payment date, or to a
+`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. On the payment date, the `send` of a `ScheduledTransfer` leads to a `Pending`, or it waits: with `DeliverInside` until it is a `CompletedTransfer`, or with `Return` until it is a
 `CancelledTransfer`, which is final. From `Pending` the bank decides. This is the state once the ledger did what the event asks for:
 
 | State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
@@ -190,12 +190,14 @@ that becomes `ReturnedEarly` waits for nothing, because its money stays held.
 **Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
 status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs
 the job: the row lock and the state let one of them send. The hold makes sure that the money is there on the day.
-Inside, the hold is cancelled and the money moved in one transaction.
+A bank gets the transfer at once. Inside, it waits with `DELIVER`, and `transfer-consumer` cancels the hold and moves the money in one transaction. The job
+leaves out transfers that wait, so it decides only once.
 
 **Limit on the rate change**: a quote that is used at once keeps its price, because it is valid for only 30 seconds.
 The limit is for a scheduled transfer. With a limit, what the receiver gets is not fixed until the payment date. So at
 first it holds only the sender's currency: the amount and the fee. On the day the rate is read before the row is locked. Within
-the limit, the other currency is held for the bank, or both are moved inside. Beyond it, the hold is cancelled. Without
+the limit, the other currency is held for the bank, or the transfer inside waits with `DELIVER` and that price. Beyond it, it waits with `RETURN`, which cancels the hold. No
+later rate changes what was decided. Without
 a rate nothing is sent, and the job tries again. After an outage it uses the rate it finds then, not the one of the
 payment date. The limit still protects the receiver. The transfer then has the price that was used, and its
 quote the price that was promised.
@@ -287,7 +289,8 @@ than 5 seconds is left to the call of the customer that made it.
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
 **Transactions**: `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
-open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one moves its money. `receive` moves none: it saves the event together with what the transfer waits for. The exchange rate is read before it opens. Everything inside the block is saved together or
+open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one moves its money. `receive` moves none: it saves the event together with what the transfer waits for. `sendScheduled` saves the price of the day together with what the transfer waits for, or,
+for a bank, together with the hold of what the receiver gets. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one
 insert that moves no money, so there is nothing to save together with it. The rates do not depend on each other: when some are saved

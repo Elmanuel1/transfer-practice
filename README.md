@@ -120,8 +120,8 @@ table is deployed after that.
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
 transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
 Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. The
-money of a bank event is always moved by `transfer-consumer`. So
-Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests. A transfer that began to wait before the slot existed is
+money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
+Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
 not sent.
 
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
