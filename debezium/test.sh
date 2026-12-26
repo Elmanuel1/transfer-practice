@@ -15,7 +15,7 @@ SECOND_PORT=55433
 TOPIC=transfers.public.transfers
 HEARTBEATS=__debezium-heartbeat.transfers
 OUT=$PWD/build/debezium
-app=
+apps=()
 
 # The server that takes writes.
 SERVER=$FIRST
@@ -40,11 +40,18 @@ case_is() { echo "--- $(date +%T) $*"; }
 stop_all() {
     status=$?
     [ "$status" = 0 ] || { messages; docker logs "$DEBEZIUM" 2>&1 | tail -n 60; tail -n 60 "$OUT"/*.log; } || true
-    [ -z "$app" ] || kill "$app" 2> /dev/null || true
+    [ "${#apps[@]}" = 0 ] || kill "${apps[@]}" 2> /dev/null || true
     docker rm -fv "$DEBEZIUM" "$BROKER" "$FIRST" "$SECOND" > /dev/null 2>&1 || true
     docker volume rm "$SECOND" > /dev/null 2>&1 || true
 }
 trap stop_all EXIT
+
+start_app() { # <app> <database> [setting...]
+    # The one with its version, and not the plain one.
+    SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PORT/$2" SPRING_DATASOURCE_USERNAME=postgres \
+        java -Xmx512m -jar "$(ls "$1"/build/libs/"$1"-*[0-9].jar)" --management.otlp.metrics.export.enabled=false "${@:3}" > "$OUT/$1.log" 2>&1 &
+    apps+=($!)
+}
 
 start_debezium() { # [setting=value of its own...]
     docker rm -f "$DEBEZIUM" > /dev/null 2>&1 || true
@@ -89,8 +96,9 @@ fill_the_log() {
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
-./gradlew --quiet :transfer-consumer:bootJar
+./gradlew --quiet :transfer-consumer:bootJar :ledger-service:bootJar
 docker build --quiet -t transfer-migrations -f flyway/Dockerfile flyway/transfers > /dev/null
+docker build --quiet -t ledger-migrations -f flyway/Dockerfile flyway/ledger > /dev/null
 docker build --quiet -t debezium debezium > /dev/null
 
 docker run -d --name "$FIRST" --network host --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=transfers "$POSTGRES" \
@@ -227,12 +235,20 @@ run_debezium
 until_true was_told during_takeover
 
 case_is 'each transfer that waits is paid once'
-SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" SPRING_DATASOURCE_USERNAME=postgres SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 \
-    java -Xmx512m -jar "$(ls transfer-consumer/build/libs/transfer-consumer-*[0-9].jar)" --retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 \
-    --management.otlp.metrics.export.enabled=false > "$OUT/transfer-consumer.log" 2>&1 &
-app=$!
+ledger() { docker exec -i "$SERVER" psql -h 127.0.0.1 -p "$PORT" -U postgres -d ledger -v ON_ERROR_STOP=1 -qtA "$@"; }
+sql -c 'CREATE DATABASE ledger'
+docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/ledger" -e FLYWAY_USER=postgres ledger-migrations > /dev/null
+ledger <<'SQL'
+INSERT INTO accounts (id, kind) VALUES ('acc_1', 'CUSTOMER'), ('acc_2', 'CUSTOMER');
+INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('acc_1', 'USD', 1000, 1000), ('acc_2', 'USD', 50, 50);
+SQL
+start_app ledger-service ledger
+until_true grep -q 'This instance is the writer' "$OUT/ledger-service.log"
+# It only records, so nothing answers for the reader.
+start_app transfer-consumer transfers --spring.kafka.bootstrap-servers=127.0.0.1:59092 --retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 \
+    --ledger.client.writer-target=static://127.0.0.1:9090 --ledger.client.reader-target=static://127.0.0.1:1
 save paid_at_once
 until_true is_true "SELECT count(*) = 11 AND bool_and(status = 'COMPLETED' AND waiting_for IS NULL) FROM transfers"
-is_true 'SELECT count(*) = 11 AND count(DISTINCT transfer_id) = 11 FROM ledger_transactions' || fail 'the ledger does not have each payment once'
-is_true "SELECT posted_balance = 61 FROM balances WHERE account_id = 'acc_2' AND currency = 'USD'" || fail 'the receiver has another balance'
+[ "$(ledger -c 'SELECT count(*) = 11 AND count(DISTINCT client_id) = 11 FROM ledger_transactions')" = t ] || fail 'the ledger does not have each payment once'
+[ "$(ledger -c "SELECT balance = 61 FROM balances WHERE account_id = 'acc_2'")" = t ] || fail 'the receiver has another balance'
 echo 'All cases passed'

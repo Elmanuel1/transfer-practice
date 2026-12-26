@@ -1,5 +1,6 @@
 package com.example.transfers
 
+import com.example.ledger.LedgerApps
 import com.example.transfers.config.RequestHandler
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -17,10 +18,9 @@ class PermissionsSpec extends Specification {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
+        LedgerApps.useIn(settings)
         PostgresDatabase.useAs('transfer_consumer', settings, [
-                'SELECT ON balances, quotes, transfers',
-                'INSERT ON ledger_transactions, ledger_entries',
-                'UPDATE (posted_balance, held_amount) ON balances',
+                'SELECT ON quotes, transfers',
                 'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
                 // PostgreSQL asks for this to lock a quote. The app never changes one.
                 'UPDATE (id) ON quotes'])
@@ -46,7 +46,7 @@ class PermissionsSpec extends Specification {
 
         then:
         jdbc.sql("SELECT status FROM transfers WHERE id = 'waits'").query(String).single() == 'COMPLETED'
-        jdbc.sql("SELECT posted_balance FROM balances WHERE account_id = 'acc_2' AND currency = 'USD'").query(BigDecimal).single() == 60
+        BothSides.agree(jdbc, LedgerApps.JDBC)
     }
 
     def "it cannot #statement"() {
@@ -59,7 +59,7 @@ class PermissionsSpec extends Specification {
 
         where:
         statement << ['CREATE TABLE copies (id INT)', 'DROP TABLE transfers', 'DELETE FROM transfers', 'UPDATE quotes SET amount = 1',
-                      'UPDATE ledger_entries SET amount = 0', 'TABLE users', 'TABLE exchange_rates',
+                      'TABLE balances', 'TABLE ledger_entries', 'TABLE users', 'TABLE exchange_rates',
                       "INSERT INTO transfers (id) VALUES ('new')"]
     }
 }

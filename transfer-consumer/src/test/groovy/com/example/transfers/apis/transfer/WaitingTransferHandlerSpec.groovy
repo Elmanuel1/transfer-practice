@@ -1,7 +1,11 @@
 package com.example.transfers.apis.transfer
 
+import com.example.ledger.LedgerApps
+import com.example.ledgerclient.clients.LedgerClient
+import com.example.transfers.BothSides
 import com.example.transfers.PostgresDatabase
 import com.example.transfers.Samples
+import com.example.transfers.clients.LedgerRequestMapper
 import com.example.transfers.config.RequestHandler
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
@@ -16,13 +20,15 @@ import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.Transfer
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
-import com.example.transfers.services.accountbalance.AccountBalanceService
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
@@ -41,6 +47,11 @@ class WaitingTransferHandlerSpec extends Specification {
 
     static final Counterparty BEN = new Counterparty.OurAccount('acc_2')
 
+    @DynamicPropertySource
+    static void ledger(DynamicPropertyRegistry settings) {
+        LedgerApps.useIn(settings)
+    }
+
     @Autowired
     RequestHandler handler
 
@@ -54,13 +65,21 @@ class WaitingTransferHandlerSpec extends Specification {
     QuoteService quotes
 
     @Autowired
-    AccountBalanceService balances
+    LedgerClient ledger
+
+    @Autowired
+    JdbcClient jdbc
 
     @Autowired
     Database database
 
     @Autowired
     MeterRegistry registry
+
+    def cleanup() {
+        LedgerApps.booksAreRight()
+        BothSides.agree(jdbc, LedgerApps.JDBC)
+    }
 
     def "it uses the settings of the app"() {
         expect:
@@ -80,6 +99,35 @@ class WaitingTransferHandlerSpec extends Specification {
         then:
         transfers.find(id) instanceof CompletedTransfer
         [usd('acc_1'), usd('acc_2')] == [[before[0][0] - 10.1, before[0][1] - 10.1], [before[1][0] + 10, before[1][1] + 10]]
+    }
+
+    def "when the answer of the ledger got lost, the next message gets it, and the money does not move again"() {
+        given:
+        def id = waiting(BEN) { transferId, quote -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), ago(6)) }
+        ledger.record(id, LedgerRequestMapper.toRequest(transfers.find(id) as WaitingTransfer))
+        def moved = usd('acc_1')
+
+        when:
+        handler.handle(id)
+
+        then:
+        transfers.find(id) instanceof CompletedTransfer
+        usd('acc_1') == moved
+    }
+
+    def "a request that the ledger cannot do keeps waiting, and its message is not tried again"() {
+        given: "a payment that no send came before"
+        def id = waiting { transferId, quote -> new WaitingTransfer.Deliver(new BankTransfer.Pending(transferId, quote, quote.price()), ago(6)) }
+        def errors = registry.get('ledger.calls').tags('call', 'Record', 'result', 'error').counter()
+        def before = [errors.count(), usd('acc_1')]
+
+        when:
+        handler.handle(id)
+
+        then:
+        noExceptionThrown()
+        transfers.find(id) instanceof WaitingTransfer.Deliver
+        [errors.count(), usd('acc_1')] == [before[0] + 1, before[1]]
     }
 
     def "two instances with the same message carry it out once"() {
@@ -249,7 +297,7 @@ class WaitingTransferHandlerSpec extends Specification {
     }
 
     private List<BigDecimal> usd(String account) {
-        balances.findAll(account).find { it.currency() == Currency.USD }.with { [it.posted(), it.available()] }
+        ledger.findBalancesWithPosted(account).find { it.currency() == Currency.USD }.with { [it.posted().get(), it.available()] }
     }
 
     private Timer duration(String request, boolean first) {

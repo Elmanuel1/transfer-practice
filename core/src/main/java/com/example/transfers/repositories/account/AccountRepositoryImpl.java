@@ -1,11 +1,9 @@
 package com.example.transfers.repositories.account;
 
 import com.example.transfers.exception.AccountNotFoundException;
-import com.example.transfers.models.account.Account;
+import com.example.transfers.models.account.AccountRow;
 import com.example.transfers.models.bank.Bank;
-import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.user.User;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,11 +15,7 @@ class AccountRepositoryImpl implements AccountRepository {
     private final JdbcClient jdbc;
 
     @Override
-    public Account findById(String id) {
-        List<Currency> currencies = jdbc.sql("SELECT currency FROM balances WHERE account_id = :id ORDER BY currency")
-                .param("id", id)
-                .query((row, rowNumber) -> Currency.valueOf(row.getString("currency")))
-                .list();
+    public AccountRow findById(String id) {
         return jdbc.sql(
                         """
                         SELECT u.id, u.name, u.street, u.postcode, u.town, u.country, a.bank
@@ -30,7 +24,7 @@ class AccountRepositoryImpl implements AccountRepository {
                         WHERE a.id = :id
                         """)
                 .param("id", id)
-                .query((row, rowNumber) -> new Account(
+                .query((row, rowNumber) -> new AccountRow(
                         id,
                         new User(
                                 row.getString("id"),
@@ -39,8 +33,7 @@ class AccountRepositoryImpl implements AccountRepository {
                                 row.getString("postcode"),
                                 row.getString("town"),
                                 row.getString("country")),
-                        Bank.valueOf(row.getString("bank")),
-                        currencies))
+                        Bank.valueOf(row.getString("bank"))))
                 .optional()
                 .orElseThrow(() -> new AccountNotFoundException(id));
     }

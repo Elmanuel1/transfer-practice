@@ -1,8 +1,8 @@
 package com.example.transfers.repositories.account;
 
-import com.example.transfers.models.account.Account;
+import com.example.transfers.models.account.AccountRow;
 
 public interface AccountRepository {
 
-    Account findById(String id);
+    AccountRow findById(String id);
 }

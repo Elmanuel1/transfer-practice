@@ -4,10 +4,12 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.example.ledger.LedgerApps
 import com.example.transfers.ApiSpecification
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.ApiExceptionHandler
+import com.example.transfers.exception.LedgerDidNotAnswerException
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
@@ -76,31 +78,37 @@ class WaitingTransferApiSpec extends ApiSpecification {
         'SETTLED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
     }
 
-    def "a transfer whose money could not move is saved, and its money moves later, once"() {
+    def "a transfer that the ledger could not save waits, and its money moves later, once"() {
         given:
         def (from, to) = [newAccount(1000), newAccount(0)]
         def quoteId = quote(from, to, 100).body.id
-        jdbc.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
+        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
 
         when:
         def reply = createTransfer(quoteId)
 
-        then: 'the customer gets an error, and the same quote finds the transfer'
-        reply.status == 500
-        def again = createTransfer(quoteId)
-        again.with { [it.status, it.body.status, it.body.failure] } == [201, 'PENDING', null]
+        then: 'the same quote finds the transfer again'
+        reply.with { [it.status, it.body.status, it.body.failure] } == [201, 'PENDING', null]
+        createTransfer(quoteId).body == reply.body
         [balances(from), balances(to)] == [[1000, 1000], [0, 0]]
 
-        when:
-        jdbc.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
-        2.times { transfers.carryOut(again.body.id, Duration.ZERO, Instant.now()) }
+        when: 'transfer-consumer tries again too early'
+        carryOut(reply.body.id)
 
         then:
-        createTransfer(quoteId).body.with { [it.id, it.status] } == [again.body.id, 'COMPLETED']
+        thrown(LedgerDidNotAnswerException)
+        get("/transfers/${reply.body.id}").body.status == 'PENDING'
+
+        when:
+        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
+        2.times { carryOut(reply.body.id) }
+
+        then:
+        createTransfer(quoteId).body.with { [it.id, it.status] } == [reply.body.id, 'COMPLETED']
         [balances(from), balances(to)] == [[899, 899], [100, 100]]
 
         cleanup:
-        jdbc.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
+        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
     }
 
     def "a bank event that comes before the bank was asked is 409 and does not use up its id"() {

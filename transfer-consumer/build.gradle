@@ -18,3 +18,5 @@ dependencies {
 bootRun {
     workingDir = rootDir
 }
+
+apply from: "$rootDir/gradle/ledger-apps.gradle"

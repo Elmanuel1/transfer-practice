@@ -1,6 +1,7 @@
 package com.example.transfers.services.transfer;
 
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.WaitingTransfer;
@@ -14,8 +15,8 @@ public interface TransferService {
     /**
      * Creates the transfer of a quote: moves the money to one of our accounts, or holds it until the bank reports. With a
      * later payment date, it holds the money until that day. A quote gives one transfer: using it again returns that
-     * transfer as it is now, also when it was refused. The transfer is saved before its money moves, so after an error it
-     * can exist, and {@link #carryOut} moves its money later.
+     * transfer as it is now, also when it was refused. The transfer is saved before the ledger is asked. Without an answer
+     * in time it is returned waiting, and {@link #carryOut} asks again later.
      */
     Transfer create(String quoteId, Instant now);
 
@@ -29,9 +30,11 @@ public interface TransferService {
     void sendScheduled(String id, Instant now);
 
     /**
-     * Asks the ledger for what a transfer waits for, once: a second call finds that it is done. Returns the request that got
-     * its answer, or nothing when the transfer did not wait. A first request must be at least minAge old, so that the
-     * call that made it can carry it out itself.
+     * Asks the ledger for what a transfer waits for. Asking twice is safe: the ledger does it once. Returns the request that
+     * got its answer, or nothing when the transfer did not wait, or when the ledger cannot do it and a repeat would not help.
+     * A first request must be at least minAge old, so that the call that made it can carry it out itself.
+     *
+     * @throws LedgerDidNotAnswerException when the ledger has to be asked again
      */
     Optional<WaitingTransfer> carryOut(String id, Duration minAge, Instant now);
 

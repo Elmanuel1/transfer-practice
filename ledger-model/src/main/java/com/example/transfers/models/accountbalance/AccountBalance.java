@@ -45,7 +45,7 @@ public record AccountBalance(AccountBalanceId id, BigDecimal posted, BigDecimal 
         return withPosted(posted.add(amount));
     }
 
-    /** The balance once these are recorded, overdrawn when there is too little money. Those of other balances do not count. */
+    /** The balance once these are recorded. Those of other balances do not count. */
     public AccountBalance afterAll(List<LedgerTransaction> transactions) {
         AccountBalance balance = this;
         for (LedgerTransaction transaction : transactions) {
@@ -59,9 +59,5 @@ public record AccountBalance(AccountBalanceId id, BigDecimal posted, BigDecimal 
             }
         }
         return balance;
-    }
-
-    public boolean isOverdrawn() {
-        return available().signum() < 0;
     }
 }
