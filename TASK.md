@@ -52,12 +52,12 @@ It says what the sender pays and what the receiver gets.
 - A payment of today is sent at exactly the price of the quote, also with a limit on the rate change. So is one for the
   next day whose quote is used just after midnight, while it is still valid.
 - With a later payment date, the money is held on both routes. Status `SCHEDULED`. On the day it goes to the bank
-  (`PENDING`), or moves to our account (`COMPLETED`), at the price of the quote.
+  (`PENDING`), or moves to our account a moment later (`COMPLETED`), at the price of the quote.
 - With a limit on the rate change, a scheduled transfer uses the rate at the moment of sending instead, also when it is
   better. That is on the payment date, or later when the scheduler or the rates were down that day. When the rate fell by
   more than the limit, or the receiver would get less than the smallest unit of the currency, nothing is sent and the
   whole hold is released, also the fee. Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never
-  changes.
+  changes. The rate is decided once. Until the money has moved, the transfer is still `SCHEDULED`, and shows the new price already when it goes to our account.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.

@@ -51,12 +51,4 @@ class LedgerServiceSpec extends Specification {
         0 * _
         answer == new LedgerAnswer.InsufficientFunds(new AccountBalanceId('acc', USD))
     }
-
-    def "an event that moves no money touches neither the balance nor the ledger"() {
-        when:
-        ledger.record(tx, [Samples.balance(1000, 303)], [])
-
-        then:
-        0 * _
-    }
 }

@@ -5,9 +5,11 @@ import com.example.transfers.database.Database
 import com.example.transfers.exception.InsufficientFundsException
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.ledger.LedgerAnswer
+import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.FirstRequest
+import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.accountbalance.AccountBalanceService
@@ -57,6 +59,25 @@ class TransferServiceSpec extends Specification {
         'returned as it is'   | PENDING
         'returned, rejected'  | new BankTransfer.Rejected('tr', PENDING.quote(), PRICE, 'AC01')
         'refused'             | new BankTransfer.Rejected('tr', PENDING.quote(), PRICE, 'AM04')
+    }
+
+    def "on the payment date, a transfer that only waits from now on locks no balance"() {
+        given:
+        def quote = Samples.quote(Samples.order('acc', 300, new Counterparty.OurAccount('other')), PRICE, null)
+        def repository = Stub(TransferRepository) {
+            findById(*_) >> new ScheduledTransfer('tr', quote)
+            findByIdForUpdate(*_) >> new ScheduledTransfer('tr', quote)
+        }
+        def balances = Mock(AccountBalanceService)
+        def ledger = Mock(LedgerService)
+        def transactions = Stub(PlatformTransactionManager) { getTransaction(*_) >> new SimpleTransactionStatus() }
+
+        when:
+        new TransferServiceImpl(repository, balances, Stub(QuoteService), ledger, new Database(transactions)).sendScheduled('tr', Instant.now())
+
+        then:
+        0 * balances._
+        0 * ledger._
     }
 
     def "a later request is never refused: with too little money it fails and keeps waiting"() {
