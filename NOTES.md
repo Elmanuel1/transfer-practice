@@ -118,10 +118,10 @@ R10); the services pass its `tx` along.
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
 receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, omitted_fields, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
-reason_code, exchange_rate, received_amount)`, `bank_events(bank + event_id primary key)`,
+reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app fills it yet. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of

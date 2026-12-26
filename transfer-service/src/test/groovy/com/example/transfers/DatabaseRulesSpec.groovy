@@ -136,69 +136,74 @@ class DatabaseRulesSpec extends ApiSpecification {
         'receiver' | 'receiver_account_id'
     }
 
-    def "a transfer that stays inside, #inside, can wait only for what fits its status"() {
+    def "a transfer #route can wait only for what fits its status"() {
         given:
-        def from = newAccount(1000)
-        def transfer = (inside ? moveMoney(from, newAccount(0), 10) : sendOut(from, 10)).body.id
+        def transfer = newTransfer(route)
 
         expect:
         def accepted = [TransferStatus.values()*.name(), ['PAY', 'SEND', 'DELIVER', 'RETURN']].combinations()
-                .findAll { status, request -> accepts(transfer, [status: status, waiting_for: request, waiting_since: NOW]) }
+                .findAll { status, request -> brokenRule(transfer, [status: status, waiting_for: request, waiting_since: NOW]) == null }
         accepted as Set == allowed as Set
 
         where:
-        inside | allowed
-        true   | [['PENDING', 'PAY'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'DELIVER'], ['SCHEDULED', 'RETURN']]
-        false  | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
+        route            | allowed
+        'inside'         | [['PENDING', 'PAY'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'DELIVER'], ['SCHEDULED', 'RETURN']]
+        'through a bank' | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
     }
 
-    def "a transfer is not accepted with #columns"() {
-        given:
-        def transfer = pendingTransfer(newAccount(1000), 10)
-
+    def "a transfer through a bank with #columns breaks #rule"() {
         expect:
-        !accepts(transfer, columns)
+        brokenRule(newTransfer('through a bank'), columns) == rule
 
         where:
-        columns << [
-                [waiting_for: 'SEND'],
-                [waiting_since: NOW],
-                [waiting_for: 'REFUND', waiting_since: NOW],
-                [waiting_for: '', waiting_since: NOW],
-                [reason_code: 'AC04'],
-                [reason_code: 'AC04', waiting_for: 'DELIVER', waiting_since: NOW]]
+        columns                                                                               | rule
+        [waiting_for: 'SEND']                                                                 | 'waiting_has_a_time'
+        [waiting_since: NOW]                                                                  | 'waiting_has_a_time'
+        [waiting_for: 'REFUND', waiting_since: NOW]                                           | 'waiting_fits_the_status'
+        [waiting_for: '', waiting_since: NOW]                                                 | 'waiting_fits_the_status'
+        [reason_code: 'AC04']                                                                 | 'only_a_failure_has_a_reason'
+        [reason_code: 'AC04', waiting_for: 'DELIVER', waiting_since: NOW]                     | 'only_a_failure_has_a_reason'
+        [reason_code: 'AC04', status: 'SCHEDULED', waiting_for: 'RETURN', waiting_since: NOW] | 'only_a_failure_has_a_reason'
+        [reason_code: 'AC04', waiting_for: 'RETURN', waiting_since: NOW]                      | null
+        [return_received: true, status: 'SETTLED']                                            | 'an_early_return_is_not_forgotten'
+        [return_received: true, status: 'SETTLED', waiting_for: 'RETURN', waiting_since: NOW] | null
     }
 
-    def "the reason of a bank is saved while the money waits to go back"() {
+    def "a payment #route that is rejected because of #reason breaks #rule"() {
         expect:
-        accepts(pendingTransfer(newAccount(1000), 10), [reason_code: 'AC04', waiting_for: 'RETURN', waiting_since: NOW])
-    }
-
-    def "a payment inside can be rejected by us, and not by a bank: #reason"() {
-        given:
-        def transfer = moveMoney(newAccount(1000), newAccount(0), 10).body.id
-
-        expect:
-        accepts(transfer, [status: 'REJECTED', reason_code: reason]) == accepted
+        brokenRule(newTransfer(route), [status: 'REJECTED', reason_code: reason]) == rule
 
         where:
-        reason | accepted
-        'AM04' | true
-        'AB03' | true
-        'AC04' | false
-        null   | false
+        route            | reason | rule
+        'inside'         | 'AM04' | null
+        'inside'         | 'AB03' | null
+        'inside'         | 'AC04' | 'status_fits_the_route'
+        'inside'         | null   | 'status_fits_the_route'
+        'through a bank' | 'AM04' | null
+        'through a bank' | 'AB03' | null
+        'through a bank' | 'AC04' | null
+        'through a bank' | null   | null
+    }
+
+    private String newTransfer(String route) {
+        def from = newAccount(1000)
+        def created = route == 'inside' ? moveMoney(from, newAccount(0), 10) : sendOut(from, 10)
+        assert created.status == 201
+        created.body.id
     }
 
     // Other tests send the scheduled transfers of this database, so nothing stays changed.
-    private boolean accepts(String transfer, Map<String, Object> columns) {
+    private String brokenRule(String transfer, Map<String, Object> columns) {
         def changes = columns.keySet().collect { "$it = :$it" }.join(', ')
         try {
             new TransactionTemplate(transactions).execute { transaction ->
                 transaction.setRollbackOnly()
-                jdbc.sql("UPDATE transfers SET $changes WHERE id = :id".toString()).params(columns + [id: transfer]).update() == 1
+                def changed = jdbc.sql("UPDATE transfers SET $changes WHERE id = :id".toString()).params(columns + [id: transfer]).update()
+                assert changed == 1
             }
-        } catch (DataIntegrityViolationException ignored) {
-            false
+            null
+        } catch (DataIntegrityViolationException refused) {
+            refused.rootCause.serverErrorMessage.constraint
         }
     }
 
