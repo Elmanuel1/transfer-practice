@@ -37,7 +37,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
-| `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
+| `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |

@@ -9,6 +9,7 @@ dependencies {
     implementation project(':ledger-model')
     implementation project(':database')
     implementation project(':ledger-api')
+    implementation project(':metrics')
     implementation libs.spring.boot.starter.grpc.server
     implementation libs.spring.boot.starter.validation
     implementation(libs.spring.boot.starter.jdbc) {
