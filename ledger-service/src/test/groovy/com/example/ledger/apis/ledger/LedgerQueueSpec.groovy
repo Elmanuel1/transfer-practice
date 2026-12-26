@@ -5,9 +5,11 @@ import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Product
+import com.example.transfers.config.Metrics
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.protobuf.services.HealthStatusManager
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
 
 import java.time.Duration
@@ -23,7 +25,8 @@ class LedgerQueueSpec extends Specification {
 
     static final LedgerRequest REQUEST = new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false)
 
-    def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager())
+    def registry = new SimpleMeterRegistry()
+    def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager(), new LedgerMetrics(new Metrics(registry)))
 
     def "10,000 can wait, and the next one fails at once"() {
         given:
@@ -35,6 +38,31 @@ class LedgerQueueSpec extends Specification {
         waiting.every { !it.done }
         queue.poll(Duration.ZERO).all().size() == 500
         !queue.add(REQUEST).done
+    }
+
+    def "the metrics say how many wait, how long they waited, and whether this instance is the writer"() {
+        given:
+        def value = { registry.get(it).gauge().value() }
+
+        expect:
+        value('ledger.writer.active') == 0
+
+        when:
+        queue.open()
+        3.times { queue.add(REQUEST) }
+
+        then:
+        value('ledger.writer.active') == 1
+        value('ledger.queue.size') == 3
+
+        when:
+        queue.poll(Duration.ZERO)
+        queue.close()
+
+        then:
+        registry.get('ledger.queue.duration').timer().count() == 3
+        value('ledger.queue.size') == 0
+        value('ledger.writer.active') == 0
     }
 
     def "a queue that is not open takes nothing, and closing it fails all that wait"() {

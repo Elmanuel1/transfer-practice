@@ -1,8 +1,11 @@
 package com.example.transfers.config;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.TimeGauge;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +26,21 @@ public class Metrics {
     /** The tags are pairs of a name and a value, to tell counters with the same name apart. */
     public Counter counter(String name, String description, String... tags) {
         return Counter.builder(name).description(description).tags(tags).register(registry);
+    }
+
+    /** Times something, with a histogram whose limits are settings of the app. */
+    public Timer timer(String name, String description, String... tags) {
+        return Timer.builder(name).description(description).tags(tags).register(registry);
+    }
+
+    /** Collects sizes, with a histogram whose limits are settings of the app. */
+    public DistributionSummary distribution(String name, String description) {
+        return DistributionSummary.builder(name).description(description).register(registry);
+    }
+
+    /** Sends a value that goes up and down, which is read again each time. */
+    public void value(String name, String description, Supplier<Number> value) {
+        Gauge.builder(name, value).description(description).register(registry);
     }
 
     /** Sends the time since a moment, which is read again each time. */

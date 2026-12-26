@@ -10,6 +10,7 @@ import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -51,7 +52,12 @@ public final class WriterLock implements AutoCloseable {
     /** Asks the database. Once the lock is lost, it stays lost. */
     public boolean isHeld() {
         if (!isLost) {
-            isLost = !Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) open -> open.isValid((int) answerTimeout.toSeconds())));
+            try {
+                isLost = !Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) open -> open.isValid((int) answerTimeout.toSeconds())));
+            } catch (CannotGetJdbcConnectionException _) {
+                // The driver has closed the connection already.
+                isLost = true;
+            }
         }
         return !isLost;
     }

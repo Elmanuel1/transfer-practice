@@ -74,12 +74,14 @@ class WriterSpec extends LedgerSpecification {
         failure { second.record(request) } == Status.Code.UNAVAILABLE
         second.status() == ServingStatus.NOT_SERVING
         second.status('') == ServingStatus.SERVING
+        [first, second]*.writerActive() == [1, 0]
 
         when:
         first.close()
 
         then:
         soon.eventually { assert second.status() == ServingStatus.SERVING }
+        second.writerActive() == 1
         second.record(request).outcome == Outcome.OUTCOME_RECORDED
         balance(alice) == 60
         booksAreRight()
