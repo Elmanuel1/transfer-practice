@@ -394,7 +394,8 @@ class WriterSpec extends LedgerSpecification {
 
         where:
         address << ['localhost:wrong/ledger?password=S3cret', 'localhost:5432?password=S3cret', 'ledger:S3cret@localhost:1/ledger',
-                    'ledger:S3cret@localhost/ledger', 'ledger:S3/S3cret@localhost:1/ledger']
+                    'ledger:S3cret@localhost/ledger', 'ledger:S3/S3cret@localhost:1/ledger',
+                    'localhost:1/ledger:S3cret@ledger', 'localhost:1/ledger%3AS3cret%40ledger', 'ledger%3AS3cret%40localhost:1/ledger']
     }
 
     def "the password of a URL that works is not in the log, with #settings"() {

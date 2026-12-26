@@ -75,10 +75,10 @@ public class WriterConnection extends AbstractDataSource {
         // The detail of an error has the whole row, and so the name and account number of a person.
         properties.setProperty("logServerErrorDetail", "false");
         String url = settings.determineUrl();
-        // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server, and
-        // that name is in its errors.
+        // The driver prefers what the URL says. It takes a user and a password before an @, or before %40, which is an @ too,
+        // for the name of the server or the database, and that name is in its errors.
         Properties used = Driver.parseURL(url, properties);
-        if (used == null || url.matches("jdbc:postgresql://[^/?]*@.*")) {
+        if (used == null || url.matches("jdbc:postgresql:[^?]*(@|%40).*")) {
             throw new DatabaseUrlException();
         }
         List<String> changed = properties.stringPropertyNames().stream()
