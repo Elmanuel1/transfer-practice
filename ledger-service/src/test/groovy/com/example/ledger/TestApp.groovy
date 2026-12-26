@@ -40,6 +40,11 @@ class TestApp implements AutoCloseable {
         QueueLength.of(context)
     }
 
+    /** Those in the queue whose caller has gone, and the writer knows it. */
+    int cancelled() {
+        QueueLength.cancelled(context)
+    }
+
     @Override
     void close() {
         channel.shutdownNow()

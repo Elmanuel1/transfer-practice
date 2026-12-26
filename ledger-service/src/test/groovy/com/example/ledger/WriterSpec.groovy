@@ -225,7 +225,7 @@ class WriterSpec extends LedgerSpecification {
         def others = (1..30).collect { app.later(named("other_$it", bob)) }
         soon.eventually { assert app.waiting() == 31 }
         gone.cancel(true)
-        soon.eventually { assert app.waiting() == 30 }
+        soon.eventually { assert app.cancelled() == 1 }
         row.close()
 
         then:
