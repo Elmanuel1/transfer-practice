@@ -21,14 +21,15 @@ class RestartSpec extends Specification {
     def "a waiting return, the balances and the key survive a restart"() {
         given:
         def order = Samples.order('acc_1', 300)
-        def before = start()
+        def sameDatabase = DatabaseOfItsOwn.create('restarted').collect { name, value -> "--$name=$value".toString() }
+        def before = start(sameDatabase)
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), Instant.now())
         before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'))
         before.close()
 
         when:
-        def after = start()
+        def after = start(sameDatabase)
         after.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'settle', transfer.id(), BankEventType.SETTLED, null))
 
         then:
@@ -41,8 +42,7 @@ class RestartSpec extends Specification {
         after?.close()
     }
 
-    private ConfigurableApplicationContext start() {
-        def sameSchema = SchemaOfItsOwn.settings('restarted').collect { name, value -> "--$name=$value".toString() }
-        SpringApplication.run(TransferServiceApplication, ['--server.port=0', *sameSchema] as String[])
+    private ConfigurableApplicationContext start(List<String> sameDatabase) {
+        SpringApplication.run(TransferServiceApplication, ['--server.port=0', *sameDatabase] as String[])
     }
 }
