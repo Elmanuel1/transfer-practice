@@ -34,6 +34,9 @@ stop_all() {
     docker rm -fv "$CLIENTS" "$FIRST" "$SECOND" > /dev/null 2>&1 || true
     docker volume rm "$SECOND" > /dev/null 2>&1 || true
 }
+# Another run on this machine has the same ports, containers and files, and this one would remove them.
+exec 9> /tmp/ledger-load-test.lock
+flock --nonblock 9 || fail 'another load test runs on this machine'
 trap stop_all EXIT
 
 build() {
