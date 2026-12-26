@@ -25,6 +25,16 @@ The tests need Docker: they start a PostgreSQL and a Redis with Testcontainers.
 
 The apps do not create the tables of their database, so [run its migrations](#the-databases) first.
 
+The three transfer apps need the ledger. On one machine, these are the addresses:
+
+```bash
+export LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:9090
+export LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091
+```
+
+A customer has an account with the same id in both databases. The one of the transfers has the person and the bank, and the one of the ledger
+has the balances.
+
 Run `git config core.hooksPath .githooks` once after cloning.
 
 ## Modules
@@ -34,10 +44,10 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
-| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
-| `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and no app calls it yet |
-| `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. No app does it yet |
-| `core` | The transfer rules, the ledger and the database code. It never runs alone |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service` and `transfer-consumer` call it |
+| `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
+| `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do, although `scheduler` never calls the ledger |
+| `core` | The transfer rules and their database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
 | `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
@@ -97,9 +107,9 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
-| `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
-| `transfer-consumer` | `balances`, `quotes`, `transfers` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
+| `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
+| `transfer-consumer` | `quotes`, `transfers` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
@@ -120,14 +130,16 @@ table is deployed after that.
 
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
 transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
-Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. The
+Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. The
 money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
 not sent.
 
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
 `transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
-[the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed.
+[the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed. A request that the ledger answers with an error is not tried
+again: it waits, and the log has an `ERROR` with the reason. When that was the call of a customer, `transfer-consumer` still asks once itself, gets the same answer,
+and writes a second `ERROR`.
 
 ```bash
 docker build -t debezium debezium
@@ -193,7 +205,7 @@ The order of these steps matters:
    UPDATE transfers SET waiting_for = waiting_for WHERE waiting_for IS NOT NULL;
    ```
 
-Step 3 never pays twice: `transfer-consumer` looks at the transfer first.
+Step 3 never pays twice: `transfer-consumer` looks at the transfer first, and the ledger does each request once.
 
 ### A standby that takes over
 
@@ -218,8 +230,8 @@ After a takeover:
   a new one and gives no error.
 
 `debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
-`transfer-consumer` carries out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations of
-transfers change, and by hand: Actions, Debezium test, Run workflow.
+`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
+change, and by hand: Actions, Debezium test, Run workflow.
 
 ## The load test of the ledger
 

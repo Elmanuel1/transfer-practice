@@ -1,12 +1,13 @@
 package com.example.transfers.services.transfer;
 
+import com.example.ledgerclient.clients.LedgerClient;
+import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.transfers.clients.LedgerRequestMapper;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.InsufficientFundsException;
+import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.exception.RequestTooRecentException;
-import com.example.transfers.models.accountbalance.AccountBalance;
-import com.example.transfers.models.accountbalance.AccountBalanceId;
-import com.example.transfers.models.ledger.LedgerAnswer;
 import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.FirstRequest;
 import com.example.transfers.models.transfer.LedgerRequest;
@@ -17,8 +18,6 @@ import com.example.transfers.models.quote.TransferOrder;
 import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.repositories.transfer.TransferRepository;
-import com.example.transfers.services.accountbalance.AccountBalanceService;
-import com.example.transfers.services.ledger.LedgerService;
 import com.example.transfers.services.quote.QuoteService;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -26,6 +25,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,11 +37,12 @@ class TransferServiceImpl implements TransferService {
 
     // ISO 20022: the sender has less than the amount.
     private static final String INSUFFICIENT_FUNDS = "AM04";
+    // ISO 20022: given up because our own system did not do it in time.
+    private static final String CLOSED = "AB03";
 
     private final TransferRepository transfers;
-    private final AccountBalanceService balances;
     private final QuoteService quotes;
-    private final LedgerService ledger;
+    private final LedgerClient ledger;
     private final Database database;
 
     @Override
@@ -57,16 +58,16 @@ class TransferServiceImpl implements TransferService {
                 return first;
             });
         });
-        if (!saved.id().equals(id)) {
+        if (!(saved instanceof FirstRequest first) || !saved.id().equals(id)) {
             return saved;
         }
         log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
-        // The transfer is saved. When this fails, it keeps waiting, and transfer-consumer asks the ledger again.
-        Transfer transfer =
-                askLedger(id, now).map(AnsweredTransfer::after).orElseGet(() -> transfers.findById(id));
+        // The transfer is saved. Without an answer it keeps waiting, and transfer-consumer asks the ledger again.
+        LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(first));
+        Transfer transfer = save(first, answer, now).orElseGet(() -> transfers.findById(id));
         if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
-            throw insufficientFunds(new AccountBalanceId(
-                    transfer.order().accountId(), transfer.order().currency()));
+            throw new InsufficientFundsException(
+                    transfer.order().accountId(), transfer.order().currency().name());
         }
         return transfer;
     }
@@ -90,9 +91,6 @@ class TransferServiceImpl implements TransferService {
             }
             TransferOutcome<?> outcome = scheduled.send(rate, now);
             transfers.update(tx, outcome.transfer());
-            if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
-                throw insufficientFunds(missing.balance());
-            }
             Object next = outcome.transfer() instanceof WaitingTransfer waiting ? waiting.request() : outcome.transfer().status();
             log.atInfo().addKeyValue("transfer_id", id).log(
                     "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
@@ -109,10 +107,14 @@ class TransferServiceImpl implements TransferService {
         if (seen instanceof FirstRequest first && first.since().plus(minAge).isAfter(now)) {
             throw new RequestTooRecentException(id);
         }
-        if (!(seen instanceof WaitingTransfer)) {
+        if (!(seen instanceof WaitingTransfer waiting)) {
             return Optional.empty();
         }
-        return askLedger(id, now).map(AnsweredTransfer::before);
+        LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(waiting));
+        if (answer instanceof LedgerAnswer.NoAnswer(String cause)) {
+            throw new LedgerDidNotAnswerException(id, cause);
+        }
+        return save(waiting, answer, now).map(saved -> waiting);
     }
 
     @Override
@@ -135,38 +137,42 @@ class TransferServiceImpl implements TransferService {
         transfers.update(tx, transfer);
     }
 
-    private Optional<AnsweredTransfer> askLedger(String id, Instant now) {
+    /** Returns what the transfer became, or nothing when it keeps waiting, or got its answer from another call. */
+    private Optional<Transfer> save(WaitingTransfer asked, LedgerAnswer answer, Instant now) {
+        return switch (answer) {
+            case LedgerAnswer.Recorded ignored ->
+                saveIfStillWaiting(asked, waiting -> waiting.recorded(now).transfer());
+            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
+                saveIfStillWaiting(asked, ignored -> first.refused(switch (reason) {
+                            case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
+                            case CLOSED -> CLOSED;
+                        })
+                        .transfer());
+            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) -> keepWaiting(asked, reason.name());
+            case LedgerAnswer.Error(String reason) -> keepWaiting(asked, reason);
+            case LedgerAnswer.NoAnswer ignored -> Optional.empty();
+        };
+    }
+
+    private Optional<Transfer> saveIfStillWaiting(WaitingTransfer asked, Function<WaitingTransfer, Transfer> change) {
         return database.inTransaction(tx -> {
-            // A bank event, or another instance, may have changed it while this one waited for the lock.
-            if (!(transfers.findByIdForUpdate(tx, id) instanceof WaitingTransfer waiting)) {
+            // Another call may have saved the answer already. A return that came during the call is in the row, and is kept.
+            if (!(transfers.findByIdForUpdate(tx, asked.id()) instanceof WaitingTransfer waiting)
+                    || waiting.request() != asked.request()) {
                 return Optional.empty();
             }
-            TransferOutcome<?> recorded = waiting.recorded(now);
-            Transfer after = switch (record(tx, recorded)) {
-                case LedgerAnswer.Recorded ignored -> recorded.transfer();
-                case LedgerAnswer.InsufficientFunds ignored when waiting instanceof FirstRequest first ->
-                    first.refused(INSUFFICIENT_FUNDS).transfer();
-                case LedgerAnswer.InsufficientFunds missing -> throw insufficientFunds(missing.balance());
-            };
+            Transfer after = change.apply(waiting);
             transfers.update(tx, after);
-            log.atInfo().addKeyValue("transfer_id", id).log(
-                    "{} of transfer {} got its answer, the transfer is {}", waiting.request(), id, after.status());
-            return Optional.of(new AnsweredTransfer(waiting, after));
+            log.atInfo().addKeyValue("transfer_id", asked.id()).log(
+                    "{} of transfer {} got its answer, the transfer is {}", asked.request(), asked.id(), after.status());
+            return Optional.of(after);
         });
     }
 
-    private LedgerAnswer record(DbTransaction tx, TransferOutcome<?> outcome) {
-        // Without this, a change that moves nothing would wait for balances that others use.
-        if (outcome.ledgerTransactions().isEmpty()) {
-            return new LedgerAnswer.Recorded();
-        }
-        List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().accountBalances());
-        return ledger.record(tx, locked, outcome.ledgerTransactions());
+    // The ledger gives the same answer to a repeat, so a person has to look.
+    private static Optional<Transfer> keepWaiting(WaitingTransfer asked, String reason) {
+        log.atError().addKeyValue("transfer_id", asked.id()).log(
+                "The ledger cannot do {} of transfer {}, which keeps waiting: {}", asked.request(), asked.id(), reason);
+        return Optional.empty();
     }
-
-    private static InsufficientFundsException insufficientFunds(AccountBalanceId balance) {
-        return new InsufficientFundsException(balance.accountId(), balance.currency().name());
-    }
-
-    private record AnsweredTransfer(WaitingTransfer before, Transfer after) {}
 }

@@ -18,45 +18,12 @@ class DatabaseRulesSpec extends ApiSpecification {
     @Autowired
     PlatformTransactionManager transactions
 
-    def "every bank and currency has the accounts that a transfer needs"() {
-        expect:
-        jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER'").query(String).set() ==
-                Currency.values().collectMany { currency ->
-                    ["fee_income_$currency", "exchange_$currency", "in_transit_$currency"] +
-                            Bank.values().collect { "bank_clearing_${it}_$currency" }
-                }*.toString() as Set
-    }
-
     def "a message about a transfer has its id and what it waits for, and nothing else"() {
         expect:
         jdbc.sql('SELECT pubname, tablename, attnames::text AS columns, rowfilter FROM pg_publication_tables').query().listOfRows()*.values()*.toList() ==
                 [['waiting_transfers', 'transfers', '{id,waiting_for}', null]]
         jdbc.sql('SELECT pubinsert, pubupdate, pubdelete, pubtruncate, puballtables FROM pg_publication').query().singleRow().values().toList() ==
                 [true, true, false, false, false]
-    }
-
-    def "a settlement belongs to the hold of its own transfer"() {
-        given:
-        def account = newAccount(1000)
-        def (one, other) = [pendingTransfer(account, 10), pendingTransfer(account, 10)]
-
-        when:
-        addToLedger("$one:POST", one, 'POST', "$other:HOLD")
-
-        then:
-        thrown(DataIntegrityViolationException)
-    }
-
-    def "a settlement resolves a hold and nothing else"() {
-        given:
-        def transfer = pendingTransfer(newAccount(1000), 10)
-        bankEvent(transfer, 'SETTLED')
-
-        when:
-        addToLedger("$transfer:CANCEL", transfer, 'CANCEL', "$transfer:POST")
-
-        then:
-        thrown(DataIntegrityViolationException)
     }
 
     def "a transfer that is #status cannot take the other route"() {
@@ -75,14 +42,6 @@ class DatabaseRulesSpec extends ApiSpecification {
         true   | 'PENDING'
         true   | 'SETTLED'
         false  | 'COMPLETED'
-    }
-
-    def "an account of our own cannot store a balance"() {
-        when:
-        addBalance('fee_income_USD', 0, 'USD')
-
-        then:
-        thrown(DataIntegrityViolationException)
     }
 
     def "a customer account has a user"() {
@@ -214,10 +173,5 @@ class DatabaseRulesSpec extends ApiSpecification {
             // Some refusals have no name, such as an empty value where one is needed.
             refused.rootCause.serverErrorMessage.with { it.constraint ?: it.message }
         }
-    }
-
-    private void addToLedger(String id, String transfer, String kind, String resolves) {
-        jdbc.sql('INSERT INTO ledger_transactions (id, transfer_id, kind, resolves_id) VALUES (?, ?, ?, ?)')
-                .params(id.toString(), transfer, kind, resolves.toString()).update()
     }
 }

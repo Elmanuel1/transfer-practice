@@ -48,7 +48,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         expect:
         [balances(from), balances(to)] == [[1000, 899], [0, 0]]
-        get("/accounts/$from/ledger").body == []
+        get("/accounts/$from/ledger").body*.amount == [-1, -100]
 
         when:
         2.times { sendAndCarryOut(id) }
@@ -56,7 +56,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
         [balances(from), balances(to)] == [[899, 899], [received, received]]
-        get("/accounts/$from/ledger").body*.amount == [-101]
+        get("/accounts/$from/ledger").body*.amount == [-1, -100]
 
         where:
         currency | received
@@ -143,7 +143,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         then:
         balances(account) == [balance, balance]
-        clearing(id) == cleared
+        sentToTheBank(id) == cleared
 
         where:
         event      | balance | cleared
@@ -312,11 +312,6 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         createQuote(body + [maxRateChangePercent: 5.0], 'limit').body == first
         createQuote(body, 'limit').status == 422
         createQuote(body + [maxRateChangePercent: 6], 'limit').status == 422
-    }
-
-    private BigDecimal clearing(String id) {
-        jdbc.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                    WHERE t.transfer_id = ? AND t.kind = 'POST' AND e.account_id = 'bank_clearing_PARTNER_EUR\'''').param(id).query(BigDecimal).single()
     }
 
     private String scheduled(String from, Map to, Map more = [:]) {

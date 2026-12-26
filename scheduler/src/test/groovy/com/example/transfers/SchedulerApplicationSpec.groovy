@@ -1,10 +1,14 @@
 package com.example.transfers
 
+import com.example.ledger.LedgerApps
 import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
@@ -15,6 +19,14 @@ import static com.example.transfers.models.quote.TransferOrder.dayOf
 
 @SpringBootTest(properties = 'transfers.send-due-every=100ms')
 class SchedulerApplicationSpec extends Specification {
+
+    @DynamicPropertySource
+    static void ledger(DynamicPropertyRegistry settings) {
+        LedgerApps.useIn(settings)
+    }
+
+    @Autowired
+    JdbcClient jdbc
 
     @Autowired
     QuoteService quotes
@@ -34,6 +46,7 @@ class SchedulerApplicationSpec extends Specification {
             assert transfers.find(due).status() == TransferStatus.PENDING
         }
         transfers.find(later).status() == TransferStatus.SCHEDULED
+        BothSides.agree(jdbc, LedgerApps.JDBC)
     }
 
     private String scheduled(Instant createdAt, Instant paidAt) {
