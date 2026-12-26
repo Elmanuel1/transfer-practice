@@ -11,6 +11,7 @@ import spock.lang.AutoCleanup
 import spock.lang.Specification
 
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 class JobRunnerSpec extends Specification {
@@ -82,16 +83,23 @@ class JobRunnerSpec extends Specification {
     }
 
     def "a run that takes longer than the lease keeps it, and no other copy starts"() {
-        given:
+        given: "a lease that a short pause of the computer does not end"
         def redis = connected(realRedis())
-        def every = Duration.ofMillis(500)
-        def slow = new JobRunner(redis, new Metrics(registry), job(name, every, WithoutRedis.SKIP) { runs.incrementAndGet(); sleep(1500) })
+        def every = Duration.ofSeconds(2)
+        def started = new CountDownLatch(1)
+        def end = new CountDownLatch(1)
+        def slow = new JobRunner(redis, new Metrics(registry), job(name, every, WithoutRedis.SKIP) {
+            runs.incrementAndGet()
+            started.countDown()
+            end.await()
+        })
         def other = copy(redis, name, every)
 
         when:
         def running = Thread.start { slow.run() }
-        sleep(200)
-        5.times { other.run(); sleep(200) }
+        started.await()
+        5.times { sleep(500); other.run() }
+        end.countDown()
         running.join()
 
         then:
@@ -100,7 +108,7 @@ class JobRunnerSpec extends Specification {
         lostRenewals() == 0
 
         when: "it is not renewed after the run"
-        sleep(500)
+        sleep(2000)
         other.run()
 
         then:
