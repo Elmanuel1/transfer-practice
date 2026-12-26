@@ -5,7 +5,7 @@ A guide to the code: what to read first, then questions about the design with th
 ## Reading order
 
 Paths are under `src/main/java/com/example/transfers/` of the module `core` unless they say otherwise. `apis/` and
-`exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`,
+`exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`, `WaitingTransferHandler` in `transfer-consumer`,
 and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `LedgerTransaction` and `LedgerEntry` are in
 `ledger-model`. `Database` and `DbTransaction` are in `database`.
 
@@ -22,12 +22,12 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `Led
 6. `models/transfer/TransferOutcome.java`: the result of a step: the transfer and its ledger
    transactions.
 7. `database/Database.java`, `DbTransaction.java`: the transaction block, and the proof that one is open.
-8. `services/ledger/LedgerServiceImpl.java`: record: save each locked balance, insert the
+8. `services/ledger/LedgerServiceImpl.java`: record: refuse when a balance would be overdrawn, else save each locked balance, insert the
    transactions and their entries in one batch per table.
 9. `services/quote/QuoteServiceImpl.java`: check the key, price the order, insert the quote. The settings are in
    `models/quote/TransferRules.java`, and the rate comes from
    `services/exchangerate/`.
-10. `services/transfer/TransferServiceImpl.java`: create from a quote, and send a scheduled one.
+10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, and carry out what a transfer waits for.
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, applied to its transfer once.
 11. `models/ledger/TransferMovement.java`: the ledger entries of every step.
 12. `repositories/`: one interface per entity, with its SQL in the `Impl`; a ledger transaction is saved with its

@@ -1,0 +1,20 @@
+// The app that carries out what a transfer waits for, when a message says that it waits. It has no web server.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':core')
+    implementation project(':retries')
+    implementation libs.spring.boot.starter
+    implementation libs.spring.boot.starter.validation
+
+    testImplementation testFixtures(project(':core'))
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.jdbc.test
+}
+
+bootRun {
+    workingDir = rootDir
+}

@@ -2,17 +2,25 @@ package com.example.transfers.services.transfer;
 
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.exception.InsufficientFundsException;
+import com.example.transfers.exception.RequestTooRecentException;
 import com.example.transfers.models.accountbalance.AccountBalance;
+import com.example.transfers.models.accountbalance.AccountBalanceId;
+import com.example.transfers.models.ledger.LedgerAnswer;
+import com.example.transfers.models.transfer.FirstRequest;
+import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
 import com.example.transfers.models.transfer.TransferOutcome;
+import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.repositories.transfer.TransferRepository;
 import com.example.transfers.services.accountbalance.AccountBalanceService;
 import com.example.transfers.services.ledger.LedgerService;
 import com.example.transfers.services.quote.QuoteService;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +33,9 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 class TransferServiceImpl implements TransferService {
+
+    // ISO 20022: the sender has less than the amount.
+    private static final String INSUFFICIENT_FUNDS = "AM04";
 
     private final TransferRepository transfers;
     private final AccountBalanceService balances;
@@ -82,6 +93,39 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
+    public Optional<WaitingTransfer> carryOut(String id, Duration minAge, Instant now) {
+        Transfer seen = transfers.findById(id);
+        if (seen instanceof FirstRequest first && first.since().plus(minAge).isAfter(now)) {
+            throw new RequestTooRecentException(id);
+        }
+        if (!(seen instanceof WaitingTransfer)) {
+            return Optional.empty();
+        }
+        return database.inTransaction(tx -> {
+            // A bank event, or another instance, may have changed it while this one waited for the lock.
+            if (!(transfers.findByIdForUpdate(tx, id) instanceof WaitingTransfer waiting)) {
+                return Optional.empty();
+            }
+            TransferOutcome<?> recorded = waiting.recorded(now);
+            Transfer after = switch (record(tx, recorded)) {
+                case LedgerAnswer.Recorded ignored -> recorded.transfer();
+                case LedgerAnswer.InsufficientFunds ignored when waiting instanceof FirstRequest first ->
+                    first.refused(INSUFFICIENT_FUNDS).transfer();
+                case LedgerAnswer.InsufficientFunds missing -> throw insufficientFunds(missing.balance());
+            };
+            transfers.update(tx, after);
+            log.atInfo().addKeyValue("transfer_id", id).log(
+                    "{} of transfer {} got its answer, the transfer is {}", waiting.request(), id, after.status());
+            return Optional.of(waiting);
+        });
+    }
+
+    @Override
+    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
+        return transfers.findOldestWaitingSince(request);
+    }
+
+    @Override
     public Transfer find(String id) {
         return transfers.findById(id);
     }
@@ -98,7 +142,17 @@ class TransferServiceImpl implements TransferService {
     }
 
     private void moveMoney(DbTransaction tx, TransferOutcome<?> outcome) {
+        if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
+            throw insufficientFunds(missing.balance());
+        }
+    }
+
+    private LedgerAnswer record(DbTransaction tx, TransferOutcome<?> outcome) {
         List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().accountBalances());
-        ledger.record(tx, locked, outcome.ledgerTransactions());
+        return ledger.record(tx, locked, outcome.ledgerTransactions());
+    }
+
+    private static InsufficientFundsException insufficientFunds(AccountBalanceId balance) {
+        return new InsufficientFundsException(balance.accountId(), balance.currency().name());
     }
 }

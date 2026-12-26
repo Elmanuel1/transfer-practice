@@ -3,9 +3,12 @@ package com.example.transfers.repositories.transfer;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.TransferNotFoundException;
 import com.example.transfers.models.quote.QuoteRow;
+import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferRow;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -89,6 +92,21 @@ class TransferRepositoryImpl implements TransferRepository {
                 .param("day", day)
                 .query((row, rowNumber) -> row.getString("id"))
                 .list();
+    }
+
+    @Override
+    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
+        return jdbc.sql(
+                        """
+                        SELECT waiting_since FROM transfers
+                        WHERE waiting_for = :request
+                        ORDER BY waiting_since
+                        LIMIT 1
+                        """)
+                .param("request", request.name())
+                .query((row, rowNumber) ->
+                        row.getObject("waiting_since", OffsetDateTime.class).toInstant())
+                .optional();
     }
 
     private Transfer findOne(String sql, String id) {
