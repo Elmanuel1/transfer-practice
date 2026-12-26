@@ -9,7 +9,7 @@ CLIENTS=ledger-load-k6
 FIRST_PORT=55432
 SECOND_PORT=55433
 OUT=$PWD/build/load
-declare -A pids
+declare -A pids=()
 
 # The server that takes writes.
 SERVER=$FIRST
