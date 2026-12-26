@@ -184,7 +184,7 @@ fill_the_log
 until_true is_true "SELECT wal_status = 'lost' FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
 start_debezium
 until_debezium_fails
-docker logs "$DEBEZIUM" 2>&1 | grep -q 'has been invalidated' || fail 'Debezium does not say that its slot is lost'
+grep -q 'has been invalidated' <<< "$(docker logs "$DEBEZIUM" 2>&1)" || fail 'Debezium does not say that its slot is lost'
 sql -c "SELECT pg_drop_replication_slot('waiting_transfers')" > /dev/null
 run_debezium
 save after_lost
