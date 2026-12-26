@@ -12,6 +12,9 @@ public sealed interface LedgerAnswer {
     /** The request is wrong, or not possible now. Nothing changed, and a person has to look at it. */
     record Error(String reason) implements LedgerAnswer {}
 
+    /** Only when the ledger is asked to confirm: it does not have the request, and did not close it. */
+    record Missing() implements LedgerAnswer {}
+
     /** Nobody knows whether the money moved. The same request can be sent again. */
     record NoAnswer(String cause) implements LedgerAnswer {}
 

@@ -54,6 +54,11 @@ class FakeLedger implements AutoCloseable {
                     void record(RecordRequest request, StreamObserver<RecordResponse> caller) {
                         reply(request, caller)
                     }
+
+                    @Override
+                    void confirm(ConfirmRequest request, StreamObserver<ConfirmResponse> caller) {
+                        reply(request, caller)
+                    }
                 })
                 .addService(new LedgerReaderGrpc.LedgerReaderImplBase() {
                     @Override

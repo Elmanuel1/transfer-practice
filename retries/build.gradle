@@ -1,7 +1,9 @@
-// Carries out the requests of an app that wait for an answer, and tries again. The app only writes a RequestHandler.
+// Carries out the requests of an app that wait for an answer, and tries again. The app only writes a RequestHandler. An app with a
+// ConfirmHandler also asks what became of the requests that wait for long.
 
 dependencies {
     api project(':metrics')
+    implementation project(':jobs')
     api libs.spring.boot.starter.kafka
     implementation libs.spring.boot.starter.jackson
     implementation libs.spring.boot.starter.validation

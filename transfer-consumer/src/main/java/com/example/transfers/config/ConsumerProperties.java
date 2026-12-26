@@ -15,4 +15,5 @@ import org.springframework.validation.annotation.Validated;
 public record ConsumerProperties(
         @NotBlank String topic,
         @NotEmpty List<@DurationMin(seconds = 1) Duration> retryDelays,
-        @NotNull @DurationMin Duration firstRequestMinAge) {}
+        @NotNull @DurationMin Duration firstRequestMinAge,
+        @NotNull @DurationMin(minutes = 1) Duration firstRequestMaxAge) {}

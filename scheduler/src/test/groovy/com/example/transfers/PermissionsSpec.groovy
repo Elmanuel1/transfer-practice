@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 // The permissions that README.md lists for this app are enough, and allow nothing else.
 @DirtiesContext
-// It never asks the ledger.
+// The ledger is down here, and the app does its other work all the same.
 @SpringBootTest(properties = ['transfers.send-due-every=100ms', 'ledger.client.writer-target=static://127.0.0.1:1', 'ledger.client.reader-target=static://127.0.0.1:1'])
 class PermissionsSpec extends Specification {
 

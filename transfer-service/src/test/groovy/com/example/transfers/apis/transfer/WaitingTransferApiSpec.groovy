@@ -206,14 +206,14 @@ class WaitingTransferApiSpec extends ApiSpecification {
         balances(account) == held
 
         when:
-        transfers.carryOut(id, Duration.ZERO, Instant.now())
+        transfers.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
 
         then:
         transfers.find(id).with { [it.status().name(), it.request().name()] } == ['SETTLED', 'RETURN']
         balances(account) == [held[1], held[1]]
 
         when:
-        transfers.carryOut(id, Duration.ZERO, Instant.now())
+        transfers.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
 
         then:
         get("/transfers/$id").body.with { [it.status, it.failure.code] } == ['RETURNED', 'AC04']

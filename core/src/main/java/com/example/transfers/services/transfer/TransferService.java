@@ -1,5 +1,7 @@
 package com.example.transfers.services.transfer;
 
+import com.example.ledgerclient.exception.LedgerUnavailableException;
+import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.models.transfer.LedgerRequest;
@@ -8,6 +10,7 @@ import com.example.transfers.models.transfer.WaitingTransfer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface TransferService {
@@ -30,13 +33,32 @@ public interface TransferService {
     void sendScheduled(String id, Instant now);
 
     /**
-     * Asks the ledger for what a transfer waits for. Asking twice is safe: the ledger does it once. Returns the request that
-     * got its answer, or nothing when the transfer did not wait, or when the ledger cannot do it and a repeat would not help.
-     * A first request must be at least minAge old, so that the call that made it can carry it out itself.
+     * Asks the ledger for what a transfer waits for, and returns the request that got its final answer. A first request
+     * younger than minAge is left to the call that made it, and one older than maxAge to {@link #confirm}.
      *
      * @throws LedgerDidNotAnswerException when the ledger has to be asked again
      */
-    Optional<WaitingTransfer> carryOut(String id, Duration minAge, Instant now);
+    Optional<WaitingTransfer> carryOut(String id, Duration minAge, Duration maxAge, Instant now);
+
+    /** The transfers that have waited since before this moment, in the order of their ids, from the one after this id. */
+    List<WaitingTransfer> findWaiting(Instant since, String afterId, int size);
+
+    /**
+     * Asks what the ledger has for these transfers, and returns its answer for each transfer id. It closes a first request from
+     * before closeBefore that it does not have: that one can never take money any more.
+     *
+     * @throws LedgerUnavailableException when the ledger does not answer
+     */
+    Map<String, LedgerAnswer> confirm(List<WaitingTransfer> waiting, Instant closeBefore);
+
+    /**
+     * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
+     * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
+     */
+    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant now);
+
+    /** How many wait for this request since before the moment that counts for it. */
+    int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore);
 
     /** Since when the transfer that waits longest for this request does so. */
     Optional<Instant> findOldestWaitingSince(LedgerRequest request);

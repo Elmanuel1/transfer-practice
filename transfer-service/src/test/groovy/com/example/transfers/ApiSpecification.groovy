@@ -130,7 +130,7 @@ abstract class ApiSpecification extends Specification {
 
     // An early return waits for two requests, one after the other.
     void carryOut(String transferId) {
-        while (transfers.carryOut(transferId, Duration.ZERO, Instant.now()).present) { }
+        while (transfers.carryOut(transferId, Duration.ZERO, Duration.ofDays(1), Instant.now()).present) { }
     }
 
     /** What the transfer moved in the ledger, in order: from, to, the amount and its currency. */
