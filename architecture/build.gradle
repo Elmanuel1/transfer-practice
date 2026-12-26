@@ -11,6 +11,7 @@ dependencies {
     testImplementation project(':exchange-rates')
     testImplementation project(':metrics')
     testImplementation project(':jobs')
+    testImplementation project(':retries')
     testImplementation project(':cache')
     testImplementation libs.archunit
 }
