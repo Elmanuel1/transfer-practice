@@ -46,7 +46,7 @@ class MetricsSpec extends LedgerSpecification {
 
         then:
         answer.outcome == Outcome.OUTCOME_RECORDED
-        counted() > before
+        new PollingConditions(timeout: 5).eventually { assert counted() > before }
         registry.get('ledger.writer.active').gauge().value() == 1
         ['ledger.queue.duration', 'ledger.save.duration'].every { registry.get(it).timers().every { it.takeSnapshot().histogramCounts().length == 13 } }
         with(registry.get('ledger.batch.size').summary()) {

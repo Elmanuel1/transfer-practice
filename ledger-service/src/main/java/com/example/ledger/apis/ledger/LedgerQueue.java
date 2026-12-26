@@ -1,8 +1,8 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.config.WriterSizes;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.exception.UnansweredException.UnansweredReason;
-import com.example.ledger.config.WriterSizes;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRequest;

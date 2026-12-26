@@ -29,47 +29,47 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
 
     @Override
     public void accept(@Nullable LedgerAnswer answer, @Nullable Throwable failure) {
+        // Asked first, because gRPC cancels the call also when its answer is sent.
+        boolean callerGone = call.isCancelled();
         try {
             if (answer != null) {
-                send(answer);
+                send(answer, callerGone);
                 return;
             }
             // The future wraps what a step of it threw.
             Throwable cause = failure == null ? null : failure.getCause();
             if (cause instanceof WrongRequestException wrong) {
-                send(new LedgerAnswer.Wrong(wrong));
+                send(new LedgerAnswer.Wrong(wrong), callerGone);
                 return;
             }
-            if (cause instanceof UnansweredException unanswered) {
-                countUnanswered(unanswered.getReason());
-                response.onError(cause);
-                return;
+            if (!(cause instanceof UnansweredException)) {
+                log.error("A call failed", failure);
             }
-            log.error("A call failed", failure);
-            countUnanswered(UnansweredReason.FAILED);
             response.onError(cause);
+            countUnanswered(cause instanceof UnansweredException unanswered ? unanswered.getReason() : UnansweredReason.FAILED, callerGone);
         } catch (RuntimeException | Error broken) {
             // The future of the call would keep this to itself, and the caller would wait until its deadline.
             try {
-                countUnanswered(UnansweredReason.FAILED);
                 response.onError(new UnansweredException(UnansweredReason.FAILED));
             } finally {
                 log.error("An answer was not sent", broken);
+                countUnanswered(UnansweredReason.FAILED, callerGone);
             }
         }
     }
 
-    private void send(LedgerAnswer ledgerAnswer) {
+    // Counts after the caller has its answer, so that a failure in between is not counted twice.
+    private void send(LedgerAnswer ledgerAnswer, boolean callerGone) {
         Answer answer = AnswerMapper.toAnswer(ledgerAnswer);
-        metrics.answered(request, answer);
-        if (call.isCancelled()) {
-            metrics.unanswered(UnansweredReason.CALLER_GONE);
-        }
         response.onNext(RecordResponse.newBuilder().setAnswer(answer).build());
         response.onCompleted();
+        metrics.answered(request, answer);
+        if (callerGone) {
+            metrics.unanswered(UnansweredReason.CALLER_GONE);
+        }
     }
 
-    private void countUnanswered(UnansweredReason reason) {
-        metrics.unanswered(call.isCancelled() ? UnansweredReason.CALLER_GONE : reason);
+    private void countUnanswered(UnansweredReason reason, boolean callerGone) {
+        metrics.unanswered(callerGone ? UnansweredReason.CALLER_GONE : reason);
     }
 }

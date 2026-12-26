@@ -1,8 +1,8 @@
 package com.example.ledger.apis.ledger
 
+import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
 import com.example.ledger.exception.UnansweredException.UnansweredReason
-import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.generated.RecordRequest.RequestCase
 import com.example.ledger.generated.RecordResponse
 import com.example.ledger.models.ledger.LedgerAnswer
@@ -31,6 +31,16 @@ class ReplySpec extends Specification {
         then:
         1 * response.onNext(_) >> { throw new OutOfMemoryError('on purpose') }
         1 * response.onError({ StatusRuntimeException failed -> failed.status.code == Status.Code.UNAVAILABLE })
+        counted('ledger.requests.unanswered') == [[reason: 'failed']]
+        counted('ledger.requests') == []
+    }
+
+    def "a call that cannot even be failed the first time is counted once"() {
+        when:
+        reply.accept(null, new CompletionException(new UnansweredException(UnansweredReason.QUEUE_FULL)))
+
+        then:
+        2 * response.onError(_) >> { throw new IllegalStateException('on purpose') } >> {}
         counted('ledger.requests.unanswered') == [[reason: 'failed']]
     }
 

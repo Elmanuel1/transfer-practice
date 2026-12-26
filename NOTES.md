@@ -257,7 +257,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.batch.size` | How many requests are saved together. Each batch counts once, also one that fails |
 | `ledger.batch.failures` | Batches that were not saved, by `reason`. After `request_failed`, `balance_changed` and `save_failed` the requests are saved one at a time, and one that then fails alone is not counted. After `connection_lost`, `lock_lost` and `java_error` the instance stops being the writer |
 | `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
-| `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is 1 |
+| `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum over the instances that sent something in the last 30 seconds is 1. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
