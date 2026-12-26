@@ -6,6 +6,15 @@ dependencies {
     implementation libs.spring.boot.starter.jackson
     implementation libs.spring.boot.starter.validation
 
+    constraints {
+        runtimeOnly(libs.lz4) {
+            because 'Kafka brings 1.11.2, which has CVE-2026-106451'
+        }
+        runtimeOnly(libs.snappy) {
+            because 'Kafka brings 1.1.10.7, which has CVE-2026-93451, CVE-2026-93452 and CVE-2026-108106'
+        }
+    }
+
     testImplementation libs.testcontainers.kafka
 }
 
