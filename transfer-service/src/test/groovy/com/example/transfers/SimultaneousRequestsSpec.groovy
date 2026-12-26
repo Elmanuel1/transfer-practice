@@ -74,7 +74,7 @@ class SimultaneousRequestsSpec extends ApiSpecification {
         then:
         replies*.status.unique() == [200]
         balances(account) == [697, 697]
-        get("/accounts/$account/ledger").body*.amount == [-303]
+        get("/accounts/$account/ledger").body*.amount == [-3, -300]
     }
 
     def "one event id used for many transfers at the same moment counts for one of them"() {
@@ -88,7 +88,7 @@ class SimultaneousRequestsSpec extends ApiSpecification {
 
         then:
         replies*.status.countBy { it } == [200: 1, 409: REQUESTS - 1]
-        get("/accounts/$account/ledger").body*.amount == [-101]
+        balances(account) == [9899, 7980]
     }
 
     def "a settlement and a rejection at the same moment: one wins and the other is refused"() {
@@ -115,7 +115,7 @@ class SimultaneousRequestsSpec extends ApiSpecification {
         then:
         replies*.status.countBy { it } == [200: REQUESTS / 2, 201: REQUESTS / 2]
         balances(account) == [8990, 6970]
-        get("/accounts/$account/ledger").body*.amount.sum() == -1010
+        get("/accounts/$account/ledger").body*.amount.sum() == -3030
     }
 
     def "internal transfers in opposite directions at the same moment all succeed"() {
@@ -143,7 +143,11 @@ class SimultaneousRequestsSpec extends ApiSpecification {
 
         then:
         replies*.status.unique() == [201]
-        replies*.body.unique().size() == 1
+        replies*.body*.id.unique().size() == 1
+
+        and: 'a copy can get the transfer while the first request still moves its money'
+        replies*.body*.status.every { it in ['PENDING', 'COMPLETED'] }
+        createTransfer(quote).body.status == 'COMPLETED'
         balances(from) == [899, 899]
         balances(to) == [100, 100]
     }

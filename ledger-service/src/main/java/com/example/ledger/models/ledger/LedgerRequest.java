@@ -5,6 +5,7 @@ import com.example.ledger.exception.InvalidLedgerRequestException.Field;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -108,6 +109,8 @@ public sealed interface LedgerRequest {
                 return recorded.all().stream()
                         .filter(transaction -> transaction.from().equals(money.from()))
                         .map(LedgerTransaction::returned)
+                        // The money before the fee, so that every statement shows them in the same order.
+                        .sorted(Comparator.comparing(LedgerTransaction::description))
                         .toList();
             }
             LedgerTransaction paid = recorded.all().stream()

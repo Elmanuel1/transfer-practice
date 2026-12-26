@@ -1,9 +1,6 @@
 package com.example.ledger
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.exception.DatabaseUrlException
 import com.example.ledger.generated.*
@@ -19,6 +16,8 @@ import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
 import org.slf4j.LoggerFactory
+import org.springframework.boot.json.JsonParserFactory
+import org.springframework.boot.logging.LoggingSystem
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.Bean
@@ -30,6 +29,7 @@ import spock.util.concurrent.PollingConditions
 
 import java.sql.Connection
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -43,7 +43,7 @@ class WriterSpec extends LedgerSpecification {
         @Bean
         @Primary
         LedgerService brokenLedger() {
-            { lock, requests -> throw new OutOfMemoryError('on purpose') } as LedgerService
+            { lock, questions -> throw new OutOfMemoryError('on purpose') } as LedgerService
         }
     }
 
@@ -65,7 +65,9 @@ class WriterSpec extends LedgerSpecification {
 
     def "of two instances one writes, and the other takes over when it stops"() {
         given:
-        def (first, second) = [writer(), start()]
+        def first = writer()
+        def log = new LogLines()
+        def second = start()
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
 
@@ -74,15 +76,21 @@ class WriterSpec extends LedgerSpecification {
         failure { second.record(request) } == Status.Code.UNAVAILABLE
         second.status() == ServingStatus.NOT_SERVING
         second.status('') == ServingStatus.SERVING
+        [first, second]*.writerActive() == [1, 0]
+        soon.eventually { assert log.all.count { it.formattedMessage.contains('is the spare') } == 1 }
 
         when:
         first.close()
 
         then:
         soon.eventually { assert second.status() == ServingStatus.SERVING }
+        second.writerActive() == 1
         second.record(request).outcome == Outcome.OUTCOME_RECORDED
         balance(alice) == 60
         booksAreRight()
+
+        cleanup:
+        log?.close()
     }
 
     def "a writer that loses its connection while it is idle notices, and writes again with the balances of now"() {
@@ -110,6 +118,7 @@ class WriterSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
         def row = lockedRow(alice)
+        def log = new LogLines()
 
         when:
         def call = CompletableFuture.supplyAsync { failure { app.record(request) } }
@@ -124,6 +133,8 @@ class WriterSpec extends LedgerSpecification {
         waiting.every { one -> failureOf(one) == Status.Code.UNAVAILABLE }
         recorded() == []
         jdbc.sql('SELECT count(*) FROM ledger_transactions').query(Integer).single() == 0
+        soon.eventually { assert log.of(Level.WARN).size() == 1 }
+        log.of(Level.ERROR).empty
 
         when:
         soon.eventually { assert app.status() == ServingStatus.SERVING }
@@ -196,6 +207,47 @@ class WriterSpec extends LedgerSpecification {
         call?.get(5, TimeUnit.SECONDS)
     }
 
+    def "to confirm waits for the standby when the request is #what, and not when it is missing"() {
+        given:
+        def app = writer()
+        def request = request(send: money(newAccount(USD: 100), BOB_OUTSIDE, amount))
+        app.record(request)
+        waitForTheStandby(true)
+
+        expect:
+        app.confirm(request.toBuilder().setClientId('missing').build()).outcome == Outcome.OUTCOME_MISSING
+
+        when:
+        def call = CompletableFuture.supplyAsync { app.confirm(request) }
+
+        then:
+        soon.eventually { assert waitsForTheStandby() }
+        !call.done
+
+        when:
+        waitForTheStandby(false)
+
+        then:
+        call.get(5, TimeUnit.SECONDS).outcome == outcome
+
+        cleanup:
+        waitForTheStandby(false)
+
+        where:
+        what       | amount | outcome
+        'recorded' | 40     | Outcome.OUTCOME_RECORDED
+        'refused'  | 400    | Outcome.OUTCOME_REFUSED
+    }
+
+    def "to confirm on an instance that is not the writer gets no answer for each request, and the call does not fail"() {
+        given:
+        writer()
+        def spare = start()
+
+        expect:
+        spare.confirm(request(send: money(newAccount(USD: 100), BOB_OUTSIDE, 40))).outcome == Outcome.OUTCOME_UNSPECIFIED
+    }
+
     def "a row that someone else has locked fails the group, and the writer stays the writer"() {
         given:
         def app = writer()
@@ -239,10 +291,7 @@ class WriterSpec extends LedgerSpecification {
         def app = writer()
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
-        def logger = LoggerFactory.getLogger('com.example.ledger.apis.ledger.LedgerWriter') as Logger
-        def lines = new ListAppender<ILoggingEvent>()
-        lines.start()
-        logger.addAppender(lines)
+        def log = new LogLines()
 
         when: 'as behind a pooler, which gave this writer another connection'
         JdbcClient.create(app.context.getBean(WriterConnection)).sql('SELECT pg_advisory_unlock(7001)').query(Boolean).single()
@@ -252,7 +301,7 @@ class WriterSpec extends LedgerSpecification {
         then:
         failure { app.record(request) } == Status.Code.UNAVAILABLE
         soon.eventually { assert app.status() == ServingStatus.NOT_SERVING }
-        soon.eventually { assert lines.list.any { it.level == Level.WARN && it.formattedMessage.contains('another connection has the writer lock') } }
+        soon.eventually { assert log.of(Level.WARN).any { it.formattedMessage.contains('another connection has the writer lock') } }
         recorded() == []
 
         when:
@@ -264,7 +313,7 @@ class WriterSpec extends LedgerSpecification {
         balance(alice) == 60
 
         cleanup:
-        logger?.detachAppender(lines)
+        log?.close()
         other?.close()
     }
 
@@ -302,6 +351,7 @@ class WriterSpec extends LedgerSpecification {
         def row = lockedRow(alice)
         def first = app.later(named('first', alice))
         waitingForARow(jdbc)
+        def log = new LogLines()
         def others = (1..700).collect { app.later(named("other_$it", alice)) }
         soon.eventually { assert app.waiting() == 700 }
 
@@ -314,8 +364,12 @@ class WriterSpec extends LedgerSpecification {
         ([first] + others).every { it.get(10, TimeUnit.SECONDS).answer.outcome == Outcome.OUTCOME_RECORDED }
         stop.get(5, TimeUnit.SECONDS) == null
         balance(alice) == 299
+        log.all.count { it.formattedMessage.startsWith('Recorded') } == 701
         jdbc.sql("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = '$name')")
                 .query(Integer).single() == 0
+
+        cleanup:
+        log?.close()
     }
 
     def "when a save ends with an error of Java, the call fails, and the spare takes over"() {
@@ -381,6 +435,45 @@ class WriterSpec extends LedgerSpecification {
         network?.close()
         stuck?.close()
         frozen?.close()
+    }
+
+    def "a console that hangs stops no answer, and no thread that writes a line"() {
+        given:
+        def app = writer()
+        def alice = newAccount(USD: 100)
+        def (hangs, goesOn) = [new CountDownLatch(1), new CountDownLatch(1)]
+        def console = System.out
+        System.out = new PrintStream(new OutputStream() {
+            @Override
+            void write(int one) {
+                hangs.countDown()
+                goesOn.await(20, TimeUnit.SECONDS)
+            }
+        })
+
+        when:
+        def outcomes = (1..50).collect { app.later(named("hang_$it", alice)) }.collect { it.get(5, TimeUnit.SECONDS).answer.outcome }
+
+        then:
+        outcomes.every { it == Outcome.OUTCOME_RECORDED }
+        hangs.await(5, TimeUnit.SECONDS)
+        balance(alice) == 50
+        CompletableFuture.runAsync { LoggerFactory.getLogger(WriterSpec).warn('This thread goes on') }.get(5, TimeUnit.SECONDS) == null
+
+        cleanup:
+        System.out = console
+        goesOn.countDown()
+    }
+
+    def "with one setting, each line of the log is JSON with the id of the transfer"() {
+        when:
+        def (failed, written) = started(url(PostgresServer.port), '--logging.structured.format.console=ecs')
+        def lines = written.readLines().dropWhile { !it.startsWith('{') }.collect { JsonParserFactory.jsonParser.parseMap(it) }
+
+        then:
+        failed == null
+        lines.any { it.message == 'Recorded SEND of json' && it.transfer_id == 'json' }
+        lines.every { it.message && it['@timestamp'] }
     }
 
     def "the app does not start with the URL #address, and its password is not in the log"() {
@@ -580,17 +673,28 @@ class WriterSpec extends LedgerSpecification {
     }
 
     /** What stopped the app from becoming the writer, if anything, and all that it wrote. */
-    private static List started(String url, String... settings) {
+    private List started(String url, String... settings) {
+        // Without this, an app takes over the settings for the log of one that still runs.
+        LoggingSystem.get(WriterSpec.classLoader).cleanUp()
         def (out, err) = [System.out, System.err]
         def written = new ByteArrayOutputStream()
         def both = new PrintStream(written, true)
         System.out = both
         System.err = both
+        Exception stoppedBy = null
         try {
-            new TestApp(url, settings.toList()).withCloseable { waitForTheWriter(it.channel) }
-            return [null, written.toString()]
+            new TestApp(url, settings.toList()).withCloseable { app ->
+                waitForTheWriter(app.channel)
+                app.record(named('json', newAccount(USD: 100)))
+            }
         } catch (Exception failed) {
-            return [failed, written.toString()]
+            stoppedBy = failed
+        }
+        try {
+            // The console has a thread of its own, so all lines are there when the last one is.
+            LoggerFactory.getLogger(WriterSpec).warn('The last line')
+            new PollingConditions(timeout: 5).eventually { assert written.toString().contains('The last line') }
+            return [stoppedBy, written.toString()]
         } finally {
             System.out = out
             System.err = err

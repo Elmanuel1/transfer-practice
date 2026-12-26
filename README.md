@@ -11,9 +11,11 @@ Spring Boot, built with Gradle. Tests are Spock.
 
 ```bash
 ./gradlew :transfer-service:bootRun   # the API
-./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
+./gradlew :scheduler:bootRun          # sends scheduled transfers on their day, and asks the ledger about late ones
+./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs Kafka, see NOTES.md
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
+./gradlew :ledger-reader:bootRun       # reads the ledger, on port 9091
 ./gradlew test                        # tests and architecture rules
 ./gradlew spotlessApply               # fix imports and whitespace
 ./gradlew build                       # everything the pre-commit hook and CI check
@@ -23,31 +25,47 @@ The tests need Docker: they start a PostgreSQL and a Redis with Testcontainers.
 
 The apps do not create the tables of their database, so [run its migrations](#the-databases) first.
 
+The three transfer apps need the ledger. On one machine, these are the addresses:
+
+```bash
+export LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:9090
+export LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091
+```
+
+A customer has an account with the same id in both databases. The one of the transfers has the person and the bank, and the one of the ledger
+has the balances.
+
 Run `git config core.hooksPath .githooks` once after cloning.
 
 ## Modules
 
 | Module | What it is |
 |---|---|
-| `ledger-model` | What an amount, an account balance and a ledger transaction are |
+| `ledger-model` | The currencies with their decimals, the banks, and the id of a balance: an account and a currency |
 | `database` | The block that opens a database transaction, and the proof that one is open |
-| `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
-| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
-| `core` | The transfer rules, the ledger and the database code. It never runs alone |
+| `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service`, `transfer-consumer` and `scheduler` call it |
+| `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
+| `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do |
+| `core` | The transfer rules and their database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
-| `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
+| `scheduler` | The app that sends scheduled transfers on their payment date, and asks the ledger about transfers that wait for long. It has no web server |
+| `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
-| `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, and `Metrics`, which creates each one |
-| `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
+| `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
+| `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
+| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
+| `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
+| `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
 
-The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
+database of their own. They have no login and no encryption yet, so they listen only on the machine they run on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
 ## The databases
 
-`ledger-service` has a database of its own, and the other apps share one. Each database has its own migrations and its own
+`ledger-service` and `ledger-reader` share a database, and the other apps share another one. Each database has its own migrations and its own
 image, which creates and changes the tables, and exits:
 
 | Database | Migrations | Image |
@@ -79,27 +97,241 @@ docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD ledger-migration
 Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
 
 ```bash
-flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+flyway -locations=filesystem:flyway/transfers migrate
 flyway -locations=filesystem:flyway/ledger migrate
 ```
 
 The users, their passwords and their permissions are created outside this repository. The migrations of each database
-need a user that owns its tables, and no app may have its password. Each app needs a user of its own with only this:
+need a user that owns its tables, and no app may have its password. For the publication of the table `transfers`, that user also needs `CREATE` on the
+database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debezium](#debezium) needs. Each app needs a user of its own with only this:
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`), `quotes` (`id`) |
-| `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
+| `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
+| `transfer-consumer` | `quotes`, `transfers` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
+| `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
+
+`transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic` and the ones for its retries, whose names
+begin with the same name and `-retry-`, and changes their settings and number of partitions. It reads as the consumer groups `transfer-consumer`,
+`transfer-consumer-retry-0` and `transfer-consumer-retry-1`.
 
 No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
 The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
 
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
+
+### The limits of each user
+
+By default every user of PostgreSQL may connect to every database, use all connections, and take the lock that says which `ledger-service` is the writer. So one
+wrong app could stop all payments. An administrator with superuser rights takes that away, once, before the apps start. `PermissionsSpec` of `ledger-service` runs
+these same commands and checks what they allow. Change the names to your own.
+
+How many connections each user can have:
+
+```sql
+ALTER ROLE ledger_service CONNECTION LIMIT 6;
+ALTER ROLE ledger_reader CONNECTION LIMIT 50;
+ALTER ROLE ledger_migrations CONNECTION LIMIT 3;
+ALTER ROLE transfer_service CONNECTION LIMIT 12;
+ALTER ROLE transfer_consumer CONNECTION LIMIT 9;
+ALTER ROLE scheduler CONNECTION LIMIT 6;
+ALTER ROLE exchange_rates CONNECTION LIMIT 3;
+ALTER ROLE transfer_migrations CONNECTION LIMIT 3;
+ALTER ROLE debezium CONNECTION LIMIT 4;
+```
+
+Together that is 96. PostgreSQL has 100 by default, and keeps 3 of them for superusers, so both databases fit on one server and none of these users can take the
+connections of another. A user without a limit still can, so give one to every other user too, such as that of a monitoring tool, and raise `max_connections` for it.
+
+| App | Connections of one instance | The limit is enough for |
+|---|---|---|
+| `ledger-service` | 1 | two instances, two more during a rollout, and connections of a stopped instance that still wait for the standby |
+| `ledger-reader` | 5 | 10 instances |
+| `transfer-service` | 4 | two instances, and one more during a rollout |
+| `transfer-consumer` | 3 | the same |
+| `scheduler` | 2 | the same |
+| `exchange-rates` | 1 | the same |
+
+For more instances, raise the limit first, and `max_connections` when the sum no longer fits. Otherwise the new instance gets no connection. When a whole machine
+is lost, PostgreSQL can keep its connections for 2 hours, and they count. With `tcp_keepalives_idle = 60` it is about 12 minutes. Another size for an
+app is `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`; `ledger-service` always has one.
+
+Which database each user may connect to:
+
+```sql
+REVOKE CONNECT ON DATABASE ledger, transfers FROM PUBLIC;
+GRANT CONNECT ON DATABASE ledger TO ledger_service, ledger_reader, ledger_migrations;
+GRANT CONNECT ON DATABASE transfers TO transfer_service, transfer_consumer, scheduler, exchange_rates, transfer_migrations, debezium;
+```
+
+Who may take a lock like that of the writer. Run this in the database `ledger`. Only the writer and the migrations need one:
+
+```sql
+DO $$
+DECLARE
+    lock_function regprocedure;
+BEGIN
+    FOR lock_function IN SELECT oid FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace AND proname LIKE '%advisory%' LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', lock_function);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO ledger_service, ledger_migrations', lock_function);
+    END LOOP;
+END $$;
+```
+
+It is one statement, so the writer never loses the right in between. As any other user than a superuser, PostgreSQL only warns and changes nothing. A new database
+starts without it.
+
+## Debezium
+
+[Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
+transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
+Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. The
+money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
+Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
+not sent until the job below saves it again.
+
+`transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. A job in
+`scheduler` then asks the ledger every 5 minutes what became of each request that has waited for 5, until there is a final answer. When the ledger does not
+have the request, the job sends it again, or rejects a new transfer that is older than 15 minutes. So a lost message solves itself. A person has to look when
+`transfer.requests.overdue` is above 0: a request waited for longer than its limit, because an app is down or the ledger answers with an error. The log then has
+an `ERROR` with the reason.
+
+```bash
+docker build -t debezium debezium
+docker run --rm -e DATABASE_HOST -e DATABASE_USER -e DATABASE_PASSWORD -e KAFKA_BOOTSTRAP_SERVERS debezium
+```
+
+`DATABASE_PORT` is 5432, `DATABASE_NAME` is `transfers` and `DATABASE_SSLMODE` is `require` when they are not given. It ends with an error when Kafka is
+away for more than 1 to 2 minutes, so whatever runs it has to start it again. `/q/health/ready` on port 8080 only says that it has started and has not ended. To
+know whether it reads, look at [its slot](#the-disk-of-the-database).
+
+Not set up yet, and needed before a deployment: `require` encrypts the connection to PostgreSQL, but does not check the certificate of the server. The connection
+to Kafka has no TLS and no login.
+
+### Before its first start
+
+- PostgreSQL runs with `wal_level=logical`, and has the migrations.
+- Its user in PostgreSQL has `LOGIN`, `REPLICATION` and `SELECT (id, waiting_for) ON transfers`. `REPLICATION` alone would also allow a copy of the whole server, and
+  reading the changes of every database on it. So `pg_hba.conf` has these two lines above the others:
+
+  ```
+  hostssl  transfers        <user>  all  scram-sha-256
+  host     all,replication  <user>  all  reject
+  ```
+
+  Keep its password as safe as the one of the owner of the tables: with it, one can read every change in the database `transfers`, not only the two columns.
+- `transfer-consumer` has started once, because it makes the topic `transfers.public.transfers`. The topic `__debezium-heartbeat.transfers` is made by hand, with one
+  partition. Every 10 seconds Debezium sends a message there, and with it tells PostgreSQL how far it is. Nothing reads it, so it can keep its messages for an hour.
+- Its user in Kafka may write to these two topics, and needs nothing else.
+
+### The disk of the database
+
+PostgreSQL keeps its log until Debezium has sent it, in the slot `waiting_transfers`. A full disk stops every payment, so set a limit:
+
+- `max_slot_wal_keep_size` is how much log a slot may keep: what the server writes in the longest time that Debezium may be down. Compare
+  `pg_current_wal_lsn()` at the start and the end of a busy hour to know what it writes.
+- PostgreSQL applies the limit only at a checkpoint. So the disk needs free room for the limit and 3 times `max_wal_size` more.
+- Act when `active` stays false, or when `safe_wal_size` is less than half of the limit:
+
+```sql
+SELECT active, wal_status, safe_wal_size FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+```
+
+### When the slot is lost
+
+Past the limit `wal_status` is `lost`, and Debezium ends with "has been invalidated". A new slot starts at the present, so what was saved before it is not sent.
+The order of these steps matters:
+
+1. Remove the slot:
+
+   ```sql
+   SELECT pg_drop_replication_slot('waiting_transfers');
+   ```
+
+2. Start Debezium, and wait until this is true. A new slot is `active` before it is ready, and what is saved until then is not sent:
+
+   ```sql
+   SELECT active AND confirmed_flush_lsn IS NOT NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+   ```
+
+3. Save the transfers that wait again, so that they are sent. The user that owns the tables can do that:
+
+   ```sql
+   UPDATE transfers SET waiting_for = waiting_for WHERE waiting_for IS NOT NULL;
+   ```
+
+Step 3 never pays twice: `transfer-consumer` looks at the transfer first, and the ledger does each request once.
+
+### A standby that takes over
+
+The standby needs the slot too:
+
+- It has `sync_replication_slots=on`, `hot_standby_feedback=on`, `primary_slot_name` with a physical slot of the main server, and a `dbname` in `primary_conninfo`.
+- It has the same `wal_level`, `max_slot_wal_keep_size` and lines in `pg_hba.conf` as the main server. Without the limit its disk can fill after the takeover.
+- The main server names that physical slot in `synchronized_standby_slots`. Debezium then sends nothing that the standby does not have, so it also waits while the
+  standby is down, and its slot keeps log. If the standby does not come back, empty this setting.
+
+Before a planned takeover this has to be true on the standby:
+
+```sql
+SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+```
+
+After a takeover:
+
+- `synchronized_standby_slots` on the new main server is empty, or names a slot that this server has. With any other name Debezium gets nothing, and only the log of
+  PostgreSQL says so.
+- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, Debezium makes
+  a new one and gives no error.
+
+`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
+`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
+change, and by hand: Actions, Debezium test, Run workflow.
+
+## The load test of the ledger
+
+`load/run.sh` starts PostgreSQL, two instances of `ledger-service` and two of `ledger-reader`. Many callers then pay, while the
+writer is killed, its connection is cut, or the database stops. The test prints the speeds. It fails when a caller was told
+that a payment is recorded and the ledger does not have it once, or when a balance is not what its entries say.
+
+`load/lost_database.sh` adds a standby, a second PostgreSQL that receives everything the first one saves. It stops the standby, restarts
+the first server while a payment waits, and loses the first server so that the standby takes over. It fails when a caller was told of a
+payment that is gone. It also shows that payments are lost when `synchronous_standby_names` is empty.
+
+They need Linux, Docker and Java 25, and take about 7 and 4 minutes. On GitHub they run when `load` changes, and by hand: Actions, Load test, Run workflow.
+
+## The logs
+
+Every app writes its log to the console, as plain text. In a deployment, this setting makes each line one JSON object:
+
+```bash
+LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
+```
+
+A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
+the transfer. The apps leave names, addresses, account numbers at a bank, passwords and tokens out of their logs, also when
+PostgreSQL refuses a row that has them.
+
+`ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
+that do not fit in memory. The tables still have every payment.
+
+The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look.
+
+| Level | Means |
+|---|---|
+| `ERROR` | A person must act |
+| `WARN` | Handled, but worse than normal |
+| `INFO` | One line for each event of the business, or change of state |
+| `DEBUG` | The inside of an app, off by default |
+
+An amount next to the id of a transfer can be traced to a person. So only the people who run the apps may read the logs, and
+the deployment deletes them after a set time.
 
 ## What fails the build
 
@@ -117,9 +349,9 @@ table is deployed after that.
 ## The security scan
 
 `.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
-libraries the apps ship and both images of the migrations, every day and when a pull request changes one of them. It is not
+libraries the apps ship, both images of the migrations and the one of Debezium, every day and when a pull request changes one of them. It is not
 part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
-library, or a newer Flyway image in `flyway/Dockerfile`. A new build of the image takes the newest Linux packages.
+library, or a newer image in `flyway/Dockerfile` or `debezium/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 

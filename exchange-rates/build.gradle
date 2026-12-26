@@ -16,7 +16,6 @@ dependencies {
     testImplementation testFixtures(project(':cache'))
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.jdbc.test
-    testRuntimeOnly libs.h2
 }
 
 bootRun {

@@ -1,30 +1,30 @@
 package com.example.transfers
 
-import org.springframework.dao.DuplicateKeyException
+import com.example.ledger.LedgerApps
 
 class LedgerSpec extends ApiSpecification {
 
-    def "the sum of all entries is zero after every step of #events"() {
+    def "after #events the statement has #descriptions, and explains the available balance"() {
         given:
         def account = newAccount(1000)
         def transfer = pendingTransfer(account, 300)
 
-        expect:
-        sumOfAllEntries() == 0
-        events.each {
-            assert bankEvent(transfer, it).status == 200
-            assert sumOfAllEntries() == 0
-            assert unbalancedTransactions() == []
-            assert balancesThatAreNotExplained() == []
-        }
-        kinds(transfer) == expected
+        when:
+        events.each { assert bankEvent(transfer, it).status == 200 }
+
+        then:
+        def statement = get("/accounts/$account/ledger").body
+        statement*.description == descriptions
+        statement*.transferId.unique() == [transfer]
+        1000 + statement*.amount.sum() == balances(account)[1]
 
         where:
-        events                  | expected
-        ['SETTLED']             | ['HOLD', 'POST']
-        ['REJECTED']            | ['HOLD', 'CANCEL']
-        ['SETTLED', 'RETURNED'] | ['HOLD', 'POST', 'REVERSE']
-        ['RETURNED', 'SETTLED'] | ['HOLD', 'POST', 'REVERSE']
+        events                  | descriptions
+        []                      | ['Fee', 'Sent']
+        ['SETTLED']             | ['Fee', 'Sent']
+        ['REJECTED']            | ['Fee returned', 'Returned', 'Fee', 'Sent']
+        ['SETTLED', 'RETURNED'] | ['Returned', 'Fee', 'Sent']
+        ['RETURNED', 'SETTLED'] | ['Returned', 'Fee', 'Sent']
     }
 
     def "a refused transfer and a refused event write nothing to the ledger"() {
@@ -32,40 +32,41 @@ class LedgerSpec extends ApiSpecification {
         def account = newAccount(1000)
         def transfer = pendingTransfer(account, 300)
         bankEvent(transfer, 'REJECTED')
-        def before = entryCount()
+        def before = get("/accounts/$account/ledger").body
 
         expect:
         sendOut(account, 1001).status == 422
         bankEvent(transfer, 'SETTLED').status == 409
-        entryCount() == before
+        get("/accounts/$account/ledger").body == before
     }
 
-    def "the database refuses to resolve one hold twice"() {
-        given:
-        def transfer = pendingTransfer(newAccount(1000), 300)
-        bankEvent(transfer, 'SETTLED')
+    def "a statement of 501 entries has all of them, newest first"() {
+        given: "one more than the ledger gives at once"
+        def (from, to) = [newAccount(501), newAccount(0)]
+        LedgerApps.JDBC.sql('''
+                WITH moved AS (
+                    INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
+                    SELECT 'TRANSFER', :from || '_' || number, :from, :to, 1, 'USD', 'USD' FROM generate_series(1, 501) AS number ORDER BY number
+                    RETURNING id
+                ), changed AS (
+                    UPDATE balances SET balance = 501 - balance WHERE account_id IN (:from, :to)
+                )
+                INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
+                SELECT id, :from, :to, 'Sent', -1, 'USD' FROM moved UNION ALL SELECT id, :to, :from, 'Received', 1, 'USD' FROM moved''')
+                .param('from', from).param('to', to).update()
 
         when:
-        jdbc.sql("INSERT INTO ledger_transactions (id, transfer_id, kind, resolves_id) VALUES (?, ?, 'CANCEL', ?)")
-                .params("$transfer:CANCEL".toString(), transfer, "$transfer:HOLD".toString()).update()
+        def ids = get("/accounts/$from/ledger").body*.transferId
 
         then:
-        thrown(DuplicateKeyException)
+        ids.size() == 501
+        ids == (501..1).collect { "${from}_$it".toString() }
     }
 
-    def "the bank clearing account cannot be read or used through the API"() {
+    def "an account of our own cannot be read or used through the API"() {
         expect:
-        get('/accounts/bank_clearing_PARTNER_USD').status == 404
-        get('/accounts/bank_clearing_PARTNER_USD/ledger').status == 404
-        createQuote(order('bank_clearing_PARTNER_USD', 1)).status == 404
-    }
-
-    private List<String> kinds(String transfer) {
-        jdbc.sql('SELECT kind FROM ledger_transactions WHERE transfer_id = ?')
-                .params(transfer).query(String).list().sort { ['HOLD', 'POST', 'CANCEL', 'REVERSE'].indexOf(it) }
-    }
-
-    private long entryCount() {
-        jdbc.sql('SELECT COUNT(*) FROM ledger_entries').query(Long).single()
+        get('/accounts/bank_clearing_PARTNER').status == 404
+        get('/accounts/bank_clearing_PARTNER/ledger').status == 404
+        createQuote(order('bank_clearing_PARTNER', 1)).status == 404
     }
 }

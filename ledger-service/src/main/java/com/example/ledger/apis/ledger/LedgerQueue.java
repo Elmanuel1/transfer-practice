@@ -1,13 +1,15 @@
 package com.example.ledger.apis.ledger;
 
 import com.example.ledger.config.WriterSizes;
+import com.example.ledger.exception.UnansweredException;
+import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.models.ledger.LedgerAnswer;
-import com.example.ledger.models.ledger.LedgerRequest;
+import com.example.ledger.models.ledger.LedgerQuestion;
 import io.grpc.Context;
-import io.grpc.Status;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
 import io.grpc.protobuf.services.HealthStatusManager;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,24 +17,27 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /** The requests that wait to be saved. It is open only while this instance is the writer, and the health check says so. */
+@Slf4j
 @Component
 class LedgerQueue implements AutoCloseable {
-
-    private static final Status NOT_THE_WRITER = Status.UNAVAILABLE.withDescription("This instance is not the writer");
-    private static final Status FULL = Status.UNAVAILABLE.withDescription("Too many requests wait");
 
     private final BlockingQueue<PendingRequest> pending;
     private final int batchSize;
     private final HealthStatusManager health;
-    private boolean isOpen;
+    private final LedgerMetrics metrics;
+    private volatile boolean isOpen;
+    private boolean isOverloaded;
 
-    LedgerQueue(WriterSizes sizes, HealthStatusManager health) {
+    LedgerQueue(WriterSizes sizes, HealthStatusManager health, LedgerMetrics metrics) {
         pending = new ArrayBlockingQueue<>(sizes.queueSize());
         batchSize = sizes.batchSize();
         this.health = health;
+        this.metrics = metrics;
+        metrics.watchQueue(pending::size, () -> isOpen);
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
     }
 
@@ -42,15 +47,25 @@ class LedgerQueue implements AutoCloseable {
         return this;
     }
 
-    synchronized CompletableFuture<LedgerAnswer> add(LedgerRequest request) {
+    synchronized CompletableFuture<LedgerAnswer> add(LedgerQuestion question) {
         if (!isOpen) {
-            return CompletableFuture.failedFuture(NOT_THE_WRITER.asRuntimeException());
+            return CompletableFuture.failedFuture(new UnansweredException(UnansweredReason.NOT_THE_WRITER));
         }
-        PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current());
-        if (!pending.offer(added)) {
-            return CompletableFuture.failedFuture(FULL.asRuntimeException());
+        PendingRequest added = new PendingRequest(question, new CompletableFuture<>(), Context.current(), Timer.start());
+        if (pending.offer(added)) {
+            // With no other request in it, the queue was empty since the warning.
+            isOverloaded = isOverloaded && pending.size() > 1;
+            return added.answer();
         }
-        return added.answer();
+        var refused = CompletableFuture.<LedgerAnswer>failedFuture(new UnansweredException(UnansweredReason.QUEUE_FULL));
+        if (isOverloaded) {
+            return refused;
+        }
+        isOverloaded = true;
+        int waiting = pending.size();
+        // On another thread, because all callers wait for this one.
+        Thread.startVirtualThread(() -> log.warn("{} requests wait, so the ledger refuses more", waiting));
+        return refused;
     }
 
     /** Takes the requests that wait, up to the size of a batch. Empty when none came before the timeout. */
@@ -61,15 +76,17 @@ class LedgerQueue implements AutoCloseable {
             batch.add(first);
             pending.drainTo(batch, batchSize - 1);
         }
+        batch.forEach(request -> metrics.leftQueue(request.waited()));
         return new RequestBatch(batch);
     }
 
     @Override
     public synchronized void close() {
         isOpen = false;
+        isOverloaded = false;
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
         List<PendingRequest> left = new ArrayList<>();
         pending.drainTo(left);
-        new RequestBatch(left).fail(NOT_THE_WRITER);
+        new RequestBatch(left).fail(UnansweredReason.NOT_THE_WRITER);
     }
 }

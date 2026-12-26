@@ -7,7 +7,7 @@ import org.springframework.test.context.TestPropertySource
 @TestPropertySource(properties = 'transfers.fee-rate=0')
 class BankEventApiSpec extends ApiSpecification {
 
-    def "a settled transfer lowers the posted balance and is in the ledger"() {
+    def "a settled transfer lowers the posted balance too, and stays in the statement as it was"() {
         given:
         def account = newAccount(1000)
         def transfer = pendingTransfer(account, 300)
@@ -16,10 +16,10 @@ class BankEventApiSpec extends ApiSpecification {
         bankEvent(transfer, 'SETTLED').status == 200
         get("/transfers/$transfer").body.status == 'SETTLED'
         balances(account) == [700, 700]
-        get("/accounts/$account/ledger").body == [[transferId: transfer, amount: -300, currency: 'USD']]
+        get("/accounts/$account/ledger").body == [[transferId: transfer, description: 'Sent', amount: -300, currency: 'USD']]
     }
 
-    def "a rejected transfer releases the hold and leaves the ledger empty"() {
+    def "a rejected transfer gives the money back, and the statement has both"() {
         given:
         def account = newAccount(1000)
         def transfer = pendingTransfer(account, 300)
@@ -28,7 +28,9 @@ class BankEventApiSpec extends ApiSpecification {
         bankEvent(transfer, 'REJECTED').status == 200
         get("/transfers/$transfer").body.status == 'REJECTED'
         balances(account) == [1000, 1000]
-        get("/accounts/$account/ledger").body == []
+        get("/accounts/$account/ledger").body == [
+                [transferId: transfer, description: 'Returned', amount: 300, currency: 'USD'],
+                [transferId: transfer, description: 'Sent', amount: -300, currency: 'USD']]
     }
 
     def "a return that arrives before its settlement waits for it"() {
@@ -48,7 +50,9 @@ class BankEventApiSpec extends ApiSpecification {
         bankEvent(transfer, 'SETTLED').status == 200
         get("/transfers/$transfer").body.status == 'RETURNED'
         balances(account) == [1000, 1000]
-        get("/accounts/$account/ledger").body == [[transferId: transfer, amount: 300, currency: 'USD'], [transferId: transfer, amount: -300, currency: 'USD']]
+        get("/accounts/$account/ledger").body == [
+                [transferId: transfer, description: 'Returned', amount: 300, currency: 'USD'],
+                [transferId: transfer, description: 'Sent', amount: -300, currency: 'USD']]
     }
 
     def "a repeated event is accepted and changes nothing"() {
@@ -102,7 +106,7 @@ class BankEventApiSpec extends ApiSpecification {
         balances(account) == [700, 700]
     }
 
-    def "the ledger lists several transfers newest first and explains the posted balance"() {
+    def "the ledger lists several transfers newest first and explains the available balance"() {
         given:
         def account = newAccount(1000)
         def first = pendingTransfer(account, 100)
@@ -115,8 +119,9 @@ class BankEventApiSpec extends ApiSpecification {
         def ledger = get("/accounts/$account/ledger").body
 
         then:
-        ledger == [[transferId: second, amount: 200, currency: 'USD'], [transferId: first, amount: -100, currency: 'USD'], [transferId: second, amount: -200, currency: 'USD']]
-        1000 + ledger*.amount.sum() == balances(account)[0]
+        ledger.collect { [it.transferId, it.description, it.amount] } ==
+                [[second, 'Returned', 200], [second, 'Sent', -200], [first, 'Sent', -100]]
+        1000 + ledger*.amount.sum() == balances(account)[1]
     }
 
     def "an unknown transfer or account is 404"() {
