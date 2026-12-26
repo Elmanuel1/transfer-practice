@@ -39,7 +39,7 @@ case_is() { echo "--- $(date +%T) $*"; }
 
 stop_all() {
     status=$?
-    [ "$status" = 0 ] || { docker logs "$DEBEZIUM" 2>&1 | tail -n 60; tail -n 60 "$OUT"/*.log; } || true
+    [ "$status" = 0 ] || { messages; docker logs "$DEBEZIUM" 2>&1 | tail -n 60; tail -n 60 "$OUT"/*.log; } || true
     [ -z "$app" ] || kill "$app" 2> /dev/null || true
     docker rm -fv "$DEBEZIUM" "$BROKER" "$FIRST" "$SECOND" > /dev/null 2>&1 || true
     docker volume rm "$SECOND" > /dev/null 2>&1 || true
@@ -61,11 +61,12 @@ until_debezium_fails() {
 is_stopped() { [ "$(docker inspect -f '{{.State.Running}}' "$DEBEZIUM")" = false ]; }
 
 make_topic() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:59092 --create --topic "$1" --partitions 1 > /dev/null; }
-messages() { # <id>
-    docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic "$TOPIC" --from-beginning \
-        --timeout-ms 3000 2> /dev/null | grep "\"$1\"" || true
+messages() {
+    docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic "$TOPIC" \
+        --partition 0 --offset earliest --timeout-ms 3000 2> /dev/null
 }
-was_told() { [ -n "$(messages "$1")" ]; }
+messages_of() { messages | grep "\"$1\"" || true; }
+was_told() { [ -n "$(messages_of "$1")" ]; }
 
 save() { # <id of a payment that waits>
     sql -v id="$1" > /dev/null <<'SQL'
@@ -118,7 +119,7 @@ save_again columns
 sql -c "UPDATE transfers SET reason_code = NULL WHERE id = 'columns'"
 until_true was_told columns
 sleep 2
-[ "$(messages columns)" = "$(printf '{"id":"columns","waiting_for":"PAY"}\n%.0s' 1 2 3)" ] || fail "the messages are: $(messages columns)"
+[ "$(messages_of columns)" = "$(printf '{"id":"columns","waiting_for":"PAY"}\n%.0s' 1 2 3)" ] || fail "the messages are: $(messages)"
 
 case_is 'a row that is saved while Debezium is dead'
 docker kill "$DEBEZIUM" > /dev/null
