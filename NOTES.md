@@ -18,7 +18,8 @@ own accounts for bank clearing, fees and exchange, but no customers. No request 
 `users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
 The tests of `ledger-service`, and `PermissionsSpec` of the other apps, start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
-has a container of its own, with at most 512 MB of memory, and it is removed when the tests end.
+has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. The tests of `cache`, `jobs` and `exchange-rates` that
+need a real Redis start one the same way, with at most 128 MB.
 
 The other tests run on H2, which accepts almost the same SQL. The one difference is a Flyway placeholder, `stored`.
 They also run on PostgreSQL, one app at a time, each against an empty database:
@@ -33,8 +34,7 @@ The fee share and the life of a quote are in `core/src/main/resources/core.prope
 must run before the first quote between two currencies.
 
 `SPRING_DATA_REDIS_URL` is the address of Redis, `redis://localhost:6379` without it. `MANAGEMENT_OTLP_METRICS_EXPORT_URL` is
-where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither. `RedisSpec`, one test of `RedisCacheSpec` and four tests of
-`JobRunnerSpec` run only with the address of a Redis in `TEST_REDIS_URL`, as in CI.
+where the metrics go, `http://localhost:4318/v1/metrics` without it. The tests need neither.
 
 ## Plan
 

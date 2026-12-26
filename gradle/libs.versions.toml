@@ -42,6 +42,7 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 groovy = { module = "org.apache.groovy:groovy" }
 spock-core = { module = "org.spockframework:spock-core", version.ref = "spock" }
 spock-spring = { module = "org.spockframework:spock-spring", version.ref = "spock" }
+testcontainers = { module = "org.testcontainers:testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone-core" }

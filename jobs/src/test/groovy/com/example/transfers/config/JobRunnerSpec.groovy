@@ -1,5 +1,6 @@
 package com.example.transfers.config
 
+import com.example.transfers.clients.RedisServer
 import com.example.transfers.config.Job.WithoutRedis
 import com.example.transfers.exception.DuplicateJobNameException
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -7,7 +8,6 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.scheduling.config.ScheduledTaskRegistrar
 import spock.lang.AutoCleanup
-import spock.lang.Requires
 import spock.lang.Specification
 
 import java.time.Duration
@@ -42,8 +42,6 @@ class JobRunnerSpec extends Specification {
         WithoutRedis.SKIP | 0
     }
 
-    // The next four run in CI, and here when TEST_REDIS_URL has the address of a Redis.
-    @Requires({ env.TEST_REDIS_URL })
     def "of two copies one runs the job, and the lease ends before the next run"() {
         given:
         def redis = connected(realRedis())
@@ -62,7 +60,6 @@ class JobRunnerSpec extends Specification {
         redis.delete("job-lease:$name" as String)
     }
 
-    @Requires({ env.TEST_REDIS_URL })
     def "another copy runs the job once the lease ends, and another job has its own lease"() {
         given:
         def redis = connected(realRedis())
@@ -84,7 +81,6 @@ class JobRunnerSpec extends Specification {
         runs.get() == 3
     }
 
-    @Requires({ env.TEST_REDIS_URL })
     def "a run that takes longer than the lease keeps it, and no other copy starts"() {
         given:
         def redis = connected(realRedis())
@@ -111,7 +107,6 @@ class JobRunnerSpec extends Specification {
         runs.get() == 2
     }
 
-    @Requires({ env.TEST_REDIS_URL })
     def "a run that lost its lease leaves that of the other copy alone, and is counted"() {
         given:
         def redis = connected(realRedis())
@@ -178,8 +173,7 @@ class JobRunnerSpec extends Specification {
     }
 
     private LettuceConnectionFactory realRedis() {
-        def address = URI.create(System.getenv('TEST_REDIS_URL'))
-        connections = new LettuceConnectionFactory(address.host, address.port)
+        connections = new LettuceConnectionFactory(RedisServer.host, RedisServer.port)
     }
 
     private static StringRedisTemplate connected(LettuceConnectionFactory connections) {

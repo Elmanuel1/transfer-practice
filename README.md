@@ -19,7 +19,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew build                       # everything the pre-commit hook and CI check
 ```
 
-The tests need Docker: they start a PostgreSQL with Testcontainers.
+The tests need Docker: they start a PostgreSQL and a Redis with Testcontainers.
 
 The apps do not create the tables of their database, so [run its migrations](#the-databases) first.
 
