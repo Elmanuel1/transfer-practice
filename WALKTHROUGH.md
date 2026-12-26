@@ -29,7 +29,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `Led
    `models/quote/TransferRules.java`, and the rate comes from
    `services/exchangerate/`.
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, and carry out what a transfer waits for.
-    `services/bankevent/BankEventServiceImpl.java`: what a bank reports, applied to its transfer once.
+    `services/bankevent/BankEventServiceImpl.java`: what a bank reports, saved once, with what it asks the ledger.
 11. `models/ledger/TransferMovement.java`: the ledger entries of every step.
 12. `repositories/`: one interface per entity, with its SQL in the `Impl`; a ledger transaction is saved with its
     entries. `ForUpdate` in a name means that it locks a row. A unique constraint accepts an idempotency
@@ -200,6 +200,11 @@ A transfer that asked the ledger service to move its money and has no answer yet
 have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
 refused, except a return while `Deliver` waits: it is kept, and follows.
 
+**A bank reports `SETTLED`. When does the money move?**
+`receive` saves the event, and the transfer waits with `Deliver`. The bank gets its `200` then. `transfer-consumer` gets a message, records the
+money and makes the transfer `SETTLED`, in one transaction. The bank does not wait for the ledger, and its event is never lost: it is
+saved together with what is still to do.
+
 **Why is a new transfer saved before its money moves?**
 The ledger is going to be a service of its own, and no transaction covers both. So `create` first saves the transfer as
 waiting, and then moves the money in a second transaction. When the app stops in between, the row says what is still to do, and
@@ -215,15 +220,17 @@ Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` com
 
 **What is checked before a bank event changes anything?**
 In `BankEventService.receive`, in this order: the transfer exists (`404`), this bank sends it (`404`), the event id is
-new or repeats the same event (`409` otherwise), and the state allows the change (`409`). Each `409` is logged as an
-error, because the bank and we then disagree about real money.
+new or repeats the same event (`409` otherwise), and the state allows the change (`409`). Each of these `409` is logged as an
+error, because the bank and we then disagree about real money. An event that comes before the money of a payment of today is held is `409` too, with a warning:
+nothing is wrong, the bank was only too early. Nothing is saved, so the same event counts when it is sent again.
 
 **Why has a bank event a service of its own?**
 Listening to banks is another job than making transfers. `BankEventService` decides if an event counts, and
-`TransferService` saves the new state and moves the money, in the same transaction.
+`TransferService` saves the new state in the same transaction. It moves the money later, when `transfer-consumer` asks for it.
 
 **Why is the event id saved in the same transaction as its effect?**
-Saved before, a crash loses the money change, and the bank's retry is skipped. Saved after, a crash applies it twice.
+Its effect is what the transfer waits for. Saved before, a crash loses that, and the bank's retry is skipped. Saved after, a crash in between leaves the
+transfer waiting and the event unknown. The bank's retry then gets `409` and an error in the log, although nothing is wrong.
 
 **Why look for the event id first, when the constraint refuses it anyway?**
 A repeat must answer `200`, and after a failed insert PostgreSQL refuses every other statement of the transaction. The
@@ -231,23 +238,25 @@ lock on the transfer makes the look safe: two copies of one event run one after 
 transfers at one moment gets past it. The constraint then stops the second one, with `409`.
 
 **A `RETURNED` comes first. Where does it wait?**
-The transfer becomes `ReturnedEarly`, stored as `PENDING` with `return_received`. The hold stays. `SETTLED` then
-records a `POST` and a `REVERSE`, so the ledger shows the money going out and coming back.
+The transfer becomes `ReturnedEarly`, stored as `PENDING` with `return_received`. The hold stays. After `SETTLED`
+the transfer waits with `Deliver`, which records a `POST`, and then with `Return`, which records a `REVERSE`. In between it is `SETTLED`.
+So the ledger shows the money going out and coming back.
 
 **Why is `REJECTED` refused after an early `RETURNED`?**
 Only settled money can come back, so the return proves the bank settled the transfer.
 
 **Can two transactions deadlock?**
 No. A new transfer is saved in a transaction that locks only its quote. Whatever moves money locks the transfer with its quote first, and
-then the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
+then the balances in order of account and then currency. A bank event locks only its transfer with the quote, and then inserts one event id. When
+another event has the same id at that moment, it waits for that one, which needs no more locks. A quote only inserts its own row. Nothing locks our own accounts,
 such as clearing.
 
 **What does it cost?**
 A quote is four statements: look up the key, read the account and its currencies, insert the quote. Between our accounts
 it also reads the receiver, which is two more. A transfer through a bank is nine. Three save it: lock the quote, look for an earlier
 transfer, insert the transfer. Six hold the money: lock the transfer, lock the balance, update the balance, insert the ledger
-transactions, insert their entries, update the transfer. Inside, the second balance adds a lock and an update. An event is eight: it looks for
-its id before it is saved. Two currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
+transactions, insert their entries, update the transfer. Inside, the second balance adds a lock and an update. An event is four: lock the transfer, look for
+the id, insert the event, update the transfer. Its money is seven more: `transfer-consumer` reads the transfer, and then does the same six. Two currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
 the account), holds included. Transfers from one balance run one at a time; other balances are not affected.
 
 **Why two inserts for the ledger and not one?**
@@ -282,9 +291,10 @@ change.
 **A bank reports something new that no state handles. What changes?**
 If it means the same as an event we have, only that bank's `toEvent` changes. If not, add it to `BankEventType`. The
 `switch` in `BankTransfer.apply` stops compiling until each state that accepts events has a case for it. Write the
-method on the states it is legal from, and a new state if it needs one. If it only releases the hold, it returns
-`LedgerTransaction.cancel` and the services, tables and controller stay as they are. If it moves money in a new way, it
-needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a migration for the check on `kind`.
+method on the states it is legal from, and a new state if it needs one. If it releases the hold and the
+transfer may end as `REJECTED`, it returns a `WaitingTransfer.Return`, and the services, tables and controller stay as they are. If it moves money in a
+new way, it needs a `WaitingTransfer` whose `recorded` has the new movement, a `LedgerRequest` with its case in `TransferRow.toTransfer`, a new
+`LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a migration for the checks on `waiting_for` and `kind`.
 
 **Add a daily limit per account. Where?**
 The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on

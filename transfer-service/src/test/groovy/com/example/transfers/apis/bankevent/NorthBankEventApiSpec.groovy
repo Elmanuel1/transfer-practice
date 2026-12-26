@@ -105,6 +105,10 @@ class NorthBankEventApiSpec extends ApiSpecification {
     }
 
     private Reply north(String reference, String status, String id = UUID.randomUUID()) {
-        post('/bank-events/north', [notificationId: id, payment: [reference: reference, status: status]])
+        def reply = post('/bank-events/north', [notificationId: id, payment: [reference: reference, status: status]])
+        if (reply.status == 200 && reference != 'tr_unknown') {
+            carryOut(reference)
+        }
+        reply
     }
 }

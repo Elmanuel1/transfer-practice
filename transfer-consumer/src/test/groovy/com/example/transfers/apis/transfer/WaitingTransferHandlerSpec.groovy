@@ -195,7 +195,7 @@ class WaitingTransferHandlerSpec extends Specification {
                 def waiting = transfers.findForUpdate(tx, id)
                 hasLock.countDown()
                 finish.await(20, TimeUnit.SECONDS)
-                repository.update(tx, waiting.apply(BankEventType.RETURNED, 'AC04').transfer())
+                transfers.update(tx, waiting.apply(BankEventType.RETURNED, 'AC04', Instant.now()))
             }
         }
         hasLock.await(10, TimeUnit.SECONDS)

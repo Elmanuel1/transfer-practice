@@ -14,6 +14,7 @@ import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext
 import spock.lang.Specification
 
+import java.time.Duration
 import java.time.Instant
 
 class RestartSpec extends Specification {
@@ -25,12 +26,13 @@ class RestartSpec extends Specification {
         def before = start(sameDatabase)
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), Instant.now())
-        before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'))
+        before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'), Instant.now())
         before.close()
 
         when:
         def after = start(sameDatabase)
-        after.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'settle', transfer.id(), BankEventType.SETTLED, null))
+        after.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'settle', transfer.id(), BankEventType.SETTLED, null), Instant.now())
+        2.times { after.getBean(TransferService).carryOut(transfer.id(), Duration.ZERO, Instant.now()) }
 
         then:
         after.getBean(QuoteService).create('key', order, Instant.now()).id() == quote.id()

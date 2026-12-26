@@ -51,6 +51,11 @@ class PaymentDetailsApiSpec extends ApiSpecification {
 
         expect:
         post('/bank-events/north', [notificationId: id, payment: [reference: id, status: 'DECLINED', reasonCode: 'AC01']]).status == 200
+
+        when:
+        carryOut(id)
+
+        then:
         get("/transfers/$id").body.failure.code == 'AC01'
     }
 
