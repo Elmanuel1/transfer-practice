@@ -255,7 +255,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Logs:** `transfer_id` is a field of the line, set by the thread of the call. `AnswerMapper` keeps writing the whole error.
   The lines of `LedgerServiceImpl` for recorded and refused move to the thread of the call. The existing lines of the other apps get the field too
 - **Documents:** `README.md` says how to turn on JSON, and links to the dashboard table
-- **Tests:** each metric after the event that it counts, with its tags; every counter is there at zero after the start; no tag has an id; two instances, of which
+- **Tests:** each metric after the event that it counts, with its tags; one fallback for a failed batch, however many of its requests fail alone, and none for a lost lock; every counter is there at zero after the start; no tag has an id; two instances, of which
   the sum of `ledger.writer.active` is 1; a line is valid JSON with `transfer_id`; a request with a wrong amount, and a save that a check
   refuses, are in the log with their message and stack trace; a quote that a check refuses leaves no name or account number there; a lost connection with 100 callers writes one `WARN`; the histogram has the limit of 200 ms
 
