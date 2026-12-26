@@ -1,4 +1,4 @@
-// What other apps can ask the ledger service. Clients and the server are never updated at the same moment, so a field
+// What other apps can ask the ledger. Clients and the server are never updated at the same moment, so a field
 // number is never used again, and a field is never removed or changed.
 
 syntax = "proto3";
@@ -17,11 +17,16 @@ service Ledger {
 
   // Says what the ledger has for each request. It moves no money, and only saves a refusal for a request that it closes.
   rpc Confirm(ConfirmRequest) returns (ConfirmResponse);
+}
 
+// Reads what is recorded for a customer. The id of any other account fails with INVALID_ARGUMENT, and so does an id that has
+// another form than ours.
+service LedgerReader {
   rpc FindBalances(FindBalancesRequest) returns (FindBalancesResponse);
 
-  // The debits and credits of a customer, newest first, for a statement. Streamed, because the list has no limit.
-  rpc FindEntries(FindEntriesRequest) returns (stream FindEntriesResponse);
+  // One page of the debits and credits of a customer, newest first, for a statement. Ask again with the id of the last
+  // entry of a page for the next one, until a page is empty.
+  rpc FindEntries(FindEntriesRequest) returns (FindEntriesResponse);
 }
 
 // What one payment asks the ledger to do at one moment. It says what happens to the payment. The ledger decides which of
@@ -59,6 +64,9 @@ message ConfirmResponse {
 
 message FindBalancesRequest {
   string account_id = 1;
+  // Ask for it only when it is needed: it reads all entries of the account. With too many of these reads at a time, the
+  // call fails with RESOURCE_EXHAUSTED.
+  bool with_posted_amount = 2;
 }
 
 message FindBalancesResponse {
@@ -68,26 +76,31 @@ message FindBalancesResponse {
 
 message FindEntriesRequest {
   string account_id = 1;
-  // The first moment of the period, and the first one after it.
-  google.protobuf.Timestamp from = 2;
-  google.protobuf.Timestamp until = 3;
+  // Only the entries before this one. Zero for the newest.
+  int64 before_id = 2;
 }
 
 message FindEntriesResponse {
-  string product = 1;
-  string client_id = 2;
-  google.protobuf.Timestamp time = 3;
+  // At most 500. Empty when there are no more, and when there is no such account.
+  repeated Entry entries = 1;
+}
+
+message Entry {
+  int64 id = 1;
+  string product = 2;
+  string client_id = 3;
+  google.protobuf.Timestamp time = 4;
   // Such as Sent, Received or Fee.
-  string description = 4;
+  string description = 5;
   oneof side {
     // Money out of the account.
-    string debit = 5;
+    string debit = 6;
     // Money into it.
-    string credit = 6;
+    string credit = 7;
   }
-  string currency = 7;
+  string currency = 8;
   // Who the money went to or came from. Empty for a fee, and each part is empty when it is not known.
-  Party other = 8;
+  Party other = 9;
 }
 
 message Party {
@@ -165,7 +178,10 @@ message Return {
 
 message Balance {
   string currency = 1;
+  // What the customer can spend.
   string amount = 2;
+  // Also counts the money and the fee of each payment that waits with us. Set only when the request asks for it.
+  optional string posted_amount = 3;
 }
 
 message Answer {

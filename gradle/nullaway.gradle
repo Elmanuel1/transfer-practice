@@ -14,7 +14,7 @@ tasks.withType(JavaCompile).configureEach {
         error('NullAway')
         // A result of a @CheckReturnValue method that nobody looks at does not compile.
         error('CheckReturnValue')
-        option('NullAway:AnnotatedPackages', "$basePackage,$ledgerPackage")
+        option('NullAway:AnnotatedPackages', "$basePackage,$ledgerPackage,$ledgerReaderPackage")
         option('NullAway:JSpecifyMode', 'true')
         // Spring 7's @Contract, for a method whose result is non-null whenever its argument is.
         option('NullAway:CustomContractAnnotations', 'org.springframework.lang.Contract')
