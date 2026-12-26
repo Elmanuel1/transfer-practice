@@ -110,7 +110,7 @@ class LedgerMetrics {
     }
 
     private Counter batchFailures(BatchFailure reason) {
-        return metrics.counter("ledger.batch.failures", "Batches that were not saved", "reason", tag(reason));
+        return metrics.counter("ledger.batch.failures", "Batches that were not confirmed as saved", "reason", tag(reason));
     }
 
     private Timer saveDuration(String result) {
