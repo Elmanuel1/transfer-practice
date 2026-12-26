@@ -6,7 +6,6 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import spock.lang.AutoCleanup
-import spock.lang.Requires
 import spock.lang.Specification
 
 import java.time.Duration
@@ -71,12 +70,9 @@ class RedisCacheSpec extends Specification {
         4        || 4     | CacheResult.Unavailable
     }
 
-    // Runs in CI, and here when TEST_REDIS_URL has the address of a Redis.
-    @Requires({ env.TEST_REDIS_URL })
     def "a value is kept for its time, until it is deleted, and two caches do not share keys"() {
         given:
-        def address = URI.create(System.getenv('TEST_REDIS_URL'))
-        connections = new LettuceConnectionFactory(address.host, address.port)
+        connections = new LettuceConnectionFactory(RedisServer.host, RedisServer.port)
         def redis = connected(connections)
         def name = UUID.randomUUID().toString()
         def cache = cacheIn(redis, name)

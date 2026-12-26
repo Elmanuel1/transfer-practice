@@ -3,4 +3,6 @@
 dependencies {
     api project(':metrics')
     api libs.spring.boot.starter.data.redis
+
+    testImplementation testFixtures(project(':cache'))
 }

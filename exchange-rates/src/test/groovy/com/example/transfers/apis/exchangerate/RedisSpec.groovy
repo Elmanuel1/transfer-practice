@@ -1,5 +1,6 @@
 package com.example.transfers.apis.exchangerate
 
+import com.example.transfers.clients.RedisServer
 import com.example.transfers.exception.ExchangeRatesUnavailableException
 import com.example.transfers.models.exchangerate.ExchangeRate
 import com.example.transfers.services.exchangerate.ExchangeRateService
@@ -10,7 +11,6 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.config.ScheduledTaskHolder
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
-import spock.lang.Requires
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
@@ -18,8 +18,6 @@ import java.time.Instant
 
 import static com.example.transfers.models.currency.Currency.*
 
-// Runs in CI, and here when TEST_REDIS_URL has the address of a Redis.
-@Requires({ env.TEST_REDIS_URL })
 @SpringBootTest(properties = 'exchange-rates.fetch-every=1h')
 class RedisSpec extends Specification {
 
@@ -29,7 +27,7 @@ class RedisSpec extends Specification {
     static void settings(DynamicPropertyRegistry registry) {
         RATES.text = 'USD.EUR=0.92'
         registry.add('exchange-rates.file') { RATES.toString() }
-        registry.add('spring.data.redis.url') { System.getenv('TEST_REDIS_URL') }
+        registry.add('spring.data.redis.url') { "redis://$RedisServer.host:$RedisServer.port".toString() }
     }
 
     def cleanupSpec() {
