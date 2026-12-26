@@ -1,0 +1,85 @@
+package com.example.ledgerclient
+
+import com.example.ledgerclient.clients.LedgerClient
+import com.example.ledgerclient.config.LedgerClientConfig
+import io.grpc.*
+import org.springframework.boot.WebApplicationType
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration
+import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration
+import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.boot.grpc.client.autoconfigure.GrpcClientAutoConfiguration
+import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.context.annotation.Import
+
+/** An app that calls the ledger, with the settings that every app has. */
+class TestCaller implements AutoCloseable {
+
+    static {
+        NameResolverRegistry.defaultRegistry.register(new Instances())
+    }
+
+    @Delegate(interfaces = false)
+    final LedgerClient ledger
+    private final ConfigurableApplicationContext context
+
+    TestCaller(String... settings) {
+        context = new SpringApplicationBuilder(App).web(WebApplicationType.NONE).run('--spring.config.location=classpath:ledger-client.properties', *settings)
+        ledger = context.getBean(LedgerClient)
+    }
+
+    static TestCaller of(List<Integer> writers, List<Integer> readers = [1]) {
+        new TestCaller("--ledger.client.writer-target=instances:///${writers.join(',')}".toString(),
+                "--ledger.client.reader-target=instances:///${readers.join(',')}".toString())
+    }
+
+    @Override
+    void close() {
+        context.close()
+    }
+
+    // By name, because the class path of the tests also has the ledger itself.
+    @ImportAutoConfiguration([GrpcClientAutoConfiguration, SslAutoConfiguration])
+    @Import(LedgerClientConfig)
+    static class App {}
+
+    /** Stands in for a DNS name with several addresses: on one machine, the instances differ only in their port. */
+    static class Instances extends NameResolverProvider {
+
+        @Override
+        NameResolver newNameResolver(URI target, NameResolver.Args args) {
+            target.scheme != defaultScheme ? null : new NameResolver() {
+                @Override
+                String getServiceAuthority() {
+                    'ledger'
+                }
+
+                @Override
+                void start(NameResolver.Listener2 listener) {
+                    def addresses = target.path.substring(1).split(',').collect {
+                        new EquivalentAddressGroup(new InetSocketAddress('127.0.0.1', it as int))
+                    }
+                    listener.onResult(NameResolver.ResolutionResult.newBuilder().setAddressesOrError(StatusOr.fromValue(addresses)).build())
+                }
+
+                @Override
+                void shutdown() {}
+            }
+        }
+
+        @Override
+        String getDefaultScheme() {
+            'instances'
+        }
+
+        @Override
+        protected boolean isAvailable() {
+            true
+        }
+
+        // Lower than DNS, which stays the default.
+        @Override
+        protected int priority() {
+            1
+        }
+    }
+}

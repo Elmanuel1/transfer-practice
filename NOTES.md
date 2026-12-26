@@ -79,9 +79,11 @@ moves at once; outside, it is held until the bank reports. A later payment date 
 caller sends the same two requests for both.
 
 **Modules**: `ledger-model` has what an amount, a balance and a ledger transaction are, and `database` opens a transaction.
-`core` uses both, and has the rules, the services and the repositories. Four apps are built from `core`. `transfer-service` answers
+`core` uses both, and has the rules, the services and the repositories. `ledger-client` calls the ledger
+service, and `LedgerRequestMapper` in `core` says what a waiting transfer asks it. No app calls it yet. Four apps are built from `core`. `transfer-service` answers
 customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
-number of copies. `transfer-consumer` carries out what a transfer waits for, when a message says that it waits. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
+number of copies. `transfer-consumer` carries out what a transfer waits for, when a message says that it waits. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. It
+starts only the parts of `core` for exchange rates, so a service that needs more settings does not stop it. They share one PostgreSQL, because a transfer, its balances and its ledger entries must be saved
 together. No app has Flyway: a container for each database runs its migrations, and is deployed separately from the apps. So the database user of an app
 cannot change a table.
 
