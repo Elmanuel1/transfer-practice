@@ -339,7 +339,7 @@ On the transfer, `PENDING` means that the proxy has not said yet that it tried t
   has none, so it cannot be sent before the bank was asked.
 - **`sendAgain` needs a `StatusCheck.NotFound`.** `notPaid` needs a `StatusCheck.Failed`, or a `Cancellation.Accepted`: the `CNCL` of the bank, in its reply or through its webhook. A reply to a send
   that says "failed" is another type, so it cannot give the money back.
-- **On the transfer, only the final answer of the proxy makes a payment wait for `RETURN`.** `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
+- **On the transfer, only the final answer of the proxy makes a `PENDING` or `IN_PROGRESS` transfer wait for `RETURN`.** `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
   `RETURN` is trusted when it is read.
 
 **What is checked at run time,** because only the row and the clock know it:
