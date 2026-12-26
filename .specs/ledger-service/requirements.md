@@ -76,7 +76,7 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | Id | Requirement |
 |---|---|
 | B1 | While the money of a transfer is not in transit, the consumer shall not give it to the proxy. |
-| B2 | When the proxy tries a payment, it shall save "sending" and the time before it calls the bank, under the lock of the row, and only while the payment has no final result and no cancellation request. |
+| B2 | When the proxy tries a payment, it shall save `IN_PROGRESS` and the time before it calls the bank, under the lock of the row, and only while the payment has no final result and no cancellation request. |
 | B3 | While one instance of the proxy has the claim on a payment, another instance shall not call the bank for it. |
 | B4 | The proxy shall send a payment at most 3 times, always with the same id. |
 | B5 | The proxy shall send a payment again only when the bank says that it does not have it, and the time in which that is not trusted has passed since the last send. |
@@ -103,8 +103,10 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B22 | The `bank-proxy` library shall have no code of a certain bank. The project of a bank shall add only its `BankTranslator` and its settings. |
 | B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
 | B28 | When a bank sends money back, the proxy shall give the return to the transfer service, and repeat it with the retry rule until the transfer service has saved it. |
-| B29 | When the proxy has taken a payment, the transfer service shall save the transfer as `IN_PROGRESS`, and keep that status until the transfer is `SETTLED` or `REJECTED`. |
-| B30 | If a result arrives while `SEND_TO_BANK` still waits, then the transfer service shall accept it as for a transfer that is `IN_PROGRESS`. |
+| B29 | While the proxy has a payment and never tried the bank, its status shall be `PENDING`. From the first send until the final result, it shall be `IN_PROGRESS`. |
+| B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall save the transfer as `IN_PROGRESS`, unless a result was saved before. |
+| B31 | If the result "paid" arrives while the transfer is `PENDING`, then the transfer service shall accept it as for a transfer that is `IN_PROGRESS`. |
+| B32 | If a payment never reached the bank, then the transfer service shall take the transfer from `PENDING` to `REJECTED` once the ledger has given the money back. |
 
 ## Service levels
 
