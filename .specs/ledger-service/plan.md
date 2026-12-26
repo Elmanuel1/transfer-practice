@@ -342,7 +342,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 4b. Ledger service: confirm
 
 - **`Confirm`:** takes up to 100 requests, each as in `Record`, and whether to close it when it is missing. The answer for each is recorded, refused, missing or error
-- **`LedgerQuestion`** gets two cases: look, and look and close. `LedgerAnswer` gets `Missing`
+- **`LedgerQuestion`** gets the case `ToConfirm`, with whether to close a missing request. `LedgerAnswer` gets `Missing` and `Unanswered`
 - **In order:** `Batch` answers a look at its place in the batch, from what was saved before and what the requests before it in the same batch do. So a request that is closed and
   recorded in one batch gets one result, in either order
 - **Looks first,** without working the request out: a `pay` or a `send` is there when a customer paid, a `deliver` when the money left transit for the receiver, and a `return` when the
@@ -353,7 +353,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Statements:** the same as for any batch. An answer that is recorded or refused waits for the standby, as a repeat does in 19. A missing one does not
 - **Each request has an answer of its own.** One that got none has the outcome "unspecified", and the call still succeeds. So one request that always fails does not stop the
   other 99. That also holds for a recorded request whose comparison uses up the stack: it alone gets no answer, and the writer goes on, because a look has changed nothing. After any other error of Java the writer starts again, as in 21. A full queue or a changed writer can also answer only a part. The next run asks again, and gets the same answers
-- **Metrics and logs:** `ledger.requests` counts `Confirm` too, with the outcome "missing"
+- **Metrics and logs:** `ledger.requests` counts `Confirm` too, with the outcome "missing". A call with more than 100 requests writes one line, because all its answers are the same
 - **Tests:** before and after the first request; the same question twice; after a refusal; two currencies; in one batch: close then record, record then close, and close twice; a
   late request after the close; other amounts; a sender without a balance; closing a `deliver`; 101 requests; a missing `send` to someone new opens no account; a batch with only missing requests does not wait for the
   standby; a missing request that would break the writer; one request without an answer among 100; a recorded request whose comparison uses up the stack, among 100
