@@ -21,7 +21,7 @@ class PermissionsSpec extends Specification {
                 'SELECT ON balances, quotes, transfers, exchange_rates',
                 'INSERT ON ledger_transactions, ledger_entries',
                 'UPDATE (posted_balance, held_amount) ON balances',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount) ON transfers',
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
                 // PostgreSQL asks for this to lock a quote. The app never changes one.
                 'UPDATE (id) ON quotes'])
     }

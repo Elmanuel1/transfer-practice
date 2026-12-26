@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /** Has a later payment date. The money is already held, so it cannot be short on the day. */
-public record ScheduledTransfer(String id, Quote quote) implements Transfer {
+public record ScheduledTransfer(String id, Quote quote) implements HeldTransfer, ReturnableTransfer {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
@@ -38,19 +38,28 @@ public record ScheduledTransfer(String id, Quote quote) implements Transfer {
         BigDecimal received =
                 price().receivedCurrency().round(order().amount().multiply(exchangeRate), RoundingMode.DOWN);
         if (exchangeRate.compareTo(lowest) < 0 || received.signum() <= 0) {
-            return new TransferOutcome<>(new CancelledTransfer(id, quote), TransferMovement.cancel(this));
+            return cancel();
         }
         return sendAt(price().withExchangeRate(exchangeRate).withReceivedAmount(received));
     }
 
-    // A bank gets the held money. Inside, the hold becomes a move.
+    TransferOutcome<CancelledTransfer> cancel() {
+        return new TransferOutcome<>(new CancelledTransfer(id, quote), TransferMovement.cancel(this));
+    }
+
+    /** Inside, the hold becomes a move. */
+    TransferOutcome<CompletedTransfer> complete(Price price) {
+        CompletedTransfer completed = new CompletedTransfer(id, quote, price);
+        return new TransferOutcome<>(
+                completed,
+                Stream.concat(TransferMovement.cancel(this).stream(), TransferMovement.move(completed).stream())
+                        .toList());
+    }
+
+    // A bank gets the held money.
     private TransferOutcome<? extends Transfer> sendAt(Price price) {
         if (quote.bank() == null) {
-            CompletedTransfer completed = new CompletedTransfer(id, quote, price);
-            return new TransferOutcome<>(
-                    completed,
-                    Stream.concat(TransferMovement.cancel(this).stream(), TransferMovement.move(completed).stream())
-                            .toList());
+            return complete(price);
         }
         BankTransfer.Pending pending = new BankTransfer.Pending(id, quote, price);
         return new TransferOutcome<>(pending, isRepriced() ? TransferMovement.holdReceived(pending) : List.of());

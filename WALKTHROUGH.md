@@ -193,6 +193,11 @@ as `TransferOutcome<Returned> giveBack()` on `Settled`. The state and the event 
 place still decides at run time: the `switch` in `BankTransfer.apply`. It has no `default`, so a new state or event
 does not compile until every case is written.
 
+**What is a `WaitingTransfer`?**
+A transfer that asked the ledger service to move its money and has no answer yet. It has one record per request: `Pay`,
+`Send`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
+have `refused`, because every later request moves money that we have already. No app makes a transfer wait yet.
+
 **Can code still build a wrong state by hand?**
 Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` compiles anywhere. Only the moves in
 `BankTransfer` and `TransferRow.toTransfer`, which reads a stored row, are meant to use them.

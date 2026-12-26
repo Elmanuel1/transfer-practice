@@ -3,6 +3,10 @@ package com.example.transfers.models.transfer;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** A transfer as the table stores it: one flat row for every state. The rest is in its quote. */
@@ -13,29 +17,27 @@ public record TransferRow(
         boolean returnReceived,
         @Nullable String reasonCode,
         BigDecimal usedExchangeRate,
-        BigDecimal paidAmount) {
+        BigDecimal paidAmount,
+        @Nullable String waitingFor,
+        @Nullable OffsetDateTime waitingSince) {
 
     public static TransferRow from(Transfer transfer) {
-        String reasonCode =
-                switch (transfer) {
-                    case BankTransfer.Rejected rejected -> rejected.reasonCode();
-                    case BankTransfer.ReturnedEarly returned -> returned.reasonCode();
-                    case BankTransfer.Returned returned -> returned.reasonCode();
-                    default -> null;
-                };
+        WaitingTransfer waiting = transfer instanceof WaitingTransfer found ? found : null;
         return new TransferRow(
                 transfer.id(),
                 transfer.quote().id(),
                 transfer.status().name(),
-                transfer instanceof BankTransfer sent && sent.returnReceived(),
-                reasonCode,
+                transfer.returnReceived(),
+                reasonCodeOf(transfer),
                 transfer.price().exchangeRate(),
-                transfer.price().receivedAmount());
+                transfer.price().receivedAmount(),
+                waiting == null ? null : waiting.request().name(),
+                waiting == null ? null : waiting.since().atOffset(ZoneOffset.UTC));
     }
 
     public Transfer toTransfer(Quote quote) {
         Price price = quote.price().withExchangeRate(usedExchangeRate).withReceivedAmount(paidAmount);
-        return switch (TransferStatus.valueOf(status)) {
+        Transfer state = switch (TransferStatus.valueOf(status)) {
             case SCHEDULED -> new ScheduledTransfer(transferId, quote);
             case CANCELLED -> new CancelledTransfer(transferId, quote);
             case COMPLETED -> new CompletedTransfer(transferId, quote, price);
@@ -46,6 +48,33 @@ public record TransferRow(
             case SETTLED -> new BankTransfer.Settled(transferId, quote, price);
             case REJECTED -> new BankTransfer.Rejected(transferId, quote, price, reasonCode);
             case RETURNED -> new BankTransfer.Returned(transferId, quote, price, reasonCode);
+        };
+        if (waitingFor == null) {
+            return state;
+        }
+        Instant since = Objects.requireNonNull(waitingSince).toInstant();
+        // The database refuses a request that does not fit the status, so each cast holds.
+        return switch (LedgerRequest.valueOf(waitingFor)) {
+            case PAY -> new WaitingTransfer.Pay(new CompletedTransfer(transferId, quote, price), since);
+            case SEND -> new WaitingTransfer.Send((HeldTransfer) state, since);
+            case DELIVER -> new WaitingTransfer.Deliver((HeldTransfer) state, price, since);
+            case RETURN -> new WaitingTransfer.Return((ReturnableTransfer) state, reasonCode, since);
+        };
+    }
+
+    private static @Nullable String reasonCodeOf(Transfer transfer) {
+        return switch (transfer) {
+            case BankTransfer.Rejected rejected -> rejected.reasonCode();
+            case BankTransfer.ReturnedEarly returned -> returned.reasonCode();
+            case BankTransfer.Returned returned -> returned.reasonCode();
+            case WaitingTransfer.Return waiting -> waiting.reasonCode();
+            case WaitingTransfer.Deliver waiting -> reasonCodeOf(waiting.held());
+            case WaitingTransfer.FirstRequest _,
+                    ScheduledTransfer _,
+                    CancelledTransfer _,
+                    CompletedTransfer _,
+                    BankTransfer.Pending _,
+                    BankTransfer.Settled _ -> null;
         };
     }
 }
