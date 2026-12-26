@@ -2,7 +2,6 @@ package com.example.transfers
 
 import org.flywaydb.core.Flyway
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 
 import javax.sql.DataSource
 
@@ -11,9 +10,6 @@ class UpgradeSpec extends ApiSpecification {
 
     @Autowired
     DataSource dataSource
-
-    @Value('${spring.flyway.placeholders.stored}')
-    String stored
 
     def cleanup() {
         flyway('latest').clean()
@@ -57,7 +53,6 @@ class UpgradeSpec extends ApiSpecification {
     }
 
     private Flyway flyway(String target) {
-        Flyway.configure().dataSource(dataSource).schemas('upgrade').defaultSchema('upgrade').target(target)
-                .placeholders([stored: stored]).cleanDisabled(false).load()
+        Flyway.configure().dataSource(dataSource).schemas('upgrade').defaultSchema('upgrade').target(target).cleanDisabled(false).load()
     }
 }

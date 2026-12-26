@@ -82,7 +82,7 @@ docker run --rm -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD ledger-migration
 Without Docker, the [Flyway command line](https://documentation.red-gate.com/flyway) reads the same three variables:
 
 ```bash
-flyway -locations=filesystem:flyway/transfers -placeholders.stored=STORED migrate
+flyway -locations=filesystem:flyway/transfers migrate
 flyway -locations=filesystem:flyway/ledger migrate
 ```
 

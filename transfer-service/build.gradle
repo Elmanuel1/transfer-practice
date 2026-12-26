@@ -13,7 +13,6 @@ dependencies {
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.jdbc.test
     testImplementation libs.spring.boot.starter.webmvc.test
-    testRuntimeOnly libs.h2
 }
 
 bootRun {
