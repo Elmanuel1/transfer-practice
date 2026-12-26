@@ -88,15 +88,16 @@ class TransferServiceImpl implements TransferService {
             if (!(transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled)) {
                 return;
             }
-            TransferOutcome<?> outcome = scheduled.send(rate);
+            TransferOutcome<?> outcome = scheduled.send(rate, now);
             transfers.update(tx, outcome.transfer());
             if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
                 throw insufficientFunds(missing.balance());
             }
+            Object next = outcome.transfer() instanceof WaitingTransfer waiting ? waiting.request() : outcome.transfer().status();
             log.atInfo().addKeyValue("transfer_id", id).log(
-                    "Scheduled transfer {} is {}: quoted at {}, the rate is {}",
+                    "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
                     id,
-                    outcome.transfer().status(),
+                    next,
                     scheduled.price().exchangeRate(),
                     rate);
         });
@@ -155,6 +156,10 @@ class TransferServiceImpl implements TransferService {
     }
 
     private LedgerAnswer record(DbTransaction tx, TransferOutcome<?> outcome) {
+        // Without this, a change that moves nothing would wait for balances that others use.
+        if (outcome.ledgerTransactions().isEmpty()) {
+            return new LedgerAnswer.Recorded();
+        }
         List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().accountBalances());
         return ledger.record(tx, locked, outcome.ledgerTransactions());
     }

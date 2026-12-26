@@ -35,27 +35,31 @@ class PermissionsSpec extends Specification {
     @Autowired
     MeterRegistry registry
 
-    def "it sends a transfer whose payment date has come"() {
-        given: "10 USD that a customer gets in EUR, at the rate of the day, held until today"
+    def "on the payment date, a bank gets a transfer, and one inside waits for its money to move"() {
+        given: "10 USD that someone gets in EUR, at the rate of the day, held until today"
         // One statement string is one transaction, so the app sees the transfer only with its hold.
         PostgresDatabase.OWNER.sql('''
                 INSERT INTO exchange_rates (from_currency, to_currency, rate, published_at, fetched_at)
                 VALUES ('USD', 'EUR', 0.92, now(), now());
-                INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id, received_currency,
-                    payment_date, max_rate_change_percent, omitted_fields, fee, exchange_rate, received_amount, expires_at)
-                VALUES ('due', 'due', 'acc_1', 10, 'USD', 'acc_4', 'EUR', CURRENT_DATE - 1, 5, '', 0, 0.9, 9, now());
+                INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id, receiver_name, bank,
+                    received_currency, payment_date, max_rate_change_percent, omitted_fields, fee, exchange_rate, received_amount, expires_at)
+                VALUES ('inside', 'inside', 'acc_1', 10, 'USD', 'acc_4', NULL, NULL, 'EUR', CURRENT_DATE - 1, 5, '', 0, 0.9, 9, now()),
+                       ('bank', 'bank', 'acc_1', 10, 'USD', NULL, 'Ada', 'PARTNER', 'EUR', CURRENT_DATE - 1, 5, '', 0, 0.9, 9, now());
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount)
-                VALUES ('due', 'due', 'SCHEDULED', FALSE, 0.9, 9);
-                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('due:HOLD', 'due', 'HOLD');
+                VALUES ('inside', 'inside', 'SCHEDULED', FALSE, 0.9, 9), ('bank', 'bank', 'SCHEDULED', FALSE, 0.9, 9);
+                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('inside:HOLD', 'inside', 'HOLD'), ('bank:HOLD', 'bank', 'HOLD');
                 INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
-                VALUES ('due:HOLD', 'acc_1', -10, 'USD'), ('due:HOLD', 'in_transit_USD', 10, 'USD');
-                UPDATE balances SET held_amount = 10 WHERE account_id = 'acc_1' AND currency = 'USD'''').update()
+                VALUES ('inside:HOLD', 'acc_1', -10, 'USD'), ('inside:HOLD', 'in_transit_USD', 10, 'USD'),
+                       ('bank:HOLD', 'acc_1', -10, 'USD'), ('bank:HOLD', 'exchange_USD', 10, 'USD');
+                UPDATE balances SET held_amount = 20 WHERE account_id = 'acc_1' AND currency = 'USD'''').update()
 
         expect:
         new PollingConditions(timeout: 20).eventually {
-            assert jdbc.sql("SELECT status FROM transfers WHERE id = 'due'").query(String).single() == 'COMPLETED'
+            assert state('inside') == [status: 'SCHEDULED', waiting_for: 'DELIVER', received_amount: 9.2]
+            assert state('bank') == [status: 'PENDING', waiting_for: null, received_amount: 9.2]
         }
-        jdbc.sql("SELECT posted_balance FROM balances WHERE account_id = 'acc_4' AND currency = 'EUR'").query(BigDecimal).single() == 209.2
+        PostgresDatabase.OWNER.sql("""SELECT SUM(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
+                WHERE t.transfer_id = 'bank' AND e.account_id = 'bank_clearing_PARTNER_EUR'""").query(BigDecimal).single() == 9.2
     }
 
     def "it reports how long the oldest request waits, and 0 when none does"() {
@@ -71,7 +75,11 @@ class PermissionsSpec extends Specification {
 
         expect:
         oldestAge('PAY') in 300..330
-        ['SEND', 'DELIVER', 'RETURN'].every { oldestAge(it) in 0..1 }
+        ['SEND', 'RETURN'].every { oldestAge(it) in 0..1 }
+    }
+
+    private Map<String, Object> state(String id) {
+        jdbc.sql('SELECT status, waiting_for, received_amount FROM transfers WHERE id = ?').param(id).query().singleRow()
     }
 
     private int oldestAge(String request) {

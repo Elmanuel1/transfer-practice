@@ -24,9 +24,6 @@ class LedgerServiceImpl implements LedgerService {
 
     @Override
     public LedgerAnswer record(DbTransaction tx, List<AccountBalance> locked, List<LedgerTransaction> transactions) {
-        if (transactions.isEmpty()) {
-            return new LedgerAnswer.Recorded();
-        }
         List<AccountBalance> newBalances =
                 locked.stream().map(balance -> balance.afterAll(transactions)).toList();
         Optional<AccountBalance> overdrawn =

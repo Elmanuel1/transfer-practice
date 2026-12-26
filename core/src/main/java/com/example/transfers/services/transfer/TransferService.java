@@ -19,12 +19,12 @@ public interface TransferService {
      */
     Transfer create(String quoteId, Instant now);
 
-    /** The ids of the scheduled transfers whose payment date has come. */
+    /** The ids of the scheduled transfers whose payment date has come, and that wait for nothing. */
     List<String> findDue(Instant now);
 
     /**
-     * Sends a scheduled transfer, once: a second call changes nothing. It is cancelled when the exchange rate fell by more
-     * than its limit.
+     * Decides what happens to a scheduled transfer on its day, once: a second call changes nothing. A bank gets it now.
+     * Inside, or when the exchange rate fell by more than its limit, it waits, and {@link #carryOut} moves its money.
      */
     void sendScheduled(String id, Instant now);
 

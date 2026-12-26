@@ -59,8 +59,13 @@ To one of our accounts, yes: it moves when the transfer is created. To someone o
 
 **What happens with a payment date next week?**
 The money is held and the transfer is `SCHEDULED`. A job looks every minute for transfers whose date has
-come, locks each one, and sends it if it is still `SCHEDULED`. Two copies of the scheduler can run the job at the same
-moment: the second waits for the lock and then finds it sent.
+come, locks each one, and decides what happens if it is still `SCHEDULED` and waits for nothing. When the rate fell too far, it waits with `Return` on both routes. Otherwise a bank gets it then,
+and inside it waits with `DeliverInside`. `transfer-consumer` moves the money of those that wait. Two copies of the scheduler can run the job at the same
+moment: the second waits for the lock and then finds that it is decided.
+
+**The rate changes again before the money has moved. Which one counts?**
+The one of the decision. The price is saved in the same transaction as the request, and the job skips a transfer that waits. So a request that is tried
+three times always moves the same amount.
 
 **What if the exchange rate moves before that date?**
 Without a limit, nothing: the price of the quote stays. With `maxRateChangePercent` set to 5, a quote at 0.92 is sent

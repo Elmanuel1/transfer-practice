@@ -22,7 +22,7 @@ public interface TransferRepository {
     /** Saves the state and the price that was used. The quote never changes. */
     void update(DbTransaction tx, Transfer transfer);
 
-    /** The scheduled transfers with this payment date or an earlier one, the oldest first. */
+    /** The scheduled transfers with this payment date or an earlier one that wait for nothing, the oldest first. */
     List<String> findDueIds(LocalDate day);
 
     Optional<Instant> findOldestWaitingSince(LedgerRequest request);

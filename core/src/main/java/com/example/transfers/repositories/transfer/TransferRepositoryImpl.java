@@ -86,7 +86,7 @@ class TransferRepositoryImpl implements TransferRepository {
                         """
                         SELECT t.id FROM transfers t
                         JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'SCHEDULED' AND q.payment_date <= :day
+                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
                         ORDER BY q.payment_date, t.id
                         """)
                 .param("day", day)
