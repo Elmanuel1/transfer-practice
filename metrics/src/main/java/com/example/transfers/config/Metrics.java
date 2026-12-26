@@ -25,7 +25,7 @@ public class Metrics {
         return Counter.builder(name).description(description).tags(tags).register(registry);
     }
 
-    /** Sends the time since that moment. The moment is read again each time. */
+    /** Sends the time since a moment, which is read again each time. */
     public void age(String name, String description, Supplier<Instant> since) {
         TimeGauge.builder(
                         name,
