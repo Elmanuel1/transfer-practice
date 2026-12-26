@@ -396,7 +396,7 @@ class WriterSpec extends LedgerSpecification {
         frozen?.close()
     }
 
-    def "a console that hangs does not stop the saving or the answers"() {
+    def "a console that hangs stops no answer, and no thread that writes a line"() {
         given:
         def app = writer()
         def alice = newAccount(USD: 100)
@@ -417,6 +417,7 @@ class WriterSpec extends LedgerSpecification {
         outcomes.every { it == Outcome.OUTCOME_RECORDED }
         hangs.await(5, TimeUnit.SECONDS)
         balance(alice) == 50
+        CompletableFuture.runAsync { LoggerFactory.getLogger(WriterSpec).warn('This thread goes on') }.get(5, TimeUnit.SECONDS) == null
 
         cleanup:
         System.out = console
