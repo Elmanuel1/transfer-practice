@@ -33,6 +33,7 @@ class TransferServiceSpec extends Specification {
     static final Price PRICE = new Price(3, 1.0, 300, USD)
     static final BankTransfer.Pending PENDING = new BankTransfer.Pending('tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
     static final Instant NOW = Instant.parse('2026-01-01T00:00:00Z')
+    static final Duration LIMIT = Duration.ofMinutes(15)
 
     def repository = Mock(TransferRepository)
     def ledger = Mock(LedgerClient)
@@ -79,7 +80,7 @@ class TransferServiceSpec extends Specification {
         repository.findById(*_) >> new WaitingTransfer.Deliver(PENDING, NOW)
 
         when:
-        service.carryOut('tr', Duration.ZERO, NOW)
+        service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         1 * ledger.record('tr', _ as LedgerRequest.Deliver) >> { openDuringTheCall = open; new LedgerAnswer.Recorded() }
@@ -134,7 +135,7 @@ class TransferServiceSpec extends Specification {
         Transfer saved = null
 
         when:
-        def answered = service.carryOut('tr', Duration.ZERO, NOW)
+        def answered = service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         answered.get() == waiting
@@ -156,7 +157,7 @@ class TransferServiceSpec extends Specification {
         Transfer saved = null
 
         when:
-        service.carryOut('tr', Duration.ZERO, NOW)
+        service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         1 * repository.findById('tr') >> asked
@@ -171,7 +172,7 @@ class TransferServiceSpec extends Specification {
 
     def "an answer that comes after the transfer #moved changes nothing"() {
         when:
-        def answered = service.carryOut('tr', Duration.ZERO, NOW)
+        def answered = service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         answered.empty
@@ -188,7 +189,7 @@ class TransferServiceSpec extends Specification {
 
     def "without an answer the transfer keeps waiting, and the caller is told to ask again"() {
         when:
-        service.carryOut('tr', Duration.ZERO, NOW)
+        service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         def missing = thrown(LedgerDidNotAnswerException)
@@ -200,7 +201,7 @@ class TransferServiceSpec extends Specification {
 
     def "a later request that the ledger answers with #answer keeps waiting, and is not asked again"() {
         when:
-        def answered = service.carryOut('tr', Duration.ZERO, NOW)
+        def answered = service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
 
         then:
         answered.empty
@@ -210,6 +211,68 @@ class TransferServiceSpec extends Specification {
 
         where:
         answer << [new LedgerAnswer.Error('wrong order'), new LedgerAnswer.Refused(INSUFFICIENT_FUNDS), new LedgerAnswer.Refused(CLOSED)]
+    }
+
+    def "a #kind request that waits for #minutes minutes is #handled"() {
+        when:
+        service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
+
+        then:
+        1 * repository.findById('tr') >> waiting
+        calls * ledger.record(*_) >> new LedgerAnswer.Error('any')
+
+        where:
+        kind    | minutes | calls | waiting
+        'first' | 15      | 1     | new FirstRequest.Send(PENDING, NOW - LIMIT)
+        'first' | 16      | 0     | new FirstRequest.Send(PENDING, NOW - Duration.ofMinutes(16))
+        'later' | 16      | 1     | new WaitingTransfer.Deliver(PENDING, NOW - Duration.ofMinutes(16))
+        handled = calls ? 'carried out' : 'left to the job'
+    }
+
+    def "#request is #described when the ledger does not have it"() {
+        given:
+        def limit = NOW - LIMIT
+        def answers = [tr: new LedgerAnswer.Missing()]
+
+        when:
+        def confirmed = service.confirm([waiting], limit)
+
+        then:
+        confirmed == answers
+        1 * ledger.confirm({ asked -> asked*.transferId() == ['tr'] && asked*.closeIfMissing() == [closed] }) >> { assert open == 0; answers }
+
+        where:
+        request                                | closed | waiting
+        'a first request of 15 minutes'        | false  | new FirstRequest.Send(PENDING, NOW - LIMIT)
+        'a first request of over 15 minutes'   | true   | new FirstRequest.Send(PENDING, NOW - LIMIT.plusMillis(1))
+        'a later request of a day'             | false  | new WaitingTransfer.Deliver(PENDING, NOW - Duration.ofDays(1))
+        described = closed ? 'closed' : 'left open'
+    }
+
+    def "a request that the ledger does not have is saved again as it is"() {
+        given:
+        def waiting = new WaitingTransfer.Deliver(PENDING, NOW)
+
+        when:
+        def saved = service.saveAnswer(waiting, new LedgerAnswer.Missing(), NOW.plusSeconds(400))
+
+        then:
+        saved.empty
+        1 * repository.findByIdForUpdate(_, 'tr') >> waiting
+        1 * repository.update(_, waiting)
+    }
+
+    def "#answer to a request that is not waited for any more changes nothing"() {
+        when:
+        def saved = service.saveAnswer(new WaitingTransfer.Deliver(PENDING, NOW), answer, NOW)
+
+        then:
+        saved.empty
+        1 * repository.findByIdForUpdate(*_) >> new WaitingTransfer.Return(new BankTransfer.Settled('tr', PENDING.quote(), PRICE), null, NOW)
+        0 * repository.update(*_)
+
+        where:
+        answer << [new LedgerAnswer.Missing(), new LedgerAnswer.Recorded()]
     }
 
     def "on the payment date, a transfer that only waits from now on does not ask the ledger"() {

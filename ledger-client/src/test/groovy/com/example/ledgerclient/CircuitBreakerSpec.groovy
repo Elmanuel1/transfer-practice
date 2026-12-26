@@ -9,6 +9,7 @@ import com.example.ledgerclient.exception.LedgerReadFailedException
 import com.example.ledgerclient.exception.LedgerUnavailableException
 import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.RequestToConfirm
 import com.google.common.base.Throwables
 import com.google.protobuf.Timestamp
 import io.grpc.Status
@@ -79,6 +80,28 @@ class CircuitBreakerSpec extends Specification {
                 ['WARN', 'This app stops calling the ledger (writer): at least 50% of the last 20 calls got no answer'],
                 ['INFO', 'This app calls the ledger again (writer)']]
         calls('Record') == [recorded: 40, refused: 0, error: 0, no_answer: 13, breaker_open: 6]
+    }
+
+    def "a call to confirm is made while payments are not, and counts for each request in it"() {
+        given:
+        def asked = ['tr_1', 'tr_2'].collect { new RequestToConfirm(it, BACK, false) }
+        instance.failure = Status.UNAVAILABLE
+        20.times { record() }
+        instance.received.clear()
+
+        expect:
+        (1..30).every { failure { ledger.confirm(asked) } instanceof LedgerUnavailableException }
+        instance.received.size() == 30
+        record() == NOT_CALLED
+
+        when:
+        instance.failure = null
+        instance.answer = ConfirmResponse.newBuilder().addRequests(ConfirmedRequest.newBuilder().setClientId('tr_1')
+                .setAnswer(Answer.newBuilder().setOutcome(Outcome.OUTCOME_MISSING))).build()
+        ledger.confirm(asked)
+
+        then:
+        calls('Confirm') == [recorded: 0, refused: 0, missing: 1, error: 0, no_answer: 61]
     }
 
     def "only 3 of many calls at the same time test the ledger"() {

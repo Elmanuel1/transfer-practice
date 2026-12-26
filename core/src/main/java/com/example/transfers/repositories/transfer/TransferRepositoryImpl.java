@@ -6,9 +6,13 @@ import com.example.transfers.models.quote.QuoteRow;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferRow;
+import com.example.transfers.models.transfer.WaitingTransfer;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -109,6 +113,33 @@ class TransferRepositoryImpl implements TransferRepository {
                 .optional();
     }
 
+    @Override
+    public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
+        return jdbc.sql(SELECT + "WHERE t.waiting_for IS NOT NULL AND t.waiting_since < :since AND t.id > :afterId ORDER BY t.id LIMIT :size")
+                .param("since", since.atOffset(ZoneOffset.UTC))
+                .param("afterId", afterId)
+                .param("size", size)
+                .query((row, rowNumber) -> (WaitingTransfer) toTransfer(row, rowNumber))
+                .list();
+    }
+
+    @Override
+    public int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore) {
+        // The money of a scheduled transfer inside reaches its receiver with DELIVER, so that one is not only a result.
+        return jdbc.sql(
+                        """
+                        SELECT count(*) FROM transfers
+                        WHERE waiting_for = :request
+                          AND waiting_since < CASE WHEN waiting_for IN ('PAY', 'SEND') OR (waiting_for = 'DELIVER' AND status = 'SCHEDULED')
+                                                   THEN :takesMoneyBefore ELSE :recordsResultBefore END
+                        """)
+                .param("request", request.name())
+                .param("takesMoneyBefore", takesMoneyBefore.atOffset(ZoneOffset.UTC))
+                .param("recordsResultBefore", recordsResultBefore.atOffset(ZoneOffset.UTC))
+                .query(Integer.class)
+                .single();
+    }
+
     private Transfer findOne(String sql, String id) {
         return findOptional(sql, id).orElseThrow(() -> new TransferNotFoundException(id));
     }
@@ -116,8 +147,11 @@ class TransferRepositoryImpl implements TransferRepository {
     private Optional<Transfer> findOptional(String sql, String id) {
         return jdbc.sql(sql)
                 .param("id", id)
-                .query((row, rowNumber) -> TRANSFER.mapRow(row, rowNumber)
-                        .toTransfer(QUOTE.mapRow(row, rowNumber).toQuote()))
+                .query(TransferRepositoryImpl::toTransfer)
                 .optional();
+    }
+
+    private static Transfer toTransfer(ResultSet row, int rowNumber) throws SQLException {
+        return TRANSFER.mapRow(row, rowNumber).toTransfer(QUOTE.mapRow(row, rowNumber).toQuote());
     }
 }

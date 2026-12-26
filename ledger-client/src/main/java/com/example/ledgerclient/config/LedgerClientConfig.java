@@ -23,16 +23,17 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 /** An app that calls the ledger imports this, and ledger-client.properties with its settings. It has to have the metrics module too. */
 @Slf4j
 @Configuration
-@EnableConfigurationProperties(BreakerLimits.class)
+@EnableConfigurationProperties({BreakerLimits.class, ConfirmLimits.class})
 public class LedgerClientConfig {
 
     @Bean
-    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerLimits limits, Metrics metrics) {
+    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerLimits limits, ConfirmLimits confirm, Metrics metrics) {
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
         LedgerClient ledger = new GrpcLedgerClient(
                 LedgerGrpc.newBlockingStub(channels.createChannel("ledger-writer", once)),
-                LedgerReaderGrpc.newBlockingStub(channels.createChannel("ledger-reader", once)));
+                LedgerReaderGrpc.newBlockingStub(channels.createChannel("ledger-reader", once)),
+                confirm.deadline());
         return new CircuitBreakerLedgerClient(
                 ledger,
                 breaker("writer", limits.writerWait(), limits, metrics),

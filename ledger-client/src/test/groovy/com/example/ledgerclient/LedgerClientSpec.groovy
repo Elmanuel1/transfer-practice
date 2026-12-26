@@ -7,6 +7,7 @@ import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerEntry
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.ledgerclient.models.ledger.Receiver
+import com.example.ledgerclient.models.ledger.RequestToConfirm
 import com.example.transfers.models.bank.Bank
 import com.google.protobuf.Timestamp
 import io.grpc.Status
@@ -126,6 +127,50 @@ class LedgerClientSpec extends Specification {
         expect:
         ledger.record('tr_1', BACK) == new LedgerAnswer.NoAnswer('UNAVAILABLE')
         instance.received.size() == 1
+    }
+
+    def "one call asks for many requests, and each of them has an answer"() {
+        given:
+        def outcomes = [recorded: Outcome.OUTCOME_RECORDED, refused: Outcome.OUTCOME_REFUSED, missing: Outcome.OUTCOME_MISSING,
+                        wrong: Outcome.OUTCOME_ERROR, unanswered: Outcome.OUTCOME_UNSPECIFIED, foreign: Outcome.OUTCOME_RECORDED]
+        instance.answer = ConfirmResponse.newBuilder().addAllRequests(outcomes.collect { id, outcome ->
+            ConfirmedRequest.newBuilder().setProduct('TRANSFER').setClientId(id)
+                    .setAnswer(Answer.newBuilder().setOutcome(outcome).setReason(Reason.REASON_CLOSED)).build()
+        }).build()
+        def asked = ['recorded', 'refused', 'missing', 'wrong', 'unanswered', 'left out'].collect { new RequestToConfirm(it, BACK, it == 'refused') }
+
+        expect:
+        ledger.confirm(asked) == [
+                recorded: new LedgerAnswer.Recorded(), refused: new LedgerAnswer.Refused(LedgerAnswer.Reason.CLOSED),
+                missing: new LedgerAnswer.Missing(), wrong: new LedgerAnswer.Error('REASON_CLOSED'),
+                unanswered: new LedgerAnswer.NoAnswer('OUTCOME_UNSPECIFIED'), 'left out': new LedgerAnswer.NoAnswer('LEFT_OUT')]
+        with(instance.received.first() as ConfirmRequest) {
+            requestsList*.request*.clientId == asked*.transferId()
+            requestsList*.request.every { it.product == 'TRANSFER' && it.hasReturn() }
+            requestsList*.closeIfMissing == [false, true, false, false, false, false]
+        }
+    }
+
+    def "a call to confirm waits longer than a payment, and fails when nothing answers"() {
+        given:
+        def caller = connected()
+        instance.answer = ConfirmResponse.defaultInstance
+
+        when:
+        instance.delay = Duration.ofMillis(1000)
+
+        then:
+        caller.confirm([new RequestToConfirm('tr_1', BACK, false)]) == [tr_1: new LedgerAnswer.NoAnswer('LEFT_OUT')]
+
+        when:
+        instance.failure = Status.UNAVAILABLE
+        caller.confirm([new RequestToConfirm('tr_1', BACK, false)])
+
+        then:
+        thrown(LedgerUnavailableException)
+
+        cleanup:
+        caller.close()
     }
 
     def "balances come with the posted amount only when it is asked for"() {

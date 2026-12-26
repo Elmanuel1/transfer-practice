@@ -211,6 +211,10 @@ database still waits. The app imports `retries.properties`, and makes its topics
 a broker that makes a topic by itself can give it one copy, and the app cannot change that. `./gradlew :retries:kafkaTest` tests it with a real
 Kafka of at most 1 GB. It is not part of the build, and runs in CI.
 
+An app that writes a `ConfirmHandler` instead gets the job `manual-confirm`, which runs through the `jobs` module. It counts the requests that a person has to look
+at, and then lets the handler ask for every request that waits for long. The app imports `manual-confirm.properties`. `scheduler` has the handler and does not
+listen to Kafka, and `transfer-consumer` listens and does not ask.
+
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
 between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged
 one costs a single read of the database every minute. A delete is tried 4 times. When all fail, the old
@@ -262,11 +266,12 @@ distribution, a value or an age. The settings of the app give the limits of the 
 |---|---|
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
-| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request` |
+| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
+| `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 
 | Metric of an app that calls the ledger | What it is |
 |---|---|
-| `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
+| `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. `Confirm` counts for each request that it asks for, and has `recorded`, `refused`, `missing`, `error` and `no_answer`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 
 **The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
@@ -293,7 +298,24 @@ call, the return is kept, and follows. What each answer means:
 | none in time | keeps waiting | tried again later |
 
 A customer who creates a transfer gets `201` with the waiting transfer in the last two cases. A first request that is younger
-than 5 seconds is left to the call of the customer that made it.
+than 5 seconds is left to the call of the customer that made it. One that is older than 15 minutes is left to the job below.
+
+**Manual confirm**: a transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`. A job of
+`scheduler` runs every 5 minutes, and asks the ledger what it has for these requests, up to 100 in one call. No transaction is open during the call, and an answer is
+saved only if the transfer still waits for that request. Two instances at once do no harm, so the job also runs without Redis.
+
+| The ledger | What the job does |
+|---|---|
+| recorded or refused it | saves the answer, as `transfer-consumer` does |
+| does not have it | saves the transfer again as it is, so Debezium sends it and it gets 3 new tries |
+| does not have it, and it is the first request of the transfer and older than 15 minutes | the ledger closes the request in the same transaction, so a call that is still on its way is refused. The transfer is `REJECTED` with `AB03`, and no money was taken |
+| answers with an error | keeps it waiting, with an `ERROR` in the log |
+| does not answer for one request | goes on with the others |
+| does not answer the call | ends the run. The next one asks again |
+
+A person has to look at a request that takes money after 21 minutes, and at one that records a result after 11: its limit of 15 or 5 minutes, and 6 more so that the job
+had its turn. Each run starts with counting them and writes the number in one `ERROR`, so a ledger that is down does not hold up the report. The settings are
+`manual-confirm.*`.
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.

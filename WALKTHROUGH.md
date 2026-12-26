@@ -207,6 +207,11 @@ becomes `REJECTED`. An account or a quote gets `503`, because it needs the balan
 The ledger gives a repeat the same answer. Only a new transfer is asked for twice: once by the call of the customer, and once by `transfer-consumer`. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
 is lost, and the `ERROR` in the log calls a person.
 
+**Nobody gets an answer from the ledger for a long time. What becomes of the transfer?**
+A job of `scheduler` asks every 5 minutes what the ledger has for each request that has waited for 5. When the ledger recorded the payment and only the answer got lost, the
+transfer moves on. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
+`REJECTED`. Only looking is not enough: the first call could still arrive after the look, and take money for a transfer that we reported as rejected.
+
 **A bank reports a return while the ledger is being asked. Is it lost?**
 No. The answer is saved into the row as it is then, under its lock, and not into the copy from before the call. So the transfer becomes `SETTLED` and waits for the return.
 

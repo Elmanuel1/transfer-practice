@@ -4,6 +4,7 @@ import com.example.transfers.clients.RedisServer
 import com.example.transfers.config.Job.WithoutRedis
 import com.example.transfers.exception.DuplicateJobNameException
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.scheduling.config.ScheduledTaskRegistrar
@@ -154,7 +155,7 @@ class JobRunnerSpec extends Specification {
 
     def "two jobs with the same name stop the app"() {
         given:
-        def jobs = (1..2).collect { job(name, Duration.ofMinutes(1), WithoutRedis.RUN) {} }
+        def jobs = Stub(ObjectProvider) { stream() >> (1..2).collect { job(name, Duration.ofMinutes(1), WithoutRedis.RUN) {} }.stream() }
 
         when:
         new JobsConfig(jobs, connected(connections), new Metrics(registry)).configureTasks(new ScheduledTaskRegistrar())

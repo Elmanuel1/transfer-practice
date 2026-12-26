@@ -36,7 +36,7 @@ class RestartSpec extends Specification {
         when:
         def after = start(sameDatabase)
         after.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'settle', transfer.id(), BankEventType.SETTLED, null), Instant.now())
-        2.times { after.getBean(TransferService).carryOut(transfer.id(), Duration.ZERO, Instant.now()) }
+        2.times { after.getBean(TransferService).carryOut(transfer.id(), Duration.ZERO, Duration.ofDays(1), Instant.now()) }
 
         then:
         after.getBean(QuoteService).create('key', order, Instant.now()).id() == quote.id()

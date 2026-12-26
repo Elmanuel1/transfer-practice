@@ -6,13 +6,23 @@ import com.example.ledgerclient.models.accountbalance.AccountBalance;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
+import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import java.util.List;
+import java.util.Map;
 
 /** Calls the ledger over the network, so never while a database transaction is open. */
 public interface LedgerClient {
 
     /** Asks once, and never throws because the ledger is down. The same request again gets the first answer again. */
     LedgerAnswer record(String transferId, LedgerRequest request);
+
+    /**
+     * Asks what the ledger has for requests that got no answer. It moves no money. At most 100, and one for each transfer.
+     * Returns an answer for each transfer id: one that the ledger left out is there without an answer.
+     *
+     * @throws LedgerUnavailableException when the whole call gets no answer
+     */
+    Map<String, LedgerAnswer> confirm(List<RequestToConfirm> requests);
 
     /**
      * One for each currency of the account, without the posted amount.
