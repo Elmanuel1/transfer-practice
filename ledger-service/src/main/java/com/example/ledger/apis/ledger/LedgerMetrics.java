@@ -1,11 +1,13 @@
 package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.LedgerChangedException;
+import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
 import com.example.ledger.generated.Reason;
 import com.example.ledger.generated.RecordRequest.RequestCase;
+import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.transfers.config.Metrics;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
@@ -29,6 +31,9 @@ class LedgerMetrics {
             Reason.REASON_UNKNOWN_ACCOUNT, Outcome.OUTCOME_ERROR,
             Reason.REASON_INVALID_REQUEST, Outcome.OUTCOME_ERROR);
 
+    static final String RECORD = "Record";
+    static final String CONFIRM = "Confirm";
+
     private final Metrics metrics;
     private final Timer queueDuration;
     private final DistributionSummary batchSize;
@@ -45,7 +50,11 @@ class LedgerMetrics {
         failed = saveDuration("failed");
         // The monitoring can tell zero from missing only when they are all there from the start.
         for (RequestCase request : RequestCase.values()) {
-            ANSWERS.forEach((reason, outcome) -> requests(request, outcome, reason));
+            ANSWERS.forEach((reason, outcome) -> {
+                requests(RECORD, request, outcome, reason);
+                requests(CONFIRM, request, outcome, reason);
+            });
+            requests(CONFIRM, request, Outcome.OUTCOME_MISSING, Reason.REASON_UNSPECIFIED);
         }
         for (UnansweredReason reason : UnansweredReason.values()) {
             unansweredRequests(reason);
@@ -55,8 +64,21 @@ class LedgerMetrics {
         }
     }
 
-    void answered(RequestCase request, Answer answer) {
-        requests(request, answer.getOutcome(), answer.getReason()).increment();
+    void answered(String call, RequestCase request, Answer answer) {
+        requests(call, request, answer.getOutcome(), answer.getReason()).increment();
+    }
+
+    /** Counts one request of a call to confirm. */
+    void confirmed(RequestCase request, LedgerAnswer answer, boolean callerGone) {
+        if (answer instanceof LedgerAnswer.Unanswered(Throwable cause)) {
+            UnansweredReason reason = cause instanceof UnansweredException unanswered ? unanswered.getReason() : UnansweredReason.FAILED;
+            unanswered(callerGone ? UnansweredReason.CALLER_GONE : reason);
+            return;
+        }
+        answered(CONFIRM, request, AnswerMapper.toAnswer(answer));
+        if (callerGone) {
+            unanswered(UnansweredReason.CALLER_GONE);
+        }
     }
 
     void unanswered(UnansweredReason reason) {
@@ -95,11 +117,11 @@ class LedgerMetrics {
         }
     }
 
-    private Counter requests(RequestCase request, Outcome outcome, Reason reason) {
+    private Counter requests(String call, RequestCase request, Outcome outcome, Reason reason) {
         return metrics.counter(
                 "ledger.requests",
                 "Requests that got an answer",
-                "call", "Record",
+                "call", call,
                 "request", tag(request),
                 "outcome", tag(outcome).replace("outcome_", ""),
                 "reason", reason == Reason.REASON_UNSPECIFIED ? "none" : tag(reason).replace("reason_", ""));

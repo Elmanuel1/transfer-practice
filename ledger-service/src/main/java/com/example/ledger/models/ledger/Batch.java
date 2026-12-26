@@ -1,6 +1,5 @@
 package com.example.ledger.models.ledger;
 
-import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
 import com.example.ledger.exception.UnknownAccountException;
@@ -53,20 +52,16 @@ public final class Batch {
         this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 
-    /** Works out the answer to the question and what it changes. A wrong request changes nothing for the others. */
-    public void add(LedgerQuestion question) {
-        LedgerRequest request = question.request();
+    /** Works out the answer to the request and what it changes. A wrong request changes nothing for the others. */
+    public void record(LedgerRequest request) {
         ClientId clientId = request.clientId();
         RecordedPayment paymentBefore = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));
         try {
             List<LedgerTransaction> wanted = request.transactions(paymentBefore, outsideAccounts);
-            Set<LedgerTransaction> recordedBefore = paymentBefore.recordedBy(request);
-            if (recordedBefore.equals(Set.copyOf(wanted))) {
+            if (!paymentBefore.recordedBy(request).isEmpty()) {
+                paymentBefore.requireSame(request, wanted);
                 answers.add(new LedgerAnswer.Recorded());
                 return;
-            }
-            if (!recordedBefore.isEmpty()) {
-                throw new DifferentAmountsException(clientId.toString());
             }
             RecordedPayment paymentAfter = paymentBefore.with(wanted);
             // Without this, money in transit could be delivered and also returned.
@@ -95,11 +90,8 @@ public final class Batch {
                     .map(AccountBalance::id)
                     .toList();
             if (!tooLittle.isEmpty()) {
-                RefusalReason reason = RefusalReason.INSUFFICIENT_FUNDS;
                 customersToCheck.addAll(tooLittle);
-                refusalReasons.put(clientId, reason);
-                refusedPayments.add(new RefusedPayment(clientId, reason));
-                answers.add(new LedgerAnswer.Refused(reason));
+                refuse(clientId, RefusalReason.INSUFFICIENT_FUNDS);
                 return;
             }
             for (AccountBalance balance : balancesAfter) {
@@ -117,6 +109,38 @@ public final class Batch {
             answers.add(new LedgerAnswer.Recorded());
         } catch (WrongRequestException wrong) {
             answers.add(new LedgerAnswer.Wrong(wrong));
+        }
+    }
+
+    /** Says what the ledger has for the request, and does not work out one that it does not have, because that could fail. */
+    public void confirm(LedgerRequest request, boolean closeIfMissing) {
+        ClientId clientId = request.clientId();
+        RecordedPayment payment = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));
+        RefusalReason existingRefusal = refusalReasons.get(clientId);
+        try {
+            if (!payment.recordedBy(request).isEmpty()) {
+                payment.requireSame(request, request.transactions(payment, outsideAccounts));
+                answers.add(new LedgerAnswer.Recorded());
+                return;
+            }
+            if (existingRefusal != null) {
+                answers.add(new LedgerAnswer.Refused(existingRefusal));
+                return;
+            }
+            if (!closeIfMissing) {
+                answers.add(new LedgerAnswer.Missing());
+                return;
+            }
+            switch (request) {
+                case LedgerRequest.Pay _, LedgerRequest.Send _ -> refuse(clientId, RefusalReason.CLOSED);
+                case LedgerRequest.Deliver _, LedgerRequest.Return _ ->
+                    throw new InvalidLedgerRequestException(Field.CLOSE_IF_MISSING, request.getClass().getSimpleName());
+            }
+        } catch (WrongRequestException wrong) {
+            answers.add(new LedgerAnswer.Wrong(wrong));
+        } catch (StackOverflowError failed) {
+            // The stack is free again, and nothing has changed, so the others still get their answers.
+            answers.add(new LedgerAnswer.Unanswered(failed));
         }
     }
 
@@ -148,7 +172,13 @@ public final class Batch {
     public boolean onlyRepeats() {
         return newTransactions.isEmpty()
                 && refusedPayments.isEmpty()
-                && answers.stream().anyMatch(answer -> !(answer instanceof LedgerAnswer.Wrong));
+                && answers.stream().anyMatch(answer -> answer instanceof LedgerAnswer.Recorded || answer instanceof LedgerAnswer.Refused);
+    }
+
+    private void refuse(ClientId clientId, RefusalReason reason) {
+        refusalReasons.put(clientId, reason);
+        refusedPayments.add(new RefusedPayment(clientId, reason));
+        answers.add(new LedgerAnswer.Refused(reason));
     }
 
     private List<AccountBalance> balancesNowOf(Set<AccountBalanceId> ids) {

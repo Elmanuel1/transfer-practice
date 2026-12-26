@@ -22,6 +22,8 @@ final class AnswerMapper {
                     case INSUFFICIENT_FUNDS -> Reason.REASON_INSUFFICIENT_FUNDS;
                     case CLOSED -> Reason.REASON_CLOSED;
                 });
+            case LedgerAnswer.Missing _ -> answer(Outcome.OUTCOME_MISSING, Reason.REASON_UNSPECIFIED);
+            case LedgerAnswer.Unanswered _ -> answer(Outcome.OUTCOME_UNSPECIFIED, Reason.REASON_UNSPECIFIED);
             case LedgerAnswer.Wrong wrong ->
                 answer(Outcome.OUTCOME_ERROR, switch (wrong.cause()) {
                     case DifferentAmountsException _ -> Reason.REASON_DIFFERENT_AMOUNTS;
