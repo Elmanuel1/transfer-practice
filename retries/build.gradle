@@ -18,5 +18,10 @@ tasks.register('kafkaTest', Test) {
     description = 'Runs the retries with a real Kafka.'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
     include '**/*KafkaSpec.class'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
 }
