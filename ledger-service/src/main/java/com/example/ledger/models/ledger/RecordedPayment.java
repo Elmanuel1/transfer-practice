@@ -49,7 +49,7 @@ public record RecordedPayment(Set<LedgerTransaction> all) {
                 .collect(Collectors.toSet());
     }
 
-    /** Throws when the ledger has the request with something else in it, such as another amount. */
+    /** Throws when the ledger has the request with other values, such as another amount. */
     void requireSame(LedgerRequest request, List<LedgerTransaction> wanted) {
         if (!recordedBy(request).equals(Set.copyOf(wanted))) {
             throw new DifferentAmountsException(request.clientId().toString());

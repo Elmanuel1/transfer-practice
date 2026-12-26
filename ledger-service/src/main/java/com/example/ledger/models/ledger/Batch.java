@@ -112,7 +112,7 @@ public final class Batch {
         }
     }
 
-    /** Says what the ledger has for the request. One that it does not have is not worked out, because that could fail. */
+    /** Says what the ledger has for the request, and does not work out one that it does not have, because that could fail. */
     public void confirm(LedgerRequest request, boolean closeIfMissing) {
         ClientId clientId = request.clientId();
         RecordedPayment payment = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));

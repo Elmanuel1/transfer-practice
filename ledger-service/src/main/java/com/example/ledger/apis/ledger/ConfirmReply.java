@@ -16,14 +16,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
-/** Sends the answers of one call to confirm. A request without an answer does not hide the answers of the others. */
+/** Sends the answers of one call to confirm, also when some of its requests got none. */
 @Slf4j
 @RequiredArgsConstructor
 final class ConfirmReply implements BiConsumer<@Nullable Void, @Nullable Throwable> {
 
     record Asked(RecordRequest request, CompletableFuture<LedgerAnswer> future) {
 
-        /** Also for a request that got none from the ledger. */
+        /** Returns an answer also for a request that got none from the ledger. */
         LedgerAnswer answer() {
             return future.handle((answer, failure) -> {
                         if (failure == null) {

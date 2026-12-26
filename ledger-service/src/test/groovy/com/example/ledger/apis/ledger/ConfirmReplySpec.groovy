@@ -73,7 +73,7 @@ class ConfirmReplySpec extends Specification {
         reply(CLOSED)
 
         then:
-        1 * response.onNext(_) >> { throw new OutOfMemoryError('on purpose') }
+        1 * response.onNext({ it.requestsCount == 1 }) >> { throw new OutOfMemoryError('on purpose') }
         1 * response.onError({ StatusRuntimeException failed -> failed.status.code == Status.Code.UNAVAILABLE })
         counted('ledger.requests') == []
         counted('ledger.requests.unanswered') == [[reason: 'failed']]

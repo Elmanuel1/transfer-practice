@@ -15,7 +15,7 @@ public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientI
         refusals = Map.copyOf(refusals);
     }
 
-    /** The caller of a request that was recorded or refused must not hear that it is wrong, and nor must one that only asks. */
+    /** Keeps the caller of a request that was recorded or refused, or that only asks, from hearing that it is wrong. */
     public void throwIfAnsweredBefore(LedgerQuestion question, Error failed) {
         LedgerRequest request = question.request();
         RecordedPayment payment = payments.getOrDefault(request.clientId(), new RecordedPayment(Set.of()));

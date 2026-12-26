@@ -16,7 +16,7 @@ public sealed interface LedgerQuestion {
         }
     }
 
-    /** Moves no money. Only a pay or a send can be closed: it is then refused for good, also when it still arrives. */
+    /** Moves no money, and can close a missing pay or send, which is then refused for good, also when it still arrives. */
     record ToConfirm(LedgerRequest request, boolean closeIfMissing) implements LedgerQuestion {
 
         @Override

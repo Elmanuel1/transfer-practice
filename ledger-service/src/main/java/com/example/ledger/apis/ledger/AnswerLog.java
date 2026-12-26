@@ -5,7 +5,7 @@ import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import lombok.extern.slf4j.Slf4j;
 
-/** One line for each answer. */
+/** Writes one line for each answer. */
 @Slf4j
 final class AnswerLog {
 
@@ -30,7 +30,7 @@ final class AnswerLog {
         }
     }
 
-    /** A wrong one can be anything, such as an email address, so it is not shown. */
+    // A wrong one can be anything, such as an email address, so it is not shown.
     static String transferId(RecordRequest request) {
         return Require.isId(request.getClientId()) ? request.getClientId() : "not shown";
     }
