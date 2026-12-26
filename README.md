@@ -41,6 +41,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
+| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. No app uses it yet |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
