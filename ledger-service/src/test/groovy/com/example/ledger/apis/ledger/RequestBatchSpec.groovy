@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger
 
 import com.example.ledger.LedgerSpecification
 import com.example.ledger.TestWriter
+import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
 import com.example.ledger.services.ledger.LedgerService
 import com.example.transfers.models.currency.Currency
@@ -134,6 +135,27 @@ class RequestBatchSpec extends LedgerSpecification {
         [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
         saves == 1
         balance(alice) == 100
+    }
+
+    def "nothing is tried again when another instance has the lock"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
+        JdbcClient.create(writer.connection).sql("SELECT pg_advisory_unlock($writer.number)".toString()).query(Boolean).single()
+        def other = dataSource.connection
+        other.createStatement().execute("SELECT pg_advisory_lock($writer.number)".toString())
+
+        when:
+        batch.save(counted, writer.lock)
+
+        then: 'the writer connects again'
+        thrown(WriterLockLostException)
+        [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
+        saves == 1
+        balance(alice) == 100
+
+        cleanup:
+        other?.close()
     }
 
     def "a batch whose callers have all gone is not saved"() {

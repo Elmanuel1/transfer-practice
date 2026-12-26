@@ -6,4 +6,8 @@ public final class WriterLockLostException extends RuntimeException {
     public WriterLockLostException() {
         super("Not the writer any more: another connection has the lock");
     }
+
+    public WriterLockLostException(RuntimeException cause) {
+        super("Not the writer any more: another connection has the lock", cause);
+    }
 }

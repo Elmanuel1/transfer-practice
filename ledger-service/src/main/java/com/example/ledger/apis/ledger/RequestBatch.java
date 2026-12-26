@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.database.WriterLock;
 import com.example.ledger.exception.RequestFailedException;
+import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.services.ledger.LedgerService;
 import io.grpc.Status;
@@ -13,29 +14,21 @@ import lombok.extern.slf4j.Slf4j;
 record RequestBatch(List<PendingRequest> all) {
 
     private static final Status NOT_KNOWN = Status.UNAVAILABLE.withDescription("No answer. Send the same request again");
-    private static final int MAX_TRIES = 3;
+    private static final int MAX_ATTEMPTS = 3;
 
     boolean isEmpty() {
         return all.isEmpty();
     }
 
-    /** Each caller gets its answer, or a failed call. When the batch cannot be saved, its requests are saved one at a time. */
+    /** Each caller gets its answer, or a failed call. */
     void save(LedgerService ledger, WriterLock lock) {
         try {
-            int tries = 0;
-            do {
-                trySave(waiting(), ledger, lock);
-                tries++;
-            } while (tries < MAX_TRIES && !waiting().isEmpty() && lock.isHeld());
-
-            for (PendingRequest request : waiting()) {
-                if (!request.isWaiting() || !lock.isHeld()) {
-                    continue;
-                }
-                trySave(List.of(request), ledger, lock);
-                if (!request.answer().isDone()) {
-                    log.error("The request of {} cannot be saved, also not alone", request.request().clientId());
-                }
+            for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+                saveUnanswered(all, ledger, lock);
+            }
+            // One of them may be why the batch fails, so each one goes alone.
+            for (PendingRequest request : all) {
+                saveUnanswered(List.of(request), ledger, lock);
             }
         } finally {
             fail(NOT_KNOWN);
@@ -47,29 +40,31 @@ record RequestBatch(List<PendingRequest> all) {
         all.forEach(request -> request.answer().completeExceptionally(status.asRuntimeException()));
     }
 
-    private List<PendingRequest> waiting() {
-        return all.stream().filter(PendingRequest::isWaiting).toList();
-    }
-
-    private static void trySave(List<PendingRequest> requests, LedgerService ledger, WriterLock lock) {
-        if (requests.isEmpty()) {
+    /** Does nothing when nobody waits for an answer. Throws when a further attempt cannot help. */
+    private static void saveUnanswered(List<PendingRequest> requests, LedgerService ledger, WriterLock lock) {
+        List<PendingRequest> waiting =
+                requests.stream().filter(PendingRequest::isWaiting).toList();
+        if (waiting.isEmpty()) {
             return;
         }
         try {
             List<LedgerAnswer> answers = ledger.recordAll(
-                    lock, requests.stream().map(PendingRequest::request).toList());
+                    lock, waiting.stream().map(PendingRequest::request).toList());
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
-            for (int i = 0; i < requests.size(); i++) {
-                requests.get(i).answer().complete(answers.get(i));
+            for (int i = 0; i < waiting.size(); i++) {
+                waiting.get(i).answer().complete(answers.get(i));
             }
         } catch (RequestFailedException failed) {
-            requests.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
+            waiting.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
             // The stack is free again. After any other error, such as no memory, this instance cannot be trusted to go on.
             if (failed.getCause() instanceof Error error && !(error instanceof StackOverflowError)) {
                 throw error;
             }
         } catch (RuntimeException failed) {
-            log.warn("{} requests were not saved", requests.size(), failed);
+            log.warn("{} requests were not saved. The first is {}", waiting.size(), waiting.getFirst().request().clientId(), failed);
+            if (!lock.isHeld()) {
+                throw new WriterLockLostException(failed);
+            }
         }
     }
 }

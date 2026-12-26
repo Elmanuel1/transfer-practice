@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.database.WriterConnection;
 import com.example.ledger.database.WriterLock;
+import com.example.ledger.exception.WriterLockLostException;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
 import com.example.ledger.services.ledger.LedgerService;
 import java.time.Duration;
@@ -41,7 +42,7 @@ class LedgerWriter {
                 }
             }
             log.warn("This instance is not the writer any more, and connects again");
-        } catch (DataAccessException failed) {
+        } catch (DataAccessException | WriterLockLostException failed) {
             log.warn("This instance is not the writer, and connects again", failed);
         } catch (InterruptedException _) {
             log.info("The app stops, so this instance writes no more");
