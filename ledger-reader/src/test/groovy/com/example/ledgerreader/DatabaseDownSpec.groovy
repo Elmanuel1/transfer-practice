@@ -1,9 +1,11 @@
 package com.example.ledgerreader
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import ch.qos.logback.core.read.ListAppender
+import com.example.ledger.LedgerDatabase
 import com.example.ledger.generated.FindBalancesRequest
 import com.example.ledger.generated.LedgerReaderGrpc
 import com.example.ledgerreader.exception.DatabaseSettingsException
@@ -45,6 +47,35 @@ class DatabaseDownSpec extends Specification {
         root.detachAppender(log)
         channel.shutdownNow()
         app.close()
+    }
+
+    def "a database that refuses the login is an error, because a person must fix it: #part"() {
+        given:
+        def app = new SpringApplicationBuilder(LedgerReaderApplication)
+                .run("--spring.datasource.url=${LedgerDatabase.readerUrl().replace(part, wrong)}")
+        def log = new ListAppender<ILoggingEvent>()
+        def reader = LoggerFactory.getLogger('com.example.ledgerreader') as Logger
+        log.start()
+        reader.addAppender(log)
+        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
+
+        when:
+        LedgerReaderGrpc.newBlockingStub(channel).findBalances(FindBalancesRequest.newBuilder().setAccountId('acc_1').build())
+
+        then:
+        def failed = thrown(StatusRuntimeException)
+        failed.status.code == Status.Code.INTERNAL
+        log.list*.level == [Level.ERROR]
+
+        cleanup:
+        reader?.detachAppender(log)
+        channel?.shutdownNow()
+        app?.close()
+
+        where:
+        part            | wrong
+        'ledger_reader' | 'nobody'
+        '?'             | '_that_is_missing?'
     }
 
     def "callers do not wait for each other when the database accepts a connection and says nothing"() {
@@ -93,6 +124,7 @@ class DatabaseDownSpec extends Specification {
         url                                                  | postedReads || problem
         '//ledger_reader:not-for-the-log@127.0.0.1:1/ledger' | 2           || 'cannot read the URL'
         '//ledger_reader:not-for/the-log@127.0.0.1:1/ledger' | 2           || 'cannot read the URL'
+        'ledger_reader:not-for-the-log@127.0.0.1/ledger'     | 2           || 'cannot read the URL'
         '//127.0.0.1:54x2/ledger'                            | 2           || 'cannot read the URL'
         '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || 'changes settings'
         '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || 'changes settings'
