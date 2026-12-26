@@ -4,19 +4,22 @@ import com.example.transfers.database.PostgresServer
 import org.flywaydb.core.Flyway
 import org.springframework.jdbc.core.simple.JdbcClient
 
-/** The tables of the ledger, where the app logs in as a user with only the permissions that README.md lists. */
+/** The tables of the ledger, where each app logs in as a user with only the permissions that README.md lists. */
 class LedgerDatabase {
 
     static final String APP = 'ledger_service'
+    static final String READER = 'ledger_reader'
 
     private static final List<String> PERMISSIONS = [
             'SELECT ON accounts, balances, ledger_transactions, ledger_entries, refused_payments',
             'INSERT ON accounts, ledger_transactions, ledger_entries, refused_payments',
             'UPDATE (balance) ON balances',
             'USAGE ON SEQUENCE outside_account_number']
+    private static final String READER_PERMISSION = 'SELECT ON accounts, balances, ledger_transactions, ledger_entries'
 
     static {
-        JdbcClient.create(PostgresServer.dataSource()).sql("CREATE ROLE $APP LOGIN".toString()).update()
+        def server = JdbcClient.create(PostgresServer.dataSource())
+        [APP, READER].each { server.sql("CREATE ROLE $it LOGIN".toString()).update() }
         createTables('postgres')
     }
 
@@ -25,10 +28,15 @@ class LedgerDatabase {
         Flyway.configure().dataSource(dataSource).locations('classpath:db/ledger').load().migrate()
         def owner = JdbcClient.create(dataSource)
         PERMISSIONS.each { owner.sql("GRANT $it TO $APP".toString()).update() }
+        owner.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
     }
 
     static String url(String database = 'postgres', int port = PostgresServer.port) {
         PostgresServer.url(APP, database, port)
+    }
+
+    static String readerUrl() {
+        PostgresServer.url(READER)
     }
 
     /** Each transaction has two sides that add up to zero, each balance is what its entries say, and no payment uses money of another. */

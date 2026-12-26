@@ -17,7 +17,7 @@ The database is PostgreSQL. Without its address no app starts. The migrations in
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
 `users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
-The tests of `ledger-service`, and `PermissionsSpec` of the other apps, start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
+The tests of `ledger-service` and `ledger-reader`, and `PermissionsSpec` of the other apps, start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
 has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. The tests of `cache`, `jobs` and `exchange-rates` that
 need a real Redis start one the same way, with at most 128 MB.
 
@@ -237,7 +237,7 @@ currencies, store each one against the dollar and calculate the others: 150 curr
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
-The metrics of its own are in the second table.
+The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 

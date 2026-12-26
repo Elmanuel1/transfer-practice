@@ -14,6 +14,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
+./gradlew :ledger-reader:bootRun       # reads the ledger, on port 9091
 ./gradlew test                        # tests and architecture rules
 ./gradlew spotlessApply               # fix imports and whitespace
 ./gradlew build                       # everything the pre-commit hook and CI check
@@ -31,8 +32,9 @@ Run `git config core.hooksPath .githooks` once after cloning.
 |---|---|
 | `ledger-model` | What an amount, an account balance and a ledger transaction are |
 | `database` | The block that opens a database transaction, and the proof that one is open |
-| `ledger-api` | The gRPC contract of the ledger service, in `ledger.proto` |
+| `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and no app calls it yet |
+| `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and no app calls it yet |
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
@@ -42,12 +44,12 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 
-The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` has a PostgreSQL database of
-its own. It has no login and no encryption yet, so it listens only on the machine it runs on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
+The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
+database of their own. They have no login and no encryption yet, so they listen only on the machine they run on. `build.gradle` has what every module needs, and `<module>/build.gradle` what one needs.
 
 ## The databases
 
-`ledger-service` has a database of its own, and the other apps share one. Each database has its own migrations and its own
+`ledger-service` and `ledger-reader` share a database, and the other apps share another one. Each database has its own migrations and its own
 image, which creates and changes the tables, and exits:
 
 | Database | Migrations | Image |
@@ -92,6 +94,7 @@ need a user that owns its tables, and no app may have its password. Each app nee
 | `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
+| `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
 
@@ -110,7 +113,7 @@ LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 ```
 
 A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
-the transfer. `ledger-service` leaves names, addresses, account numbers at a bank, passwords and tokens out of its log. In the
+the transfer. `ledger-service` and `ledger-reader` leave names, addresses, account numbers at a bank, passwords and tokens out of their logs. In the
 other apps, an error of PostgreSQL can still have the row that it refused.
 
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines

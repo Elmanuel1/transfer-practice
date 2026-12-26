@@ -4,6 +4,7 @@ dependencies {
     testImplementation project(':ledger-model')
     testImplementation project(':database')
     testImplementation project(':ledger-service')
+    testImplementation project(':ledger-reader')
     testImplementation project(':core')
     testImplementation project(':transfer-service')
     testImplementation project(':scheduler')
@@ -21,14 +22,18 @@ test {
             'models.transfer.Transfer,TransferServiceApplication,SchedulerApplication,ExchangeRatesApplication,config.Metrics'
 }
 
-tasks.register('ledgerTest', Test) {
-    group = 'verification'
-    description = 'Checks the rules on the ledger service.'
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform()
-    systemProperty 'architecture.basePackage', ledgerPackage
-    systemProperty 'architecture.expectedClasses', 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest'
+def checkRules = { String name, String app, String rootPackage, String expectedClasses ->
+    tasks.register(name, Test) {
+        group = 'verification'
+        description = "Checks the rules on $app."
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        systemProperty 'architecture.basePackage', rootPackage
+        systemProperty 'architecture.expectedClasses', expectedClasses
+    }
 }
+checkRules('ledgerTest', 'ledger-service', ledgerPackage, 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest')
+checkRules('ledgerReaderTest', 'ledger-reader', ledgerReaderPackage, 'LedgerReaderApplication,services.ledger.LedgerService,models.ledger.LedgerEntry')
 
-tasks.named('test') { dependsOn 'ledgerTest' }
+tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest' }
