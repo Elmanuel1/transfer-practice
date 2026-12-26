@@ -30,33 +30,37 @@ class LedgerServiceImpl implements LedgerService {
 
     @Override
     public List<LedgerAnswer> answerAll(WriterLock lock, List<LedgerQuestion> questions) {
-        List<LedgerRequest> requests =
-                questions.stream().map(LedgerQuestion::request).toList();
-        Set<ClientId> clientIds = requests.stream().map(LedgerRequest::clientId).collect(Collectors.toSet());
+        // Only these can need a balance or a new account.
+        List<LedgerRequest> toRecord = questions.stream()
+                .filter(LedgerQuestion.ToRecord.class::isInstance)
+                .map(LedgerQuestion::request)
+                .toList();
+        Set<ClientId> clientIds =
+                questions.stream().map(question -> question.request().clientId()).collect(Collectors.toSet());
         Set<AccountBalanceId> namedCustomers =
-                requests.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
+                toRecord.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
         Set<OutsideAccount> outsideAccounts =
-                requests.stream().flatMap(request -> request.outsideAccount().stream()).collect(Collectors.toSet());
+                questions.stream().flatMap(question -> question.request().outsideAccount().stream()).collect(Collectors.toSet());
         try {
             Batch saved = lock.commit(tx -> {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
                 // this save fail.
                 balances.findAll(namedCustomers);
                 LedgerRecords existingRecords = ledger.findByClientIds(clientIds);
-                Set<AccountBalanceId> customers = existingRecords.customersOf(requests);
+                Set<AccountBalanceId> customers = existingRecords.customersOf(toRecord);
 
                 // Works out in memory what each request changes.
                 Batch batch = new Batch(
                         existingRecords,
                         balances.findAll(customers),
-                        accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
+                        accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(toRecord)));
                 for (int i = 0; i < questions.size(); i++) {
+                    LedgerQuestion question = questions.get(i);
                     try {
-                        batch.add(questions.get(i));
+                        question.addTo(batch);
                     } catch (Error failed) {
-                        LedgerRequest request = requests.get(i);
-                        existingRecords.throwIfAnsweredBefore(request, failed);
-                        throw new RequestFailedException(request.clientId().toString(), i, failed);
+                        existingRecords.throwIfAnsweredBefore(question, failed);
+                        throw new RequestFailedException(question.request().clientId().toString(), i, failed);
                     }
                 }
 

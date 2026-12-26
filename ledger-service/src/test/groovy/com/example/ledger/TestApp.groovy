@@ -29,6 +29,11 @@ class TestApp implements AutoCloseable {
         LedgerGrpc.newBlockingStub(channel).record(request).answer
     }
 
+    Answer confirm(RecordRequest request) {
+        def asked = ConfirmRequest.newBuilder().addRequests(RequestToConfirm.newBuilder().setRequest(request)).build()
+        LedgerGrpc.newBlockingStub(channel).confirm(asked).requestsList.first().answer
+    }
+
     ListenableFuture<RecordResponse> later(RecordRequest request) {
         LedgerGrpc.newFutureStub(channel).record(request)
     }

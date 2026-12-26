@@ -4,6 +4,8 @@ import com.example.ledger.LedgerSpecification
 import com.example.ledger.TestWriter
 import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
+import com.example.ledger.models.ledger.LedgerQuestion.ToConfirm
+import com.example.ledger.models.ledger.LedgerQuestion.ToRecord
 import com.example.ledger.services.ledger.LedgerService
 import com.example.transfers.config.Metrics
 import com.example.transfers.models.currency.Currency
@@ -179,6 +181,73 @@ class RequestBatchSpec extends LedgerSpecification {
         0       | LedgerAnswer.Refused
     }
 
+    def "in one batch, #order: the first of them decides"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def request = pay('first', alice, bob)
+        def batch = asking(questions(request))
+
+        when:
+        batch.save(counted, writer.lock, metrics)
+
+        then:
+        (0..1).collect { answer(batch, it) } == [expected] * 2
+        balance(alice) == left
+        refusals("${transfer}_first") == refused
+        saves == 1
+
+        where:
+        order                    | questions                                      | expected                                       | left | refused
+        'a payment, then close'  | { [new ToRecord(it), new ToConfirm(it, true)] } | RECORDED                                       | 99   | 0
+        'close, then a payment'  | { [new ToConfirm(it, true), new ToRecord(it)] } | new LedgerAnswer.Refused(RefusalReason.CLOSED) | 100  | 1
+        'close twice'            | { [new ToConfirm(it, true)] * 2 }               | new LedgerAnswer.Refused(RefusalReason.CLOSED) | 100  | 1
+    }
+
+    def "to confirm a missing request does not work it out, so one that would use up the memory harms nobody"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        def bad = pay('bad', alice, bob, new BadAmount(new OutOfMemoryError('on purpose')))
+        def batch = asking([new ToConfirm(bad, false), new ToConfirm(bad, true)])
+
+        when:
+        batch.save(counted, writer.lock, metrics)
+
+        then:
+        [answer(batch, 0), answer(batch, 1)] == [new LedgerAnswer.Missing(), new LedgerAnswer.Refused(RefusalReason.CLOSED)]
+        failures() == [:]
+    }
+
+    def "to confirm a recorded request can use up the stack: it alone has no answer, and the other 99 have theirs"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        batch(pay('bad', alice, bob)).save(counted, writer.lock, metrics)
+        def bad = pay('bad', alice, bob, new BadAmount(new StackOverflowError()))
+        def batch = asking((0..99).collect { new ToConfirm(it == 50 ? bad : pay("other_$it", alice, bob), false) })
+
+        when:
+        batch.save(counted, writer.lock, metrics)
+
+        then:
+        (0..99).every { it == 50 ? answer(batch, it) instanceof LedgerAnswer.Unanswered : answer(batch, it) == new LedgerAnswer.Missing() }
+        failures() == [:]
+        writer.lock.held
+    }
+
+    def "to confirm a recorded request can use up the memory: nobody hears that it is wrong, and the writer stops"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        batch(pay('bad', alice, bob)).save(counted, writer.lock, metrics)
+        def batch = asking([new ToConfirm(pay('bad', alice, bob, new BadAmount(new OutOfMemoryError('on purpose'))), false)])
+
+        when:
+        batch.save(counted, writer.lock, metrics)
+
+        then:
+        thrown(OutOfMemoryError)
+        answer(batch, 0) == Status.Code.UNAVAILABLE
+        failures() == [java_error: 1]
+    }
+
     def "nothing is tried again when the connection is lost"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
@@ -223,7 +292,7 @@ class RequestBatchSpec extends LedgerSpecification {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def call = Context.ROOT.withCancellation()
-        def batch = new RequestBatch([new PendingRequest(new LedgerQuestion.ToRecord(pay('gone', alice, bob)), new CompletableFuture<LedgerAnswer>(), call, Timer.start())])
+        def batch = new RequestBatch([new PendingRequest(new ToRecord(pay('gone', alice, bob)), new CompletableFuture<LedgerAnswer>(), call, Timer.start())])
         call.cancel(null)
 
         when:
@@ -246,7 +315,11 @@ class RequestBatchSpec extends LedgerSpecification {
     }
 
     private static RequestBatch batch(LedgerRequest... requests) {
-        new RequestBatch(requests.collect { new PendingRequest(new LedgerQuestion.ToRecord(it), new CompletableFuture<LedgerAnswer>(), Context.ROOT, Timer.start()) })
+        asking(requests.collect { new ToRecord(it) })
+    }
+
+    private static RequestBatch asking(List<LedgerQuestion> questions) {
+        new RequestBatch(questions.collect { new PendingRequest(it, new CompletableFuture<LedgerAnswer>(), Context.ROOT, Timer.start()) })
     }
 
     private LedgerRequest pay(String name, String sender, String receiver, BigDecimal fee = 0.0) {

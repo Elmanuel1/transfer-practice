@@ -15,10 +15,11 @@ public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientI
         refusals = Map.copyOf(refusals);
     }
 
-    /** The caller of a request that was recorded or refused must not hear that it is wrong. */
-    public void throwIfAnsweredBefore(LedgerRequest request, Error failed) {
+    /** Keeps the caller of a request that was recorded or refused, or that only asks, from hearing that it is wrong. */
+    public void throwIfAnsweredBefore(LedgerQuestion question, Error failed) {
+        LedgerRequest request = question.request();
         RecordedPayment payment = payments.getOrDefault(request.clientId(), new RecordedPayment(Set.of()));
-        if (refusals.containsKey(request.clientId()) || !payment.recordedBy(request).isEmpty()) {
+        if (question instanceof LedgerQuestion.ToConfirm || refusals.containsKey(request.clientId()) || !payment.recordedBy(request).isEmpty()) {
             throw failed;
         }
     }
