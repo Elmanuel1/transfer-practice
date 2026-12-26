@@ -1,5 +1,6 @@
 package com.example.ledger.apis.ledger
 
+import com.example.ledger.LogLines
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
 import com.example.ledger.exception.UnansweredException.UnansweredReason
@@ -34,6 +35,21 @@ class ReplySpec extends Specification {
         1 * response.onError({ StatusRuntimeException failed -> failed.status.code == Status.Code.UNAVAILABLE })
         counted('ledger.requests.unanswered') == [[reason: 'failed']]
         counted('ledger.requests') == []
+    }
+
+    def "the log says what was recorded, also when the answer did not reach the caller"() {
+        given:
+        def log = new LogLines()
+        response.onNext(_) >> { throw new IllegalStateException('on purpose') }
+
+        when:
+        reply.accept(new LedgerAnswer.Recorded(), null)
+
+        then:
+        log.all.count { it.formattedMessage.startsWith('Recorded SEND') } == 1
+
+        cleanup:
+        log?.close()
     }
 
     def "a call that cannot even be failed the first time is counted once"() {

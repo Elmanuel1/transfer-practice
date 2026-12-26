@@ -77,7 +77,7 @@ class WriterSpec extends LedgerSpecification {
         second.status() == ServingStatus.NOT_SERVING
         second.status('') == ServingStatus.SERVING
         [first, second]*.writerActive() == [1, 0]
-        log.all.count { it.formattedMessage.contains('is the spare') } == 1
+        soon.eventually { assert log.all.count { it.formattedMessage.contains('is the spare') } == 1 }
 
         when:
         first.close()
