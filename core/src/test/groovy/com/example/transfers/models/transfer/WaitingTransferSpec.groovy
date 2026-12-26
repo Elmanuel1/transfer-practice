@@ -6,7 +6,6 @@ import com.example.transfers.exception.BankEventTooEarlyException
 import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.bankevent.BankEventType
-import com.example.transfers.models.ledger.LedgerTransaction
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.quote.Quote
@@ -55,66 +54,35 @@ class WaitingTransferSpec extends Specification {
             'SETTLED RETURN'                          : new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', SINCE),
     ]
 
-    static final List<String> USD_OUT = ['acc -101 USD', 'exchange_USD 100 USD', 'fee_income_USD 1 USD']
-    static final List<String> USD_BACK = ['acc 101 USD', 'exchange_USD -100 USD', 'fee_income_USD -1 USD']
-
-    def "#name becomes #next, with #entries"() {
+    def "#name becomes #next"() {
         given:
         def waiting = WAITING[name]
 
-        when:
-        def outcome = waiting.recorded(NOW)
-
-        then:
+        expect:
         name.startsWith("${waiting.status()} ${waiting.request()}")
-        outcome.transfer() == next
-        entriesOf(outcome.ledgerTransactions()) == entries.collectEntries { kind, found -> [kind, found.sort(false)] }
+        waiting.recorded(NOW) == next
 
         where:
-        name                                         | next                                               | entries
-        'PENDING PAY'                                | new CompletedTransfer('tr', INSIDE, QUOTED)        | [MOVE: USD_OUT + ['acc_b 92 EUR', 'exchange_EUR -92 EUR']]
-        'PENDING SEND'                               | pending(OUTSIDE, QUOTED)                           | [HOLD: USD_OUT + ['bank_clearing_PARTNER_EUR 92 EUR', 'exchange_EUR -92 EUR']]
-        'SCHEDULED SEND inside'                      | new ScheduledTransfer('tr', INSIDE)                | [HOLD: USD_OUT + ['exchange_EUR -92 EUR', 'in_transit_EUR 92 EUR']]
-        'SCHEDULED SEND inside with a limit'         | new ScheduledTransfer('tr', INSIDE_LIMITED)        | [HOLD: USD_OUT]
-        'SCHEDULED SEND through a bank'              | new ScheduledTransfer('tr', OUTSIDE)               | [HOLD: USD_OUT + ['bank_clearing_PARTNER_EUR 92 EUR', 'exchange_EUR -92 EUR']]
-        'SCHEDULED SEND through a bank with a limit' | new ScheduledTransfer('tr', OUTSIDE_LIMITED)       | [HOLD: USD_OUT]
-        'SCHEDULED DELIVER'                          | new CompletedTransfer('tr', INSIDE, QUOTED)        | [CANCEL: USD_BACK + ['exchange_EUR 92 EUR', 'in_transit_EUR -92 EUR'], MOVE: USD_OUT + ['acc_b 92 EUR', 'exchange_EUR -92 EUR']]
-        'SCHEDULED DELIVER with a limit'             | new CompletedTransfer('tr', INSIDE_LIMITED, OF_THE_DAY) | [CANCEL: USD_BACK, MOVE: USD_OUT + ['acc_b 90 EUR', 'exchange_EUR -90 EUR']]
-        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED)        | [CANCEL: USD_BACK]
-        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED)       | [CANCEL: USD_BACK]
-        'PENDING DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)               | [POST: USD_OUT + ['bank_clearing_PARTNER_EUR 90 EUR', 'exchange_EUR -90 EUR']]
-        'PENDING DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW) | [POST: USD_OUT + ['bank_clearing_PARTNER_EUR 90 EUR', 'exchange_EUR -90 EUR']]
-        'PENDING RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04') | [CANCEL: USD_BACK + ['bank_clearing_PARTNER_EUR -90 EUR', 'exchange_EUR 90 EUR']]
-        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04') | [REVERSE: ['acc 100 USD', 'exchange_USD -100 USD', 'bank_clearing_PARTNER_EUR -90 EUR', 'exchange_EUR 90 EUR']]
+        name                                         | next
+        'PENDING PAY'                                | new CompletedTransfer('tr', INSIDE, QUOTED)
+        'PENDING SEND'                               | pending(OUTSIDE, QUOTED)
+        'SCHEDULED SEND inside'                      | new ScheduledTransfer('tr', INSIDE)
+        'SCHEDULED SEND inside with a limit'         | new ScheduledTransfer('tr', INSIDE_LIMITED)
+        'SCHEDULED SEND through a bank'              | new ScheduledTransfer('tr', OUTSIDE)
+        'SCHEDULED SEND through a bank with a limit' | new ScheduledTransfer('tr', OUTSIDE_LIMITED)
+        'SCHEDULED DELIVER'                          | new CompletedTransfer('tr', INSIDE, QUOTED)
+        'SCHEDULED DELIVER with a limit'             | new CompletedTransfer('tr', INSIDE_LIMITED, OF_THE_DAY)
+        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED)
+        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED)
+        'PENDING DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)
+        'PENDING DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW)
+        'PENDING RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
+        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
     }
 
-    def "#requests, one after the other, leave #posted posted and #available available"() {
-        when:
-        def balance = requests.inject(Samples.balance(1000, 0)) { balance, WaitingTransfer waiting ->
-            balance.afterAll(waiting.recorded(NOW).ledgerTransactions())
-        }
-
-        then:
-        [balance.posted(), balance.available()] == [posted, available]
-
-        where:
-        requests                                                                                                                                                               | posted | available
-        [new Send(pending(OUTSIDE, QUOTED), SINCE)]                                                                                                                            | 1000   | 899
-        [new Send(pending(OUTSIDE, QUOTED), SINCE), new Deliver(pending(OUTSIDE, QUOTED), SINCE)]                                                                              | 899    | 899
-        [new Send(pending(OUTSIDE, QUOTED), SINCE), new Return(pending(OUTSIDE, QUOTED), null, SINCE)]                                                                         | 1000   | 1000
-        [new Send(pending(OUTSIDE, QUOTED), SINCE), new Deliver(pending(OUTSIDE, QUOTED), SINCE), new Return(settled(OUTSIDE, QUOTED), null, SINCE)]                           | 999    | 999
-        [new Send(pending(OUTSIDE, QUOTED), SINCE), new Deliver(returnedEarly(OUTSIDE, QUOTED), SINCE), new Deliver(returnedEarly(OUTSIDE, QUOTED), SINCE).recorded(NOW).transfer()] | 999    | 999
-        [new Send(new ScheduledTransfer('tr', INSIDE), SINCE), new DeliverInside(new ScheduledTransfer('tr', INSIDE), QUOTED, SINCE)]                                           | 899    | 899
-        [new Send(new ScheduledTransfer('tr', INSIDE), SINCE), new Return(new ScheduledTransfer('tr', INSIDE), null, SINCE)]                                                   | 1000   | 1000
-    }
-
-    def "only a first request can be refused, and then #name is REJECTED and moves nothing"() {
-        when:
-        def outcome = WAITING[name].refused('AM04')
-
-        then:
-        outcome.transfer() == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04')
-        outcome.ledgerTransactions() == []
+    def "only a first request can be refused, and then #name is REJECTED"() {
+        expect:
+        WAITING[name].refused('AM04') == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04')
 
         and:
         WAITING.findAll { it.value instanceof FirstRequest }.keySet() ==
@@ -146,20 +114,7 @@ class WaitingTransferSpec extends Specification {
         price = name in ['SCHEDULED DELIVER with a limit'] || name =~ /^PENDING (DELIVER|RETURN)|^SETTLED/ ? OF_THE_DAY : QUOTED
     }
 
-    def "#name changes the balances of #accounts"() {
-        expect:
-        WAITING[name].accountBalances().collect { [it.accountId(), it.currency()] } == accounts
-
-        where:
-        name                                    | accounts
-        'PENDING PAY'                           | [['acc', USD], ['acc_b', EUR]]
-        'SCHEDULED SEND inside'                 | [['acc', USD]]
-        'SCHEDULED DELIVER'                     | [['acc', USD], ['acc_b', EUR]]
-        'SCHEDULED RETURN inside'               | [['acc', USD]]
-        'PENDING DELIVER after an early return' | [['acc', USD]]
-    }
-
-    def "a return that arrives while DELIVER waits is kept, moves nothing, and follows"() {
+    def "a return that arrives while DELIVER waits is kept, and follows"() {
         when:
         def after = WAITING['PENDING DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
 
@@ -209,12 +164,5 @@ class WaitingTransferSpec extends Specification {
 
     private static BankTransfer.Settled settled(Quote quote, Price price) {
         new BankTransfer.Settled('tr', quote, price)
-    }
-
-    // Each kind of ledger transaction with its entries, sorted. A list keeps an entry that is there twice.
-    private static Map<String, List<String>> entriesOf(List<LedgerTransaction> transactions) {
-        transactions.groupBy { it.kind().name() }.collectEntries { kind, found ->
-            [kind, found*.entries().flatten().collect { "${it.accountId()} ${it.amount().stripTrailingZeros().toPlainString()} ${it.currency()}".toString() }.sort()]
-        }
     }
 }

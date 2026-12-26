@@ -2,14 +2,12 @@ package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.BankEventNotApplicableException;
 import com.example.transfers.exception.TransferNotFoundException;
-import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
 import java.time.Instant;
-import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /** Money that a customer sends, as a quote said. It leaves through a bank, or moves at once to another of our accounts. */
@@ -27,8 +25,8 @@ public sealed interface Transfer
     TransferStatus status();
 
     /**
-     * Picks the route, and what to ask the ledger first: inside, to move the money at once. Through a bank, to hold it
-     * until the bank reports. Before the payment date, to hold it until that day.
+     * Picks the route, and what to ask the ledger first. Inside, the money goes to the receiver at once. Through a bank
+     * it is in transit until the bank reports, and before the payment date until that day.
      */
     static FirstRequest start(String id, Quote quote, Instant now) {
         quote.requireNotExpired(now);
@@ -43,11 +41,6 @@ public sealed interface Transfer
 
     default TransferOrder order() {
         return quote().order();
-    }
-
-    /** The balances that this transfer changes. A bank is on the other side, unless it says otherwise. */
-    default List<AccountBalanceId> accountBalances() {
-        return List.of(new AccountBalanceId(order().accountId(), order().currency()));
     }
 
     default boolean isConverted() {

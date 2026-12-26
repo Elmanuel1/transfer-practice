@@ -2,7 +2,6 @@ package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.BankEventNotApplicableException;
 import com.example.transfers.models.bankevent.BankEventType;
-import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
@@ -22,13 +21,12 @@ public sealed interface BankTransfer extends Transfer {
             return TransferStatus.PENDING;
         }
 
-        TransferOutcome<Settled> settle() {
-            return new TransferOutcome<>(new Settled(id, quote, price), TransferMovement.post(this));
+        Settled settle() {
+            return new Settled(id, quote, price);
         }
 
-        TransferOutcome<Rejected> reject(@Nullable String reasonCode) {
-            return new TransferOutcome<>(
-                    new Rejected(id, quote, price, reasonCode), TransferMovement.cancel(this));
+        Rejected reject(@Nullable String reasonCode) {
+            return new Rejected(id, quote, price, reasonCode);
         }
 
         ReturnedEarly returnEarly(@Nullable String reasonCode) {
@@ -49,10 +47,8 @@ public sealed interface BankTransfer extends Transfer {
         }
 
         /** The ledger gives the money to the bank first. Then it waits to go back to the sender. */
-        TransferOutcome<WaitingTransfer.Return> settleFirst(Instant now) {
-            return new TransferOutcome<>(
-                    new WaitingTransfer.Return(new Settled(id, quote, price), reasonCode, now),
-                    TransferMovement.post(this));
+        WaitingTransfer.Return settleFirst(Instant now) {
+            return new WaitingTransfer.Return(new Settled(id, quote, price), reasonCode, now);
         }
     }
 
@@ -63,9 +59,8 @@ public sealed interface BankTransfer extends Transfer {
             return TransferStatus.SETTLED;
         }
 
-        TransferOutcome<Returned> giveBack(@Nullable String reasonCode) {
-            return new TransferOutcome<>(
-                    new Returned(id, quote, price, reasonCode), TransferMovement.giveBack(this));
+        Returned giveBack(@Nullable String reasonCode) {
+            return new Returned(id, quote, price, reasonCode);
         }
     }
 

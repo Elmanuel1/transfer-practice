@@ -94,7 +94,7 @@ abstract class ApiSpecification extends Specification {
         post('/quotes', order, ['Idempotency-Key': key])
     }
 
-    // Through the bank of the account: the money is held.
+    // Through the bank of the account: the money is in transit.
     Reply sendOut(String accountId, BigDecimal amount) {
         createTransfer(createQuote(order(accountId, amount)).body.id)
     }

@@ -37,8 +37,8 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 ## Questions
 
 **Why this structure and not one class per endpoint with SQL inside?**
-The money rules run with plain values, no database. `BankTransferSpec` checks 19 event histories that way. The service
-holds only the order of the steps and the transaction.
+The rules of what a transfer can become run with plain values, no database. `BankTransferSpec` checks 19 event histories that way.
+`RecordSpec` in `ledger-service` checks the money, with a real database. The service holds only the order of the steps and the transaction.
 
 **How does the service know where to send the money?**
 The counterparty is one of our accounts, with an `accountId`, or someone outside, with a name, an account number and a
@@ -179,7 +179,7 @@ from keeping the object after its block ends, as Rust would, so it must not be s
 
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such
-as `TransferOutcome<Returned> giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
+as `Returned giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
 still decides at run time. The `switch` in `BankTransfer.apply` has no `default`, so a new state or event
 does not compile until every case is written.
 

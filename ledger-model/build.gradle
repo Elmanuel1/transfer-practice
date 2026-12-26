@@ -1,1 +1,1 @@
-// What an amount, an account balance and a ledger transaction are. It has no tables. Every module has what it needs.
+// The currencies with their decimals, the banks, and the id of a balance. It has no tables. Every module has what it needs.
