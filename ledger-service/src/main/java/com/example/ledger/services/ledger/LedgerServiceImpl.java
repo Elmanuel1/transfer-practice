@@ -51,10 +51,12 @@ class LedgerServiceImpl implements LedgerService {
                         balances.findAll(customers),
                         accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(requests)));
                 for (int i = 0; i < requests.size(); i++) {
+                    LedgerRequest request = requests.get(i);
                     try {
-                        batch.add(requests.get(i));
+                        batch.add(request);
                     } catch (Error failed) {
-                        throw new RequestFailedException(requests.get(i).clientId().toString(), i, failed);
+                        existingRecords.throwIfAnsweredBefore(request, failed);
+                        throw new RequestFailedException(request.clientId().toString(), i, failed);
                     }
                 }
 

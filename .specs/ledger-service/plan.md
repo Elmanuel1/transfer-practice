@@ -229,16 +229,18 @@ Points are an estimate, with 4 as the most for one pull request.
   was. That request gets an error, which the transfer side does not send again at once, and calls a person for (L23). If it used up the
   stack, the writer goes on with the others. After any other `Error`, such as no memory, the others fail with
   `UNAVAILABLE`, the lock is free, and the other instance takes over
+- **A repeat that breaks the writer,** of a request that the ledger has recorded or refused, gets no answer: "error" would say that nothing was
+  recorded. All callers of the group get `UNAVAILABLE`, and the writer starts again
 - **It is not repeated for ever:** the job of manual confirm asks without working the request out (L46), and closes a first step after 15
   minutes. Until then the job sends the step again every 5 minutes. That interrupts the writer once each time.
   A new transfer can also stop it twice at the start, see [answers](decisions.md#answers-of-the-ledger)
 - **Accepted risks:** a later step, such as `DELIVER`, is never closed, so it can go on like that every 5 minutes until a person has fixed the cause. To
   hold it back needs a mark on the transfer, so a new column. And when the app is killed from outside while it works one out, it cannot answer, so
   the request comes again. The signal for both is the number of restarts
-- **A caller that stopped waiting:** its request is dropped before each try. The repeat gets the answer. The library ends the `Context` of a call when it is cancelled and when its
+- **A caller that stopped waiting:** its request is dropped before each try. One that stops during a save can still be recorded. The repeat gets the answer. The library ends the `Context` of a call when it is cancelled and when its
   deadline passes, and the ledger looks at that
 - **The answer** of a request that breaks the writer is `OUTCOME_ERROR` with `REASON_INVALID_REQUEST`
-- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; a deadline that passes in the queue
+- **Tests:** a request that always fails among good ones; one that uses up the stack, and one that uses up the memory, each among good ones; the repeat of a recorded and of a refused request that the ledger fails on; a deadline that passes in the queue
 
 ### 24. Logs and metrics of the ledger
 

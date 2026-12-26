@@ -120,6 +120,35 @@ class RequestBatchSpec extends LedgerSpecification {
         balance(alice) == 100
     }
 
+    def "a repeat that the ledger fails on gets no answer when the first one was #answered, and the next repeat gets that answer"() {
+        given:
+        def (alice, bob) = [newAccount(USD: dollars), newAccount(USD: 0)]
+        def first = batch(pay('first', alice, bob))
+        def failing = batch(pay('first', alice, bob, new BadAmount(new StackOverflowError())))
+        def next = batch(pay('first', alice, bob))
+
+        when:
+        first.save(counted, writer.lock)
+        failing.save(counted, writer.lock)
+
+        then: 'the writer starts again'
+        thrown(StackOverflowError)
+        answer(failing, 0) == Status.Code.UNAVAILABLE
+
+        when:
+        next.save(counted, writer.lock)
+
+        then:
+        answer(next, 0) == answer(first, 0)
+        answered.isInstance(answer(next, 0))
+        balance(alice) == 0
+
+        where:
+        dollars | answered
+        1       | LedgerAnswer.Recorded
+        0       | LedgerAnswer.Refused
+    }
+
     def "nothing is tried again when the connection is lost"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
