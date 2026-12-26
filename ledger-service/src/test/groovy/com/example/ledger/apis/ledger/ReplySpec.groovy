@@ -40,7 +40,7 @@ class ReplySpec extends Specification {
         reply.accept(null, new CompletionException(new UnansweredException(UnansweredReason.QUEUE_FULL)))
 
         then:
-        2 * response.onError(_) >> { throw new IllegalStateException('on purpose') } >> {}
+        2 * response.onError({ StatusRuntimeException failed -> failed.status.code == Status.Code.UNAVAILABLE }) >> { throw new IllegalStateException('on purpose') } >> {}
         counted('ledger.requests.unanswered') == [[reason: 'failed']]
     }
 
