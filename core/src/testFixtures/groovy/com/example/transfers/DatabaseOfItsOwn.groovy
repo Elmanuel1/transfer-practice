@@ -25,6 +25,8 @@ class DatabaseOfItsOwn implements ApplicationContextInitializer<ConfigurableAppl
     /** Returns the settings of an app that uses the new database. */
     static Map<String, Object> create(String database) {
         PostgresDatabase.OWNER.sql("CREATE DATABASE $database".toString()).update()
-        ['spring.datasource.url': PostgresServer.url('postgres', database)]
+        String url = PostgresServer.url('postgres', database)
+        // Flyway gets connections of its own, as in a deployment, because an app can have a pool of only one.
+        ['spring.datasource.url': url, 'spring.flyway.url': url, 'spring.flyway.user': 'postgres']
     }
 }

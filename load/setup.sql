@@ -1,10 +1,10 @@
--- The users of the two apps, with the permissions that README.md lists, and the customers of the test.
-CREATE ROLE ledger_service LOGIN;
+-- The users of the two apps, with the permissions and the limits that README.md lists, and the customers of the test.
+CREATE ROLE ledger_service LOGIN CONNECTION LIMIT 6;
 GRANT SELECT ON accounts, balances, ledger_transactions, ledger_entries, refused_payments TO ledger_service;
 GRANT INSERT ON accounts, ledger_transactions, ledger_entries, refused_payments TO ledger_service;
 GRANT UPDATE (balance) ON balances TO ledger_service;
 GRANT USAGE ON SEQUENCE outside_account_number TO ledger_service;
-CREATE ROLE ledger_reader LOGIN;
+CREATE ROLE ledger_reader LOGIN CONNECTION LIMIT 50;
 GRANT SELECT ON accounts, balances, ledger_transactions, ledger_entries TO ledger_reader;
 
 INSERT INTO accounts (id, kind) SELECT 'customer_' || number, 'CUSTOMER' FROM generate_series(1, 10000) AS number;
