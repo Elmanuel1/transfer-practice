@@ -50,6 +50,6 @@ class LedgerCallCounter {
     }
 
     private void count(String call, String result, int calls) {
-        metrics.counter("ledger.calls", "Calls to the ledger", "call", call, "result", result).increment(calls);
+        metrics.counter("ledger.calls", "What this app got from the ledger", "call", call, "result", result).increment(calls);
     }
 }

@@ -12,6 +12,7 @@ import io.grpc.protobuf.services.HealthStatusManager
 import io.grpc.stub.StreamObserver
 
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -22,6 +23,8 @@ class FakeLedger implements AutoCloseable {
     volatile Message answer = RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(Outcome.OUTCOME_RECORDED)).build()
     volatile Status failure
     volatile Duration delay = Duration.ZERO
+    /** Every call waits for it. */
+    volatile CountDownLatch gate = new CountDownLatch(0)
 
     final AtomicInteger opened = new AtomicInteger()
     final AtomicInteger closed = new AtomicInteger()
@@ -78,6 +81,7 @@ class FakeLedger implements AutoCloseable {
     private void reply(Message request, StreamObserver caller) {
         sleep(delay.toMillis())
         received << request
+        gate.await()
         if (failure != null) {
             caller.onError(failure.asRuntimeException())
             return

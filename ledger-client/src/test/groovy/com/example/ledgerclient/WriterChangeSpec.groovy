@@ -43,7 +43,7 @@ class WriterChangeSpec extends Specification {
         second.writes(true)
 
         then:
-        answeredBy(second, ledger, 14)
+        answeredBy(second, ledger, 15)
 
         cleanup:
         ledger.close()

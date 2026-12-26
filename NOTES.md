@@ -289,7 +289,8 @@ distribution, a value or an age. The settings of the app give the limits of the 
 
 **Circuit breaker**: when half of the last 20 calls to the ledger got no answer, the app stops calling it, so nobody waits for a ledger that is
 down. After 1 second for the writer, or 10 for the reader, it lets 3 calls through. When fewer than half of them fail, it calls the ledger again.
-A refusal or an error is an answer, so it does not count. The writer, the reader and the reads of the posted balance have a breaker each. A
+A refusal or an error is an answer, so it does not count. A ledger with too much to do counts as one without an answer: when the queue of the writer is
+full, or too many reads of the posted balance run at once. The writer, the reader and the reads of the posted balance have a breaker each. A
 payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The settings
 are `ledger.client.breaker.*`.
 

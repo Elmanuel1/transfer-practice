@@ -11,7 +11,10 @@ import com.example.ledgerclient.models.accountbalance.AccountBalance;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
+import io.grpc.Status;
+import io.grpc.Status.Code;
 import io.grpc.StatusRuntimeException;
+import java.time.DateTimeException;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -62,11 +65,16 @@ public class GrpcLedgerClient implements LedgerClient {
         try {
             return call.get();
         } catch (StatusRuntimeException failed) {
-            throw switch (failed.getStatus().getCode()) {
-                // The ledger answers with these two itself, and says that a repeat cannot help.
-                case INVALID_ARGUMENT, INTERNAL -> new LedgerReadFailedException(failed);
-                default -> new LedgerUnavailableException(failed);
-            };
+            Status status = failed.getStatus();
+            // The ledger's own INTERNAL has no cause. gRPC gives one with a cause for an answer that is not gRPC.
+            boolean brokenLedger = status.getCode() == Code.INTERNAL && status.getCause() == null;
+            if (brokenLedger || status.getCode() == Code.INVALID_ARGUMENT) {
+                throw new LedgerReadFailedException(failed);
+            }
+            throw new LedgerUnavailableException(failed);
+        } catch (IllegalArgumentException | DateTimeException unreadable) {
+            // Such as a currency that only a newer ledger knows.
+            throw new LedgerReadFailedException(unreadable);
         }
     }
 }

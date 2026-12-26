@@ -4,12 +4,14 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import org.hibernate.validator.constraints.time.DurationMax;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * When an app stops calling a ledger that does not answer, and when it tries again.
+ * When an app stops calling a ledger that does not answer, and when it tries again. A wait is longer than a call takes, so a call
+ * from before it is not taken for a test.
  *
  * @param calls how many of the last calls count
  * @param failurePercent this share of them without an answer opens a breaker
@@ -20,8 +22,8 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("ledger.client.breaker")
 public record BreakerLimits(
-        @Min(1) int calls,
+        @Min(1) @Max(1000) int calls,
         @Min(1) @Max(100) int failurePercent,
-        @Min(1) int testCalls,
-        @NotNull @DurationMin(millis = 1) Duration writerWait,
-        @NotNull @DurationMin(millis = 1) Duration readerWait) {}
+        @Min(1) @Max(100) int testCalls,
+        @NotNull @DurationMin(millis = 500) @DurationMax(seconds = 10) Duration writerWait,
+        @NotNull @DurationMin(seconds = 2) @DurationMax(minutes = 1) Duration readerWait) {}

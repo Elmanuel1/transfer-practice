@@ -18,7 +18,7 @@ public interface LedgerClient {
      * One for each currency of the account, without the posted amount.
      *
      * @throws LedgerUnavailableException when the ledger does not answer, as do the other reads
-     * @throws LedgerReadFailedException when it answers with an error, as do the other reads
+     * @throws LedgerReadFailedException when it answers with an error or something unknown, as do the other reads
      */
     List<AccountBalance> findBalances(String accountId);
 

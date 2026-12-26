@@ -34,7 +34,7 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
     @Override
     public LedgerAnswer record(String transferId, LedgerRequest request) {
         try {
-            LedgerAnswer answer = writer.executeSupplier(() -> ledger.record(transferId, request));
+            LedgerAnswer answer = call(writer, () -> ledger.record(transferId, request));
             calls.answered(answer);
             return answer;
         } catch (CallNotPermittedException open) {
@@ -60,7 +60,7 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
 
     private <T> T read(String call, CircuitBreaker breaker, Supplier<T> read) {
         try {
-            T found = breaker.executeSupplier(read);
+            T found = call(breaker, read);
             calls.read(call, LedgerCallCounter.ANSWERED);
             return found;
         } catch (CallNotPermittedException open) {
@@ -71,6 +71,21 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
             throw down;
         } catch (LedgerReadFailedException failed) {
             calls.read(call, LedgerCallCounter.ERROR);
+            throw failed;
+        }
+    }
+
+    // The breaker's own executeSupplier forgets a call that ends with an Error of Java. It would wait forever for the result
+    // of such a test call, and never let another call through.
+    private static <T> T call(CircuitBreaker breaker, Supplier<T> call) {
+        breaker.acquirePermission();
+        long start = breaker.getCurrentTimestamp();
+        try {
+            T answer = call.get();
+            breaker.onResult(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), answer);
+            return answer;
+        } catch (RuntimeException | Error failed) {
+            breaker.onError(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), failed);
             throw failed;
         }
     }

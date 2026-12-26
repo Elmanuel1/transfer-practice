@@ -16,6 +16,7 @@ import org.springframework.boot.validation.autoconfigure.ValidationAutoConfigura
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.grpc.client.GlobalClientInterceptor
 
 /** An app that calls the ledger, with the settings that every app has. */
 class TestCaller implements AutoCloseable {
@@ -40,6 +41,11 @@ class TestCaller implements AutoCloseable {
                 "--ledger.client.reader-target=instances:///${readers.join(',')}".toString(), *more)
     }
 
+    /** Every call from now on ends with an Error of Java, or no longer does. */
+    void crashes(boolean crashes) {
+        context.getBean(Crash).crashes = crashes
+    }
+
     /** For a test that is not about time, so a slow machine does not fail it. */
     static TestCaller patient(int port, String... more) {
         of([port], [port], '--spring.grpc.client.channel.ledger-writer.default.deadline=10s',
@@ -55,6 +61,13 @@ class TestCaller implements AutoCloseable {
     @ImportAutoConfiguration([GrpcClientAutoConfiguration, SslAutoConfiguration, ConfigurationPropertiesAutoConfiguration, ValidationAutoConfiguration])
     @Import([LedgerClientConfig, Metrics])
     static class App {
+
+        // Fails as an app does that has no memory left.
+        @Bean
+        @GlobalClientInterceptor
+        Crash crash() {
+            new Crash()
+        }
 
         @Bean
         MeterRegistry registry() {
@@ -100,6 +113,19 @@ class TestCaller implements AutoCloseable {
         @Override
         protected int priority() {
             1
+        }
+    }
+
+    static class Crash implements ClientInterceptor {
+
+        volatile boolean crashes
+
+        @Override
+        <Q, A> ClientCall<Q, A> interceptCall(MethodDescriptor<Q, A> method, CallOptions options, Channel next) {
+            if (crashes) {
+                throw new StackOverflowError('made by the test')
+            }
+            next.newCall(method, options)
         }
     }
 }
