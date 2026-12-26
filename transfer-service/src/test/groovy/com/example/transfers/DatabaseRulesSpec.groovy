@@ -27,6 +27,14 @@ class DatabaseRulesSpec extends ApiSpecification {
                 }*.toString() as Set
     }
 
+    def "a message about a transfer has its id and what it waits for, and nothing else"() {
+        expect:
+        jdbc.sql('SELECT pubname, tablename, attnames::text AS columns, rowfilter FROM pg_publication_tables').query().listOfRows()*.values()*.toList() ==
+                [['waiting_transfers', 'transfers', '{id,waiting_for}', null]]
+        jdbc.sql('SELECT pubinsert, pubupdate, pubdelete, pubtruncate, puballtables FROM pg_publication').query().singleRow().values().toList() ==
+                [true, true, false, false, false]
+    }
+
     def "a settlement belongs to the hold of its own transfer"() {
         given:
         def account = newAccount(1000)

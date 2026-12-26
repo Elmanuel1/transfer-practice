@@ -21,7 +21,7 @@ own accounts for bank clearing, fees and exchange, but no customers. No request 
 
 The tests start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
 has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. Each transfer app
-that a test starts has a schema of its own in it, except in `PermissionsSpec`. No test uses the database in
+that a test starts has a database of its own in it, except in `PermissionsSpec`. No test uses the database in
 `SPRING_DATASOURCE_URL`. The tests of `cache`, `jobs` and `exchange-rates` that need a real Redis start one the
 same way, with at most 128 MB.
 
@@ -127,7 +127,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app makes a new transfer wait yet. `transfer-service` and `scheduler` can read a row that waits, and `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app makes a new transfer wait yet. `transfer-service` and `scheduler` can read a row that waits, and `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
