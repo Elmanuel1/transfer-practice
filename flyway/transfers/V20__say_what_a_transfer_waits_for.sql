@@ -1,4 +1,5 @@
--- In the order in which the apps lock them, so a payment at this moment waits and does not deadlock.
+-- Creating a payment locks its quote first, so this does too. A read that joins both takes them the other way round, in one
+-- statement. In the rare case that the two meet, PostgreSQL stops one of them, and it can be tried again.
 LOCK TABLE quotes, transfers IN ACCESS EXCLUSIVE MODE;
 
 -- The request to the ledger that has no answer yet, and since when. Both are empty when a transfer waits for nothing.

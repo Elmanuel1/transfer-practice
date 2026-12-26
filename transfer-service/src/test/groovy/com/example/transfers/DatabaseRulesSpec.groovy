@@ -203,7 +203,8 @@ class DatabaseRulesSpec extends ApiSpecification {
             }
             null
         } catch (DataIntegrityViolationException refused) {
-            refused.rootCause.serverErrorMessage.constraint
+            // Some refusals have no name, such as an empty value where one is needed.
+            refused.rootCause.serverErrorMessage.with { it.constraint ?: it.message }
         }
     }
 
