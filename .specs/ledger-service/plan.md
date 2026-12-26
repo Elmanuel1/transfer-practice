@@ -361,7 +361,7 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 26. Test the transfer apps on PostgreSQL
 
 - **Why:** the columns, the generated column and the publication of 5 and 8a need PostgreSQL. H2 would need a copy of each migration
-- **Changes:** the tests of `core`, `transfer-service`, `scheduler` and `exchange-rates` use the container that `PermissionsSpec` uses already. Each test class has a schema of its own
+- **Changes:** the tests of `core`, `transfer-service`, `scheduler` and `exchange-rates` use the container that `PermissionsSpec` uses already. Each app that a test starts has a schema of its own
 - **Removes:** H2 from the build, and the placeholder `stored` of the migrations
 - **Personal data:** `core.properties` sets `logServerErrorDetail=false` for the driver, so a refused row does not reach the log
 - **Tests:** the existing ones; a quote that a check of the table refuses leaves no name or account number in the log
