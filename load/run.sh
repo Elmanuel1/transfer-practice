@@ -75,10 +75,17 @@ for payments in one_currency two_currencies through_a_bank; do
     run "$payments" "$payments" "$CALLERS" 0 false
     run "${payments}_and_reads" "$payments" "$CALLERS" 100 false
 done
+# How many payments of a run were saved in a transaction of their own. After a batch failed, each is saved that way.
+saved_alone() { # <name>
+    sql -c "WITH alone AS (SELECT xmin::text FROM ledger_transactions WHERE starts_with(client_id, '$1_')
+                           GROUP BY xmin::text HAVING count(DISTINCT client_id) = 1) SELECT count(*) FROM alone"
+}
 run without_a_bad_request one_currency 600 0 false
+[ "$(saved_alone without_a_bad_request)" -lt 100 ] || fail 'payments are saved one at a time without a reason'
 run with_bad_requests one_currency 600 0 true
 failed_batch=$(grep -ho '[0-9]* requests were not saved' "$OUT"/ledger-service-*.log | cut -d' ' -f1 | sort -n | tail -n 1 || true)
 [ "${failed_batch:-0}" -ge 100 ] || fail "the largest batch with a bad request had ${failed_batch:-0} requests"
+[ "$(saved_alone with_bad_requests)" -ge 100 ] || fail 'the payments of a failed batch were not saved one at a time'
 run writer_killed through_a_bank "$CALLERS" 0 false kill_the_writer 2
 run connection_cut through_a_bank "$CALLERS" 0 false cut_the_connection 5
 run database_stopped through_a_bank "$CALLERS" 0 false stop_the_database 1
@@ -91,14 +98,23 @@ waited were then saved one at a time.
 Each caller waits for its answer before it asks again. So a pause makes at most one answer of each caller late.
 NOTES
 
-# The check itself must find each of these: a lost payment, a wrong amount, a missing fee, one movement too many, and a
-# wrong balance.
+# The check itself must find each of these: a lost payment, a wrong amount, a missing fee, one movement too many, another
+# receiver, and a wrong balance.
+delete_samples() {
+    sql -c "DELETE FROM ledger_entries USING ledger_transactions movement WHERE movement.id = ledger_transaction_id AND client_id LIKE 'sample%'" \
+        -c "DELETE FROM ledger_transactions WHERE client_id LIKE 'sample%'"
+}
 found() { # <problem> <change of the data>
-    sql -c 'TRUNCATE told' -c "INSERT INTO told VALUES ('pay', 'sample', 'customer_1', 'customer_2', 0, 0, 1, 'OUTCOME_RECORDED')"
-    sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'" -c "
+    delete_samples
+    sql -c 'TRUNCATE told' -c "INSERT INTO told VALUES ('pay', 'sample', 'customer_1', 'customer_2', 0, 0, 1, 'OUTCOME_RECORDED'),
+                                                       ('send', 'sample_bank', 'customer_1', 'Bob', 0, 0, 1, 'OUTCOME_RECORDED')" -c "
         INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
-        VALUES ('TRANSFER', 'sample', 'customer_1', 'customer_2', 10.00, 'USD', 'USD'), ('TRANSFER', 'sample', 'customer_1', 'fee_income', 0.10, 'USD', 'USD')"
-    [ -z "$(sql < load/wrong_answers.sql)" ] || fail 'the check does not accept a payment that is right'
+        VALUES ('TRANSFER', 'sample', 'customer_1', 'customer_2', 10.00, 'USD', 'USD'), ('TRANSFER', 'sample', 'customer_1', 'fee_income', 0.10, 'USD', 'USD'),
+               ('TRANSFER', 'sample_bank', 'customer_1', 'in_transit', 10.00, 'USD', 'USD'), ('TRANSFER', 'sample_bank', 'customer_1', 'fee_income', 0.10, 'USD', 'USD')" -c "
+        INSERT INTO ledger_entries (ledger_transaction_id, account_id, other_account_id, description, amount, currency)
+        SELECT movement.id, 'customer_1', bob.id, 'sample', -10.00, 'USD' FROM ledger_transactions movement CROSS JOIN accounts bob
+        WHERE movement.client_id = 'sample_bank' AND movement.to_account_id = 'in_transit' AND bob.name = 'Bob'"
+    [ -z "$(sql < load/wrong_answers.sql)" ] || fail 'the check does not accept payments that are right'
     sql -c "$2"
     [ -n "$(sql < load/wrong_answers.sql)" ] || fail "the check does not find $1"
 }
@@ -107,9 +123,10 @@ found 'a wrong amount' "UPDATE ledger_transactions SET amount = 1 WHERE client_i
 found 'a missing fee' "DELETE FROM ledger_transactions WHERE client_id = 'sample' AND to_account_id = 'fee_income'"
 found 'one movement too many' "INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
     VALUES ('TRANSFER', 'sample', 'in_transit', 'customer_1', 10.00, 'USD', 'USD')"
+found 'another receiver' "UPDATE ledger_entries SET other_account_id = 'customer_2' WHERE description = 'sample'"
 sql -c "TRUNCATE breaks" -c "INSERT INTO breaks VALUES (100, 200)"
 [ -n "$(sql < load/breaks_without_load.sql)" ] || fail 'the check does not find a break while nobody paid'
-sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'"
+delete_samples
 [ -z "$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql)" ] || fail 'the check does not accept books that are right'
 sql -c "UPDATE balances SET balance = balance + 1 WHERE account_id = 'customer_1' AND currency = 'USD'"
 [ -n "$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql)" ] || fail 'the check does not find a wrong balance'
