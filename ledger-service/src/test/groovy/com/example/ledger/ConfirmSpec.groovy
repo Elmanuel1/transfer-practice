@@ -2,9 +2,11 @@ package com.example.ledger
 
 import ch.qos.logback.classic.Level
 import com.example.ledger.generated.*
+import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
 
 /** A caller that got no answer asks what the ledger has. */
+@Timeout(60)
 class ConfirmSpec extends LedgerSpecification {
 
     static final Answer RECORDED = answer(Outcome.OUTCOME_RECORDED)

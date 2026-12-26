@@ -1,6 +1,7 @@
 package com.example.ledger.apis.ledger
 
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
 import com.example.ledger.LogLines
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
@@ -17,6 +18,7 @@ import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.stub.StreamObserver
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.slf4j.LoggerFactory
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 
@@ -37,6 +39,18 @@ class ConfirmReplySpec extends Specification {
 
     @AutoCleanup
     LogLines log = new LogLines()
+
+    // An app that started before this test can have changed it.
+    def ledgerLog = LoggerFactory.getLogger('com.example.ledger') as Logger
+    def levelBefore = ledgerLog.level
+
+    def setup() {
+        ledgerLog.level = Level.DEBUG
+    }
+
+    def cleanup() {
+        ledgerLog.level = levelBefore
+    }
 
     def "a request without an answer does not hide the answers of the others"() {
         when:
@@ -74,16 +88,14 @@ class ConfirmReplySpec extends Specification {
         then:
         counted('ledger.requests.unanswered') == [[reason: reason]]
         counted('ledger.requests') == []
-        log.about('tr_0')*.level == logged
+        log.about('tr_0')*.level == [level]
 
         where:
         failure                                                                               | reason           | level
-        new CompletionException(new UnansweredException(UnansweredReason.NOT_THE_WRITER))      | 'not_the_writer' | 'debug'
-        new CompletionException(new UnansweredException(UnansweredReason.QUEUE_FULL))          | 'queue_full'     | 'debug'
-        new CompletionException(new IllegalStateException('on purpose'))                       | 'failed'         | 'error'
-        new LedgerAnswer.Unanswered(new StackOverflowError())                                  | 'failed'         | 'error'
-        // The level of the app is INFO, so a line at DEBUG is not written.
-        logged = level == 'error' ? [Level.ERROR] : []
+        new CompletionException(new UnansweredException(UnansweredReason.NOT_THE_WRITER))      | 'not_the_writer' | Level.DEBUG
+        new CompletionException(new UnansweredException(UnansweredReason.QUEUE_FULL))          | 'queue_full'     | Level.DEBUG
+        new CompletionException(new IllegalStateException('on purpose'))                       | 'failed'         | Level.ERROR
+        new LedgerAnswer.Unanswered(new StackOverflowError())                                  | 'failed'         | Level.ERROR
     }
 
     def "a caller that has gone is counted, #what"() {
