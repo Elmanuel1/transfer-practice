@@ -312,7 +312,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 23a. Test load and a failing writer
 
-- **Adds:** the folder `load`, and a workflow of GitHub that is started by hand. It is not part of the build, because it takes minutes and its speeds depend on the machine
+- **Adds:** the folder `load`, and a workflow of GitHub that runs when `load` changes, and by hand. It is not part of the build, because it takes minutes and its speeds depend on the machine
 - **It starts** PostgreSQL, two instances of the writer and two of the reader. The apps run from their jars. PostgreSQL and k6 run in containers, with their versions
   fixed by digest and a limit on their memory
 - **The callers** are k6. A caller finds the writer by asking both instances, and repeats a call that got `UNAVAILABLE` or no answer. SQL makes the customers, because no code does
