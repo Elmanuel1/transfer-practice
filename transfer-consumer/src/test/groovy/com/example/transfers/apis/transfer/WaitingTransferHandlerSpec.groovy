@@ -1,10 +1,12 @@
 package com.example.transfers.apis.transfer
 
+import com.example.transfers.PostgresDatabase
 import com.example.transfers.Samples
 import com.example.transfers.config.RequestHandler
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.RequestTooRecentException
+import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
@@ -18,9 +20,11 @@ import com.example.transfers.services.accountbalance.AccountBalanceService
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Duration
 import java.time.Instant
@@ -28,6 +32,7 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 
 // The whole app without Kafka: the tests of the module retries show how a message gets to the handler.
@@ -125,12 +130,11 @@ class WaitingTransferHandlerSpec extends Specification {
         [usd('acc_1'), usd('acc_2')] == before
     }
 
-    def "a later request is carried out at once, and reports how long it waited"() {
+    def "a later request is carried out at once"() {
         given:
         def id = sent()
         def held = usd('acc_1')
         update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(0)) }
-        def reported = delivered()
 
         when:
         handler.handle(id)
@@ -138,15 +142,51 @@ class WaitingTransferHandlerSpec extends Specification {
         then:
         transfers.find(id) instanceof BankTransfer.Settled
         usd('acc_1') == [held[0] - 10.1, held[1]]
-        delivered() == reported + 1
+    }
+
+    def "it reports #expected seconds for a #request that began to wait #age seconds ago"() {
+        given:
+        def id = request == 'SEND' ? null : sent()
+        def timer = duration(request, request == 'SEND')
+        def before = [timer.count(), timer.totalTime(TimeUnit.SECONDS)]
+
+        when:
+        if (id == null) {
+            id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(age)) }
+        } else {
+            update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(age)) }
+        }
+        handler.handle(id)
+
+        then: "a clock that is ahead, the last case, counts as no time"
+        timer.count() == before[0] + 1
+        ((timer.totalTime(TimeUnit.SECONDS) - before[1]) as int) in expected..(expected + 30)
+
+        and: "with the limits of the settings"
+        timer.takeSnapshot().histogramCounts()*.bucket(TimeUnit.SECONDS).containsAll([0.005d, 300d])
+
+        where:
+        request   | age | expected
+        'SEND'    | 60  | 60
+        'DELIVER' | 60  | 60
+        'DELIVER' | -60 | 0
+    }
+
+    def "a message about a transfer that does not exist fails, so it is tried again"() {
+        when:
+        handler.handle('missing')
+
+        then:
+        thrown(TransferNotFoundException)
     }
 
     def "a return that arrives while the payment is carried out is kept, and follows"() {
-        given: "a bank event that has the row, and a handler that has read it before"
+        given: "a bank event that has the row and is not saved yet"
         def id = sent()
         def held = usd('acc_1')
         update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(6)) }
         def hasLock = new CountDownLatch(1)
+        def finish = new CountDownLatch(1)
         def instances = Executors.newFixedThreadPool(2)
 
         when:
@@ -154,13 +194,22 @@ class WaitingTransferHandlerSpec extends Specification {
             inTransaction { tx ->
                 def waiting = transfers.findForUpdate(tx, id)
                 hasLock.countDown()
-                sleep(500)
+                finish.await(20, TimeUnit.SECONDS)
                 repository.update(tx, waiting.apply(BankEventType.RETURNED, 'AC04').transfer())
             }
         }
-        hasLock.await()
-        handler.handle(id)
-        event.get()
+        hasLock.await(10, TimeUnit.SECONDS)
+        def carriedOut = instances.submit { handler.handle(id) }
+
+        then: "the handler waits for the row"
+        new PollingConditions(timeout: 10).eventually {
+            assert PostgresDatabase.OWNER.sql('SELECT count(*) FROM pg_locks WHERE NOT granted').query(Long).single() > 0
+        }
+
+        when:
+        finish.countDown()
+        event.get(10, TimeUnit.SECONDS)
+        carriedOut.get(10, TimeUnit.SECONDS)
 
         then:
         with(transfers.find(id) as WaitingTransfer.Return) { before() instanceof BankTransfer.Settled }
@@ -203,8 +252,8 @@ class WaitingTransferHandlerSpec extends Specification {
         balances.findAll(account).find { it.currency() == Currency.USD }.with { [it.posted(), it.available()] }
     }
 
-    private long delivered() {
-        registry.find('transfer.requests.duration').tags('request', 'DELIVER', 'first', 'false').timer()?.count() ?: 0
+    private Timer duration(String request, boolean first) {
+        registry.get('transfer.requests.duration').tags('request', request, 'first', first.toString()).timer()
     }
 
     private static Instant ago(int seconds) {

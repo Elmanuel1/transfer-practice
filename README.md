@@ -12,7 +12,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ```bash
 ./gradlew :transfer-service:bootRun   # the API
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
-./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs a Kafka
+./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs Kafka, see NOTES.md
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
 ./gradlew :ledger-reader:bootRun       # reads the ledger, on port 9091
@@ -104,7 +104,8 @@ need a user that owns its tables, and no app may have its password. Each app nee
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
 
 `transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic` and the ones for its retries, whose names
-begin with the same name and `-retry-`, and changes their settings.
+begin with the same name and `-retry-`, and changes their settings and number of partitions. It reads as the consumer groups `transfer-consumer`,
+`transfer-consumer-retry-0` and `transfer-consumer-retry-1`.
 
 No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
 The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
