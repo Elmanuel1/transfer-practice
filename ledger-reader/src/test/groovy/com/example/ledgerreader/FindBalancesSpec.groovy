@@ -5,7 +5,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.Return
-import com.example.transfers.database.PostgresServer
+import com.example.ledger.LedgerDatabase
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.micrometer.core.instrument.MeterRegistry
@@ -158,7 +158,7 @@ class FindBalancesSpec extends ReaderSpecification {
     def "with too many reads of the posted balance at a time, one more is refused, and all other reads go on"() {
         given: 'a lock on the transactions, which only the posted balance reads'
         def alice = newAccount(USD: 100)
-        def lock = PostgresServer.dataSource().connection
+        def lock = LedgerDatabase.dataSource().connection
         lock.autoCommit = false
         lock.createStatement().execute('LOCK TABLE ledger_transactions IN ACCESS EXCLUSIVE MODE')
 

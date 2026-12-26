@@ -15,5 +15,6 @@ dependencies {
     testImplementation project(':metrics')
     testImplementation libs.grpc.services
     testImplementation libs.grpc.netty
-    testImplementation testFixtures(project(':ledger-service'))
 }
+
+apply from: "$rootDir/gradle/ledger-apps.gradle"

@@ -2,7 +2,6 @@ package com.example.ledgerreader
 
 import com.example.ledger.LedgerDatabase
 import com.example.ledger.generated.*
-import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
@@ -39,7 +38,7 @@ abstract class ReaderSpecification extends Specification {
     TestLedger ledger = new TestLedger()
 
     // The owner of the tables, and not the user of the app.
-    JdbcClient jdbc = JdbcClient.create(PostgresServer.dataSource())
+    JdbcClient jdbc = JdbcClient.create(LedgerDatabase.dataSource())
     ManagedChannel channel
     LedgerReaderGrpc.LedgerReaderBlockingStub reader
     String transfer = "tr_${NEXT.incrementAndGet()}"

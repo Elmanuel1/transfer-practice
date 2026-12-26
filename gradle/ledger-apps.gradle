@@ -1,0 +1,41 @@
+// Gives the tests of a module both apps of the ledger, as the jars that are deployed. LedgerApps starts them.
+
+configurations {
+    ledgerService {
+        canBeConsumed = false
+        transitive = false
+    }
+    ledgerReader {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
+dependencies {
+    ledgerService project(path: ':ledger-service', configuration: 'bootArchives')
+    ledgerReader project(path: ':ledger-reader', configuration: 'bootArchives')
+    testImplementation testFixtures(project(':ledger-service'))
+}
+
+test {
+    jvmArgumentProviders.add(objects.newInstance(LedgerJars).tap {
+        service.from(configurations.ledgerService)
+        reader.from(configurations.ledgerReader)
+    })
+}
+
+abstract class LedgerJars implements CommandLineArgumentProvider {
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getService()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getReader()
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Dledger.service.jar=${service.singleFile}".toString(), "-Dledger.reader.jar=${reader.singleFile}".toString()]
+    }
+}
