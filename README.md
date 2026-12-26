@@ -46,6 +46,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
+| `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
@@ -91,7 +92,7 @@ flyway -locations=filesystem:flyway/ledger migrate
 
 The users, their passwords and their permissions are created outside this repository. The migrations of each database
 need a user that owns its tables, and no app may have its password. For the publication of the table `transfers`, that user also needs `CREATE` on the
-database. PostgreSQL warns there while `wal_level` is not `logical`. Nothing reads the publication yet, so that does no harm. Each app needs a user of its own with only this:
+database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debezium](#debezium) needs. Each app needs a user of its own with only this:
 
 | App | Read | Insert | Update |
 |---|---|---|---|
@@ -113,6 +114,65 @@ The tests of each app check that these permissions are enough, and `PermissionsS
 
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
+
+## Debezium
+
+[Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
+transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough. No
+transfer waits yet, so nothing depends on it.
+
+```bash
+docker build -t debezium debezium
+docker run --rm -e DATABASE_HOST -e DATABASE_USER -e DATABASE_PASSWORD -e KAFKA_BOOTSTRAP_SERVERS debezium
+```
+
+`DATABASE_PORT` is 5432, `DATABASE_NAME` is `transfers` and `DATABASE_SSLMODE` is `require` when they are not given. It ends with an error when Kafka is
+away for more than 2 minutes, so whatever runs it has to start it again. `/q/health/ready` on port 8080 says whether it reads.
+
+**Before its first start**
+
+- PostgreSQL runs with `wal_level=logical`, and has the migrations.
+- Its user has `LOGIN`, `REPLICATION` and `SELECT (id, waiting_for) ON transfers`. `REPLICATION` alone would also allow a copy of the whole server, so
+  `pg_hba.conf` has the line `host replication <user> all reject` above the others.
+- `transfer-consumer` has started once, because it makes the topic. The topic `__debezium-heartbeat.transfers` is made by hand, with one partition. Every 10
+  seconds Debezium sends a message there, and with it tells PostgreSQL how far it is. Nothing reads it, so it can keep its messages for an hour.
+
+**The disk of the database**
+
+PostgreSQL keeps its log until Debezium has sent it, in the slot `waiting_transfers`. A full disk stops every payment, so set a limit:
+
+- `max_slot_wal_keep_size` is how much log the slot may keep: what the server writes in the longest time that Debezium may be down. Compare
+  `pg_current_wal_lsn()` at the start and the end of a busy hour to know what it writes.
+- PostgreSQL applies the limit only at a checkpoint. So the disk needs free room for the limit and 3 times `max_wal_size` more.
+- Act when less than half of the limit is left:
+
+```sql
+SELECT wal_status, safe_wal_size FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+```
+
+**A slot that is lost.** Past the limit `wal_status` is `lost`, and Debezium ends with "has been invalidated". Remove the slot and start Debezium, which makes a
+new one. Changes in between are not sent, and those transfers go on waiting until their row is saved again:
+
+```sql
+SELECT pg_drop_replication_slot('waiting_transfers');
+UPDATE transfers SET waiting_for = waiting_for WHERE waiting_for IS NOT NULL;
+```
+
+**A standby that takes over** needs the slot too:
+
+- The standby has `sync_replication_slots=on`, `hot_standby_feedback=on`, `primary_slot_name` with a physical slot of the main server, and a `dbname` in
+  `primary_conninfo`.
+- The main server names that physical slot in `synchronized_standby_slots`. Debezium then sends nothing that the standby does not have. So it also waits while the
+  standby is down, and the slot keeps log up to its limit.
+- Before a planned takeover this has to be true on the standby. If it is not, treat the slot as lost:
+
+```sql
+SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+```
+
+`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them stops, the slot is lost, and a standby takes over. At the end
+`transfer-consumer` carries out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations of
+transfers change, and by hand: Actions, Debezium test, Run workflow.
 
 ## The load test of the ledger
 
@@ -169,9 +229,9 @@ the deployment deletes them after a set time.
 ## The security scan
 
 `.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
-libraries the apps ship and both images of the migrations, every day and when a pull request changes one of them. It is not
+libraries the apps ship, both images of the migrations and the one of Debezium, every day and when a pull request changes one of them. It is not
 part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
-library, or a newer Flyway image in `flyway/Dockerfile`. A new build of the image takes the newest Linux packages.
+library, or a newer image in `flyway/Dockerfile` or `debezium/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 

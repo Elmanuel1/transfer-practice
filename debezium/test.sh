@@ -27,9 +27,15 @@ sql() { sql_on "$SERVER" "$PORT" "$@"; }
 standby() { sql_on "$SECOND" "$SECOND_PORT" "$@"; }
 is_true() { [ "$(sql -c "$1")" = t ]; }
 is_true_on_standby() { [ "$(standby -c "$1")" = t ]; }
-until_true() { for _ in $(seq 300); do "$@" > /dev/null 2>&1 && return; sleep 0.3; done; fail "waited too long for: $*"; }
+until_true() {
+    local end=$((SECONDS + 90))
+    until "$@" > /dev/null 2>&1; do
+        [ "$SECONDS" -lt "$end" ] || fail "waited too long for: $*"
+        sleep 0.3
+    done
+}
 set_on_server() { sql -c "ALTER SYSTEM SET $1" -c 'SELECT pg_reload_conf()' > /dev/null; }
-case_is() { echo "--- $*"; }
+case_is() { echo "--- $(date +%T) $*"; }
 
 stop_all() {
     status=$?
