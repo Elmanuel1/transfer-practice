@@ -12,6 +12,7 @@ import spock.lang.Specification
 
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class JobRunnerSpec extends Specification {
@@ -97,7 +98,7 @@ class JobRunnerSpec extends Specification {
 
         when:
         def running = Thread.start { slow.run() }
-        started.await()
+        assert started.await(10, TimeUnit.SECONDS)
         5.times { sleep(500); other.run() }
         end.countDown()
         running.join()
@@ -113,6 +114,9 @@ class JobRunnerSpec extends Specification {
 
         then:
         runs.get() == 2
+
+        cleanup:
+        end.countDown()
     }
 
     def "a run that lost its lease leaves that of the other copy alone, and is counted"() {

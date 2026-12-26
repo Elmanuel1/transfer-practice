@@ -99,7 +99,7 @@ public sealed interface BankTransfer extends Transfer {
         return this instanceof ReturnedEarly || this instanceof Returned;
     }
 
-    /** The state and the event are known only when the request arrives, so an event can be refused only here. */
+    /** The state and the event are known only when the request arrives, so this decides at run time. */
     @Override
     default TransferOutcome<? extends BankTransfer> apply(BankEventType event, @Nullable String reasonCode) {
         return switch (this) {
