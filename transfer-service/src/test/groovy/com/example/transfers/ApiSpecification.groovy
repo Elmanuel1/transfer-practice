@@ -1,5 +1,6 @@
 package com.example.transfers
 
+import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
@@ -11,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
@@ -30,6 +32,9 @@ abstract class ApiSpecification extends Specification {
 
     @Autowired
     JdbcClient jdbc
+
+    @Autowired
+    TransferService transfers
 
     def setup() {
         jdbc = testDataJdbc()
@@ -127,8 +132,22 @@ abstract class ApiSpecification extends Specification {
         createTransfer(quote(from, to, amount).body.id)
     }
 
+    // The bank reports, and transfer-consumer moves the money. It is another app, so its work is done here.
     Reply bankEvent(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
+        def reply = bankEventOnly(transferId, type, eventId, reasonCode)
+        if (reply.status == 200) {
+            carryOut(transferId)
+        }
+        reply
+    }
+
+    Reply bankEventOnly(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
         post('/bank-events', [eventId: eventId, transferId: transferId, type: type, reasonCode: reasonCode])
+    }
+
+    // An early return waits for two requests, one after the other.
+    void carryOut(String transferId) {
+        while (transfers.carryOut(transferId, Duration.ZERO, Instant.now()).present) { }
     }
 
     // Posted and available. An account with several currencies needs the currency too.

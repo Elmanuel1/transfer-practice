@@ -85,16 +85,20 @@ class TransferServiceImpl implements TransferService {
         BigDecimal rate = due.isRepriced() ? quotes.findExchangeRate(due.order(), now) : due.price().exchangeRate();
         database.inTransaction(tx -> {
             // Another copy of the service may have sent it while this one waited for the lock.
-            if (transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled) {
-                TransferOutcome<?> outcome = scheduled.send(rate);
-                save(tx, outcome);
-                log.atInfo().addKeyValue("transfer_id", id).log(
-                        "Scheduled transfer {} is {}: quoted at {}, the rate is {}",
-                        id,
-                        outcome.transfer().status(),
-                        scheduled.price().exchangeRate(),
-                        rate);
+            if (!(transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled)) {
+                return;
             }
+            TransferOutcome<?> outcome = scheduled.send(rate);
+            transfers.update(tx, outcome.transfer());
+            if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
+                throw insufficientFunds(missing.balance());
+            }
+            log.atInfo().addKeyValue("transfer_id", id).log(
+                    "Scheduled transfer {} is {}: quoted at {}, the rate is {}",
+                    id,
+                    outcome.transfer().status(),
+                    scheduled.price().exchangeRate(),
+                    rate);
         });
     }
 
@@ -126,11 +130,8 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public void save(DbTransaction tx, TransferOutcome<?> outcome) {
-        transfers.update(tx, outcome.transfer());
-        if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
-            throw insufficientFunds(missing.balance());
-        }
+    public void update(DbTransaction tx, Transfer transfer) {
+        transfers.update(tx, transfer);
     }
 
     private Optional<AnsweredTransfer> askLedger(String id, Instant now) {

@@ -3,7 +3,6 @@ package com.example.transfers.services.transfer;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
-import com.example.transfers.models.transfer.TransferOutcome;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +43,6 @@ public interface TransferService {
     /** Holds the row lock until the transaction ends. */
     Transfer findForUpdate(DbTransaction tx, String id);
 
-    /** Saves the new state of a transfer and moves its money. */
-    void save(DbTransaction tx, TransferOutcome<?> outcome);
+    /** Saves the new state of a transfer. When it waits for the ledger now, {@link #carryOut} moves its money. */
+    void update(DbTransaction tx, Transfer transfer);
 }

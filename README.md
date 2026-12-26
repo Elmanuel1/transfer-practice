@@ -119,7 +119,8 @@ table is deployed after that.
 
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
 transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
-Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. So
+Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. After a
+bank event, `transfer-consumer` always moves the money. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests. A transfer that began to wait before the slot existed is
 not sent.
 

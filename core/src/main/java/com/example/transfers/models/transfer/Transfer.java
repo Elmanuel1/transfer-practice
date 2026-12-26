@@ -71,8 +71,8 @@ public sealed interface Transfer
         return this;
     }
 
-    /** Refuses what a bank reports, unless the state says what it changes. */
-    default TransferOutcome<? extends Transfer> apply(BankEventType event, @Nullable String reasonCode) {
+    /** What the transfer is, or waits for, after a bank reported this. Refuses it, unless the state says what it changes. */
+    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
         throw new BankEventNotApplicableException(id(), status().name(), event.name());
     }
 }

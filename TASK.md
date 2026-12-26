@@ -74,10 +74,11 @@ It says what the sender pays and what the receiver gets.
 - `RETURNED`: a settled transfer came back. The amount is credited again, and the fee stays with us. Status `RETURNED`.
 - `reasonCode` can be left out. It is an ISO 20022 code that says why, such as `AC01`. A code we do not know is
   accepted.
-- `200` when the event is accepted. A repeated event is `200` and changes nothing. The same `eventId` for another
+- `200` when the event is accepted. The status and the balance change a moment later, both at once. A repeated event is `200` and changes nothing. The same `eventId` for another
   transfer or type is `409`.
 - A `RETURNED` that arrives before its `SETTLED` is accepted with `200` and takes effect once `SETTLED` arrives.
-- `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. `404` for an unknown transfer.
+- `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. Also `409` for one that comes before the money
+  is held. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer.
 
 Each bank has its own format. `POST /bank-events` is the partner bank. `POST /bank-events/north` is North Bank, with
 body `{"notificationId","payment":{"reference","status","reasonCode"}}`, where the reference is our transfer id.

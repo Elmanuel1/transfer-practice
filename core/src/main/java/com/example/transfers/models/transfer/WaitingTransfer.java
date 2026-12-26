@@ -1,5 +1,6 @@
 package com.example.transfers.models.transfer;
 
+import com.example.transfers.exception.BankEventNotApplicableException;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
@@ -18,6 +19,11 @@ public sealed interface WaitingTransfer extends Transfer
 
     /** The ledger did it. An early return waits for its next request from now on. */
     TransferOutcome<? extends Transfer> recorded(Instant now);
+
+    @Override
+    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
+        throw new BankEventNotApplicableException(id(), status() + " and waits for " + request(), event.name());
+    }
 
     /** The payment date came, and the money stays with us. The price can be a new one of that day. */
     record DeliverInside(ScheduledTransfer held, Price price, Instant since) implements WaitingTransfer {
@@ -88,11 +94,11 @@ public sealed interface WaitingTransfer extends Transfer
 
         /** A return can arrive before the ledger answers. It is kept, and follows. */
         @Override
-        public TransferOutcome<? extends Transfer> apply(BankEventType event, @Nullable String reasonCode) {
+        public Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
             if (event == BankEventType.RETURNED && sent instanceof BankTransfer.Pending pending) {
-                return new TransferOutcome<>(new Deliver(pending.returnEarly(reasonCode).transfer(), since), List.of());
+                return new Deliver(pending.returnEarly(reasonCode), since);
             }
-            return WaitingTransfer.super.apply(event, reasonCode);
+            return WaitingTransfer.super.apply(event, reasonCode, now);
         }
 
         @Override
