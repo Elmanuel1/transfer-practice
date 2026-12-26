@@ -63,24 +63,28 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
 
     // Counts after the caller has its answer, so that a failure in between is not counted twice.
     private void send(LedgerAnswer ledgerAnswer, boolean callerGone) {
-        Answer answer = AnswerMapper.toAnswer(ledgerAnswer);
-        response.onNext(RecordResponse.newBuilder().setAnswer(answer).build());
-        response.onCompleted();
-        metrics.answered(request.getRequestCase(), answer);
-        if (callerGone) {
-            metrics.unanswered(UnansweredReason.CALLER_GONE);
-        }
-        String asked = request.getRequestCase().name();
-        String id = transferId();
-        switch (ledgerAnswer) {
-            case LedgerAnswer.Recorded _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("Recorded {} of {}", asked, id);
-            case LedgerAnswer.Refused refused ->
-                log.atInfo().addKeyValue(TRANSFER_ID, id).log("Refused {} of {}, because of {}", asked, id, refused.reason());
-            case LedgerAnswer.Wrong wrong ->
-                log.atWarn()
-                        .addKeyValue(TRANSFER_ID, id)
-                        .setCause(wrong.cause())
-                        .log("Did not record {} of {}, and a repeat cannot help", asked, id);
+        try {
+            Answer answer = AnswerMapper.toAnswer(ledgerAnswer);
+            response.onNext(RecordResponse.newBuilder().setAnswer(answer).build());
+            response.onCompleted();
+            metrics.answered(request.getRequestCase(), answer);
+            if (callerGone) {
+                metrics.unanswered(UnansweredReason.CALLER_GONE);
+            }
+        } finally {
+            // Also when the answer did not reach the caller, because the money has moved all the same.
+            String asked = request.getRequestCase().name();
+            String id = transferId();
+            switch (ledgerAnswer) {
+                case LedgerAnswer.Recorded _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("Recorded {} of {}", asked, id);
+                case LedgerAnswer.Refused refused ->
+                    log.atInfo().addKeyValue(TRANSFER_ID, id).log("Refused {} of {}, because of {}", asked, id, refused.reason());
+                case LedgerAnswer.Wrong wrong ->
+                    log.atWarn()
+                            .addKeyValue(TRANSFER_ID, id)
+                            .setCause(wrong.cause())
+                            .log("Did not record {} of {}, and a repeat cannot help", asked, id);
+            }
         }
     }
 
