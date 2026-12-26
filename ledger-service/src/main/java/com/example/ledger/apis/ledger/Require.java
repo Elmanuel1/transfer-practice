@@ -24,7 +24,7 @@ final class Require {
     private static final int MAX_TEXT = 140;
 
     // A value in the wrong field can be a name or an account number at a bank, and the error goes to the log.
-    private static final String NOT_SHOWN = "not shown";
+    static final String NOT_SHOWN = "not shown";
 
     private Require() {}
 

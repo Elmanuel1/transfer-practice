@@ -86,5 +86,19 @@ class AnswerLogSpec extends LedgerSpecification {
         'AMOUNT'   | { it.sendBuilder.sentAmount = 'Bob Smith' }
         'CURRENCY' | { it.sendBuilder.senderCurrency = 'Bob Smith' }
         'PRODUCT'  | { it.product = 'Bob Smith' }
+        'BANK'     | { it.sendBuilder.setReceiverAccountId('any').payingBank = 'Bob Smith' }
+    }
+
+    def "an account number in the place of an account id is not in the log"() {
+        given:
+        def wrong = request(send: money('0123456789', BOB_OUTSIDE, 40))
+
+        when:
+        def answer = send(wrong)
+
+        then:
+        answer.outcome == Outcome.OUTCOME_ERROR
+        soon.eventually { assert log.about(transfer).size() == 1 }
+        !log.about(transfer).first().throwableProxy.message.contains('0123456789')
     }
 }

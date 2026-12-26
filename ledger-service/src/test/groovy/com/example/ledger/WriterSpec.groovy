@@ -640,18 +640,21 @@ class WriterSpec extends LedgerSpecification {
         def both = new PrintStream(written, true)
         System.out = both
         System.err = both
+        Exception stoppedBy = null
         try {
             new TestApp(url, settings.toList()).withCloseable { app ->
                 waitForTheWriter(app.channel)
                 app.record(named('json', newAccount(USD: 100)))
             }
-            return [null, written.toString()]
         } catch (Exception failed) {
-            return [failed, written.toString()]
-        } finally {
+            stoppedBy = failed
+        }
+        try {
             // The console has a thread of its own, so all lines are there when the last one is.
             LoggerFactory.getLogger(WriterSpec).warn('The last line')
             new PollingConditions(timeout: 5).eventually { assert written.toString().contains('The last line') }
+            return [stoppedBy, written.toString()]
+        } finally {
             System.out = out
             System.err = err
         }

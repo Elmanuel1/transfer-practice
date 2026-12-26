@@ -31,10 +31,10 @@ final class SendMapper {
                         throw new InvalidLedgerRequestException(Field.RECEIVER, send.getReceiverCase().name());
                 };
         if (receiver instanceof Receiver.Customer) {
-            Require.that(send.getPayingBank().isEmpty(), Field.BANK, send.getPayingBank());
+            Require.that(send.getPayingBank().isEmpty(), Field.BANK, Require.NOT_SHOWN);
         }
         if (currency == receiverCurrency) {
-            Require.that(!receiver.equals(new Receiver.Customer(sender)), Field.RECEIVER, sender);
+            Require.that(!receiver.equals(new Receiver.Customer(sender)), Field.RECEIVER, Require.NOT_SHOWN);
         }
         return new LedgerRequest.Send(
                 id,

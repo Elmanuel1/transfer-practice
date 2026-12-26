@@ -5,16 +5,15 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.Appender;
 import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Writes the log to the console on a thread of its own, so a console that hangs stops nothing else. */
 @Component
-@RequiredArgsConstructor
 class AsyncConsole {
 
-    private final WriterSizes sizes;
+    // More than a few batches write at once. When these are full, more lines are dropped.
+    private static final int WAITING_LINES = 10_000;
 
     @PostConstruct
     void start() {
@@ -27,8 +26,7 @@ class AsyncConsole {
         AsyncAppender async = new AsyncAppender();
         async.setContext(root.getLoggerContext());
         async.setName("ASYNC_CONSOLE");
-        // One line for each request that can wait. When these are full, more lines are dropped.
-        async.setQueueSize(sizes.queueSize());
+        async.setQueueSize(WAITING_LINES);
         async.setDiscardingThreshold(0);
         async.setNeverBlock(true);
         async.addAppender(console);
