@@ -203,8 +203,8 @@ waiting, then asks the ledger, and then saves the answer. When the app stops in 
 `201` with the transfer, `PENDING` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. `transfer-consumer` asks again, and the transfer then goes on, or
 becomes `REJECTED`. An account or a quote gets `503`, because it needs the balances to answer.
 
-**The ledger answers with an error. Why is it not asked again?**
-It gives a repeat the same answer. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
+**The ledger answers with an error. Why does its message not come again?**
+The ledger gives a repeat the same answer. Only a new transfer is asked for twice: once by the call of the customer, and once by `transfer-consumer`. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
 is lost, and the `ERROR` in the log calls a person.
 
 **A bank reports a return while the ledger is being asked. Is it lost?**

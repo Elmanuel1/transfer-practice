@@ -1,4 +1,4 @@
-// The transfer rules, the ledger and the database code. It never runs alone: each app is built from it.
+// The transfer rules and their database code. It never runs alone: each app is built from it.
 
 plugins {
     id 'java-test-fixtures'

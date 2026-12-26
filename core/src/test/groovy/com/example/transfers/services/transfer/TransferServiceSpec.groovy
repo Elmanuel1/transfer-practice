@@ -87,6 +87,47 @@ class TransferServiceSpec extends Specification {
         open == 0
     }
 
+    def "a new transfer is saved before the ledger is asked, and no transaction is open then"() {
+        given:
+        def duringTheCall = null
+        def inserted = false
+        repository.findByQuoteId('q') >> Optional.empty()
+        repository.insert(*_) >> { inserted = true }
+        repository.findByIdForUpdate(*_) >> PENDING
+
+        when:
+        service.create('q', PENDING.quote().expiresAt().minusSeconds(1))
+
+        then:
+        1 * ledger.record(*_) >> { duringTheCall = [inserted, open]; new LedgerAnswer.Recorded() }
+        duringTheCall == [true, 0]
+        open == 0
+    }
+
+    def "a customer whose new transfer the ledger answers with #answer gets it #described"() {
+        given:
+        Transfer row = null
+
+        when:
+        def created = service.create('q', PENDING.quote().expiresAt().minusSeconds(1))
+
+        then:
+        described == (created instanceof FirstRequest.Send ? 'waiting' : [created.status().name(), created.reasonCode()])
+        1 * repository.findByQuoteId('q') >> Optional.empty()
+        1 * repository.insert(*_) >> { tx, transfer -> row = transfer }
+        1 * ledger.record(*_) >> answer
+        (0..1) * repository.findByIdForUpdate(*_) >> { row }
+        (0..1) * repository.update(*_) >> { tx, transfer -> row = transfer }
+        (0..1) * repository.findById(*_) >> { row }
+        created == row
+
+        where:
+        answer                              | described
+        new LedgerAnswer.Error('wrong')     | 'waiting'
+        new LedgerAnswer.NoAnswer('late')   | 'waiting'
+        new LedgerAnswer.Refused(CLOSED)    | ['REJECTED', 'AB03']
+    }
+
     def "a first request that the ledger refuses with #reason is rejected with #code"() {
         given:
         def waiting = new FirstRequest.Send(PENDING, NOW)

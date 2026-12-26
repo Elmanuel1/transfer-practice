@@ -1,5 +1,9 @@
 package com.example.transfers.apis.transfer
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.LedgerApps
 import com.example.ledgerclient.clients.LedgerClient
 import com.example.transfers.BothSides
@@ -24,6 +28,7 @@ import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -120,14 +125,24 @@ class WaitingTransferHandlerSpec extends Specification {
         def id = waiting { transferId, quote -> new WaitingTransfer.Deliver(new BankTransfer.Pending(transferId, quote, quote.price()), ago(6)) }
         def errors = registry.get('ledger.calls').tags('call', 'Record', 'result', 'error').counter()
         def before = [errors.count(), usd('acc_1')]
+        def log = new ListAppender<ILoggingEvent>()
+        log.start()
+        def logger = LoggerFactory.getLogger('com.example.transfers.services.transfer') as Logger
+        logger.addAppender(log)
 
         when:
         handler.handle(id)
 
         then:
         noExceptionThrown()
+        def lines = log.list.findAll { it.level == Level.ERROR }*.formattedMessage
+        lines.size() == 1
+        lines[0].startsWith("The ledger cannot do DELIVER of transfer $id, which keeps waiting: ")
         transfers.find(id) instanceof WaitingTransfer.Deliver
         [errors.count(), usd('acc_1')] == [before[0] + 1, before[1]]
+
+        cleanup:
+        logger?.detachAppender(log)
     }
 
     def "two instances with the same message carry it out once"() {

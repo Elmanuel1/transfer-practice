@@ -290,7 +290,7 @@ call, the return is kept, and follows. What each answer means:
 |---|---|---|
 | recorded | goes to its next state | done |
 | refused, only for `PAY` and `SEND` | is `REJECTED`, with `AM04` for too little money, or `AB03` when it was given up | done |
-| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer |
+| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer. When the call of a customer got the error, the message of the new transfer still leads to one more try |
 | none in time | keeps waiting | tried again later |
 
 A customer who creates a transfer gets `201` with the waiting transfer in the last two cases. A first request that is younger

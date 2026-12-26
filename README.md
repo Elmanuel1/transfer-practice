@@ -138,7 +138,8 @@ not sent.
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
 `transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
 [the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed. A request that the ledger answers with an error is not tried
-again: it waits, and the log has an `ERROR` with the reason.
+again: it waits, and the log has an `ERROR` with the reason. When that was the call of a customer, `transfer-consumer` still asks once itself, gets the same answer,
+and writes a second `ERROR`.
 
 ```bash
 docker build -t debezium debezium
