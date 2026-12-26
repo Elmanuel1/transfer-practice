@@ -64,9 +64,6 @@ class PermissionsSpec extends ApiSpecification {
                 'DROP TABLE transfers',
                 'TRUNCATE quotes',
                 'DELETE FROM transfers',
-                'TABLE balances',
-                'TABLE ledger_transactions',
-                'TABLE ledger_entries',
                 'UPDATE quotes SET amount = 1',
                 "INSERT INTO exchange_rates (from_currency, to_currency, rate, published_at, fetched_at) VALUES ('USD', 'EUR', 9, now(), now())",
                 "SELECT pg_read_file('PG_VERSION')"]

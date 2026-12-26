@@ -8,7 +8,7 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 `exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`, `WaitingTransferHandler` in `transfer-consumer`,
 and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, and `LedgerClient`, `AccountBalance` and `LedgerEntry` are in `ledger-client`. `Database` and `DbTransaction` are in `database`.
 
-1. `flyway/transfers/V1` to `V21`: the nine tables, the constraints that hold when code is wrong, and the
+1. `flyway/transfers/V1` to `V22`: the six tables, the constraints that hold when code is wrong, and the
    publication that says which transfers wait.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and

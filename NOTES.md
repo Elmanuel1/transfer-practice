@@ -125,8 +125,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
-used. The database of the transfers also has the tables `balances`,
-`ledger_transactions` and `ledger_entries`. No app uses them, and none may read them.
+used.
 
 **Money**: a `BigDecimal` together with a `Currency`, an enum in which each currency has its number of decimals: USD,
 EUR and CAD two, JPY none, KWD three. The currency sets the decimals where an amount enters, is read or is rounded, so

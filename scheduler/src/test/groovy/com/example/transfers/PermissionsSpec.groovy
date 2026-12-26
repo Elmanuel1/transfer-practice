@@ -87,6 +87,6 @@ class PermissionsSpec extends Specification {
 
         where:
         statement << ['CREATE TABLE copies (id INT)', 'DROP TABLE transfers', 'DELETE FROM transfers',
-                      'UPDATE quotes SET amount = 1', 'TABLE balances', 'TABLE ledger_entries', 'TABLE users']
+                      'UPDATE quotes SET amount = 1', 'TABLE users']
     }
 }
