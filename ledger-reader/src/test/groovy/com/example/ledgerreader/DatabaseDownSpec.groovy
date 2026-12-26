@@ -9,6 +9,7 @@ import com.example.ledger.LedgerDatabase
 import com.example.ledger.generated.FindBalancesRequest
 import com.example.ledger.generated.LedgerReaderGrpc
 import com.example.ledgerreader.exception.DatabaseSettingsException
+import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
@@ -49,7 +50,7 @@ class DatabaseDownSpec extends Specification {
         app.close()
     }
 
-    def "a database that refuses the login is an error, because a person must fix it: #part"() {
+    def "a database that refuses the login is an error, because a person must fix it: #problem"() {
         given:
         def app = new SpringApplicationBuilder(LedgerReaderApplication)
                 .run("--spring.datasource.url=${LedgerDatabase.readerUrl().replace(part, wrong)}")
@@ -73,9 +74,11 @@ class DatabaseDownSpec extends Specification {
         app?.close()
 
         where:
-        part            | wrong
-        'ledger_reader' | 'nobody'
-        '?'             | '_that_is_missing?'
+        problem            | part                 | wrong
+        'unknown user'     | 'user=ledger_reader' | 'user=nobody'
+        'unknown database' | '?'                  | '_that_is_missing?'
+        'no password'      | 'user=ledger_reader' | "user=$PostgresServer.USER_WITH_PASSWORD"
+        'wrong password'   | 'user=ledger_reader' | "user=$PostgresServer.USER_WITH_PASSWORD&password=wrong"
     }
 
     def "callers do not wait for each other when the database accepts a connection and says nothing"() {
