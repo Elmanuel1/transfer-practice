@@ -66,7 +66,7 @@ public class GrpcLedgerClient implements LedgerClient {
             return call.get();
         } catch (StatusRuntimeException failed) {
             Status status = failed.getStatus();
-            // The ledger's own INTERNAL has no cause. gRPC gives one with a cause for an answer that is not gRPC.
+            // The ledger's own INTERNAL has no cause. One with a cause comes from gRPC, such as for a server that speaks HTTP/1.
             boolean brokenLedger = status.getCode() == Code.INTERNAL && status.getCause() == null;
             if (brokenLedger || status.getCode() == Code.INVALID_ARGUMENT) {
                 throw new LedgerReadFailedException(failed);

@@ -101,7 +101,7 @@ class CircuitBreakerSpec extends Specification {
         instance.received.size() == 3
     }
 
-    def "a test call that ends with an Error of Java is made again"() {
+    def "a test call that ends with an Error of Java does not count, and the next call is the test in its place"() {
         given:
         instance.failure = Status.UNAVAILABLE
         20.times { record() }
@@ -151,7 +151,7 @@ class CircuitBreakerSpec extends Specification {
         'a time out of range' | 'findEntries'  | [0]  | 'FindEntries'  | FindEntriesResponse.newBuilder().addEntries(Entry.newBuilder().setTime(Timestamp.newBuilder().setSeconds(Long.MAX_VALUE)).setCredit('1.00').setCurrency('USD')).build()
     }
 
-    def "something at the address that does not speak gRPC is no answer"() {
+    def "a server at the address that speaks only HTTP/1 is no answer"() {
         given:
         def web = new ServerSocket(0)
         Thread.startVirtualThread {
