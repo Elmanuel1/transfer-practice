@@ -29,7 +29,6 @@ com.google.guava:guava:33.8.0-jre=annotationProcessor,testAnnotationProcessor
 com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava=annotationProcessor,testAnnotationProcessor
 com.google.j2objc:j2objc-annotations:3.1=annotationProcessor,testAnnotationProcessor
 com.google.protobuf:protobuf-java:4.36.2=annotationProcessor,testAnnotationProcessor
-com.h2database:h2:2.5.252=testRuntimeClasspath
 com.jayway.jsonpath:json-path:3.0.0=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath
 com.uber.nullaway:nullaway:0.14.4=annotationProcessor,testAnnotationProcessor
 com.vaadin.external.google:android-json:0.0.20131108.vaadin1=testCompileClasspath,testPmdAuxClasspath,testRuntimeClasspath

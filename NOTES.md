@@ -17,17 +17,11 @@ The database is PostgreSQL. Without its address no app starts. The migrations in
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer: insert a row in
 `users`, one in `accounts`, and one in `balances` for each currency, as `core/src/testFixtures/resources/db/testdata` does for the tests.
 
-The tests of `ledger-service` and `ledger-reader`, and `PermissionsSpec` of the other apps, start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
-has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. The tests of `cache`, `jobs` and `exchange-rates` that
-need a real Redis start one the same way, with at most 128 MB.
-
-The other tests run on H2, which accepts almost the same SQL. The one difference is a Flyway placeholder, `stored`.
-They also run on PostgreSQL, one app at a time, each against an empty database:
-
-```bash
-SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/transfers SPRING_DATASOURCE_USERNAME=... \
-SPRING_DATASOURCE_PASSWORD=... SPRING_FLYWAY_PLACEHOLDERS_STORED=STORED ./gradlew :transfer-service:test --rerun
-```
+The tests start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
+has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. Each transfer app
+that a test starts has a schema of its own in it, except in `PermissionsSpec`. No test uses the database in
+`SPRING_DATASOURCE_URL`. The tests of `cache`, `jobs` and `exchange-rates` that need a real Redis start one the
+same way, with at most 128 MB.
 
 The fee share and the life of a quote are in `core/src/main/resources/core.properties`. The exchange rates are in
 `exchange-rates.properties`. The `exchange-rates` app reads it when it starts and then every minute (`exchange-rates.fetch-every`), so an edit counts without a restart. It
@@ -301,7 +295,7 @@ equals its entries. `LedgerSpec` checks the same after each step of a transfer.
 
 | Decision | Standard pattern, who uses it | We do | We leave out, and when it would matter | Sources |
 |---|---|---|---|---|
-| Two writers at once | Lock the row before reading it, in the same order everywhere (PostgreSQL docs). The H2 of the tests has the same `FOR UPDATE` | Lock the quote or the transfer, then the balances in order of account and currency, then check and write | Retrying on version conflicts, better when one account has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html), [H2](https://www.h2database.com/html/commands.html) |
+| Two writers at once | Lock the row before reading it, in the same order everywhere (PostgreSQL docs) | Lock the quote or the transfer, then the balances in order of account and currency, then check and write | Retrying on version conflicts, better when one account has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) |
 | Price before payment | The quote is a resource of its own, and the transfer names it (Wise, Airwallex) | A `quotes` table, and one transfer per quote | Several transfers from one quote, once a customer pays many people at one rate | [Wise](https://docs.wise.com/api-docs/api-reference/quote), [Airwallex](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) |
 | Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote, without what we filled in for its `omitted_fields` | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
 | Duplicate event | Log the event id, skip logged ones (Stripe) | Bank and event id are the primary key, inserted in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |

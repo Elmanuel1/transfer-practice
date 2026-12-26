@@ -14,8 +14,6 @@ RUN apk upgrade --no-cache \
 
 COPY *.sql /flyway/sql/
 
-# For the transfer database: PostgreSQL stores a computed column. Only the H2 of the tests has no word for it.
-ENV FLYWAY_PLACEHOLDERS_STORED=STORED
 USER 65534
 
 CMD ["migrate"]

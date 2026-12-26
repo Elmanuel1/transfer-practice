@@ -37,7 +37,7 @@ ALTER TABLE ledger_transactions DROP COLUMN resolves_id;
 ALTER TABLE ledger_transactions RENAME COLUMN new_kind TO kind;
 ALTER TABLE ledger_transactions RENAME COLUMN new_resolves_id TO resolves_id;
 ALTER TABLE ledger_transactions ADD COLUMN settled_hold_id VARCHAR(80)
-    GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN resolves_id END) ${stored};
+    GENERATED ALWAYS AS (CASE WHEN kind IN ('POST', 'CANCEL') THEN resolves_id END) STORED;
 ALTER TABLE ledger_transactions ADD CONSTRAINT a_hold_is_settled_once UNIQUE (settled_hold_id);
 ALTER TABLE ledger_transactions ADD CONSTRAINT known_kind
     CHECK (kind IN ('HOLD', 'POST', 'CANCEL', 'REVERSE', 'MOVE'));
