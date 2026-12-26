@@ -25,10 +25,12 @@ record RequestBatch(List<PendingRequest> all) {
     /** Each caller gets its answer, or a failed call. */
     void save(LedgerService ledger, WriterLock lock) {
         try {
-            saveUnanswered(all, ledger, lock);
-            // When the batch was not saved, each request goes alone, so that a bad one fails only itself.
-            for (PendingRequest request : all) {
-                saveUnanswered(List.of(request), ledger, lock);
+            boolean saved = trySave(all, ledger, lock);
+            if (!saved) {
+                // One bad request fails the whole batch. Alone, it fails only itself.
+                for (PendingRequest request : all) {
+                    trySave(List.of(request), ledger, lock);
+                }
             }
         } finally {
             fail(NOT_KNOWN);
@@ -40,18 +42,19 @@ record RequestBatch(List<PendingRequest> all) {
         all.forEach(request -> request.answer().completeExceptionally(status.asRuntimeException()));
     }
 
-    /** Does nothing when nobody waits for an answer. Throws when this instance cannot save any more. */
-    private static void saveUnanswered(List<PendingRequest> requests, LedgerService ledger, WriterLock lock) {
+    /** Leaves out the requests whose callers do not wait any more. Throws when this instance cannot save any more. */
+    private static boolean trySave(List<PendingRequest> requests, LedgerService ledger, WriterLock lock) {
         List<PendingRequest> waiting =
                 requests.stream().filter(PendingRequest::isWaiting).toList();
         if (waiting.isEmpty()) {
-            return;
+            return true;
         }
         try {
             Iterator<LedgerAnswer> answers = ledger.recordAll(
                     lock, waiting.stream().map(PendingRequest::request).toList()).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             waiting.forEach(request -> request.answer().complete(answers.next()));
+            return true;
         } catch (RequestFailedException failed) {
             waiting.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
             // The stack is free again. After any other error, such as no memory, this instance cannot be trusted to go on.
@@ -68,5 +71,6 @@ record RequestBatch(List<PendingRequest> all) {
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
         }
+        return false;
     }
 }
