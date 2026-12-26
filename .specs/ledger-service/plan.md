@@ -28,7 +28,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 3 | Add the ledger service, which records a request | 4 | L12, L13, L14, L32 |
 | 17 | Test the ledger on a real PostgreSQL | 2 | none, only tests |
 | 18 | Save a batch of requests at once, with checks in place of row locks | 4 | L33, L34, L35 |
-| 19 | Let one instance write, with a lock and a queue | 4 | L35, L36, L37, L38, L41, L51 |
+| 19 | Let one instance write, without row locks | 4 | L35, L36, L37, L38, L41, L51 |
 | 20 | Cache the balances in the writer, in one pull request with 19 | 2 | L39 |
 | 25 | Record each movement as a debit and a credit, also for people outside | 4 | L53, L54, L55, L56 |
 | 21 | Handle a bad request and a slow caller | 2 | L40, L42, L45 |

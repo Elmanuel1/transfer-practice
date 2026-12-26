@@ -43,7 +43,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D9 | Migrations | A container for each database, deployed separately from the apps, with a database user of its own. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
-| D12 | How the ledger saves | One instance writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
+| D12 | How the ledger saves | One instance writes, and a spare waits. The writer takes the payments one batch after the other, so no payment locks a row to keep others away. The only lock says which instance is the writer, so a second one that is started by mistake cannot save. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
 
 ## Requests
 

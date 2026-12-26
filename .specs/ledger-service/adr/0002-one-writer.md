@@ -16,7 +16,7 @@
 - **Two apps.** `ledger-service` writes: `Record` and `Confirm`. `ledger-reader` reads: `FindBalances` and `FindEntries`. Its
   database user can only read.
 - **One writer, one spare.** Requests wait in a queue in memory. One thread takes all that wait, up to 500, and saves them
-  in one transaction. It answers after the commit.
+  in one transaction. It answers after the commit. Payments take turns there, so none locks a row to keep others away.
 - **An advisory lock of PostgreSQL** says which instance is the writer. The lock belongs to the one connection that saves, so an
   instance that loses the connection loses both. The other instance is a spare, and refuses payments.
 - **The writer caches balances.** They change after a commit only. They are thrown away when a save fails and when the
