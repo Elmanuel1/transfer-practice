@@ -223,16 +223,17 @@ class ManualConfirmSpec extends Specification {
         def confirm = new WaitingTransferConfirm(broken, new Metrics(new SimpleMeterRegistry()))
         def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transfers.find(it) as WaitingTransfer }
         def recorded = new LedgerAnswer.Recorded()
+        def (since, closeBefore) = [Instant.now(), Instant.now() - Duration.ofMinutes(15)]
 
         when:
-        confirm.confirm(Instant.now(), Instant.now(), 2)
+        confirm.confirm(since, closeBefore, 2)
 
         then:
-        1 * broken.findWaiting(_, '', 2) >> [first, second]
-        1 * broken.confirm([first, second], _) >> [(first.id()): recorded, (second.id()): recorded]
-        1 * broken.saveAnswer(first, recorded, _) >> { throw new IllegalStateException('the row is locked') }
-        1 * broken.saveAnswer(second, recorded, _) >> Optional.empty()
-        1 * broken.findWaiting(_, second.id(), 2) >> []
+        1 * broken.findWaiting(since, '', 2) >> [first, second]
+        1 * broken.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
+        1 * broken.saveAnswer(first, recorded, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
+        1 * broken.saveAnswer(second, recorded, _ as Instant) >> Optional.empty()
+        1 * broken.findWaiting(since, second.id(), 2) >> []
     }
 
     private String waiting(int minutes, Closure<Transfer> make, Counterparty to = Samples.ADA, BigDecimal amount = 1) {

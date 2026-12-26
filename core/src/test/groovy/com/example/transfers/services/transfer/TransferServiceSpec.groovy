@@ -5,6 +5,7 @@ import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.transfers.Samples
 import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.InsufficientFundsException
 import com.example.transfers.exception.LedgerDidNotAnswerException
 import com.example.transfers.models.bankevent.BankEventType
@@ -258,8 +259,8 @@ class TransferServiceSpec extends Specification {
 
         then:
         saved.empty
-        1 * repository.findByIdForUpdate(_, 'tr') >> waiting
-        1 * repository.update(_, waiting)
+        1 * repository.findByIdForUpdate(_ as DbTransaction, 'tr') >> waiting
+        1 * repository.update(_ as DbTransaction, waiting)
     }
 
     def "#answer to a request that is not waited for any more changes nothing"() {
