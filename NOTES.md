@@ -98,7 +98,6 @@ transfer; the services pass its `tx` along.
   transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer`,
   a `CompletedTransfer` or a `WaitingTransfer`, which has asked the ledger service and has no answer yet. Each state is a type, and owns the moves that
   are legal from it. An `Account` is an `AccountRow`, the person and the bank, with one balance for each currency from the ledger.
-  `TransferOutcome` is the result of a step. Nothing saves the ledger transactions in it.
   `QuoteRow` and `TransferRow` are the flat rows.
 - `services`: `QuoteService` prices an order at the rate of the moment and saves the quote. `TransferService` creates
   transfers from quotes and sends the scheduled ones, and `BankEventService` saves what a bank reports, and what the transfer asks the ledger because of it. `AccountService`

@@ -4,14 +4,12 @@ import com.example.transfers.Samples
 import java.time.Instant
 import java.time.LocalDate
 import com.example.transfers.exception.BankEventNotApplicableException
-import com.example.transfers.models.ledger.TransferMovement
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.quote.Quote
 import com.example.transfers.models.quote.QuoteRow
 import spock.lang.Specification
 
 import static com.example.transfers.models.bankevent.BankEventType.*
-import static com.example.transfers.models.ledger.LedgerTransactionKind.*
 
 import static com.example.transfers.models.currency.Currency.*
 
@@ -24,37 +22,24 @@ class BankTransferSpec extends Specification {
     static final Instant NOW = Instant.parse('2026-01-01T10:00:00Z')
 
     // These six histories and the thirteen refusals below cover every state against every event type.
-    def "#events leaves the transfer #status with #posted posted, #available available"() {
+    def "#events leaves the transfer #status"() {
         given:
         def transfer = new BankTransfer.Pending('tr', QUOTE, PRICE)
-        def ledger = TransferMovement.hold(transfer)
 
         when:
-        events.each {
-            transfer = transfer.apply(it, 'AC04', NOW)
-            while (transfer instanceof WaitingTransfer) {
-                def outcome = transfer.recorded(NOW)
-                transfer = outcome.transfer()
-                ledger += outcome.ledgerTransactions()
-            }
-        }
-        def balance = ledger.inject(Samples.balance(1000, 0)) { state, transaction -> state.afterAll([transaction]) }
+        events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
 
         then:
         transfer.status() == status
-        balance.posted() == posted
-        balance.available() == available
-        ledger*.kind() == kinds
-        ledger*.entries().flatten()*.amount().sum() == 0
 
         where:
-        events              | status                  | posted | available | kinds
-        []                  | TransferStatus.PENDING  | 1000   | 697       | [HOLD]
-        [SETTLED]           | TransferStatus.SETTLED  | 697    | 697       | [HOLD, POST]
-        [REJECTED]          | TransferStatus.REJECTED | 1000   | 1000      | [HOLD, CANCEL]
-        [SETTLED, RETURNED] | TransferStatus.RETURNED | 997    | 997       | [HOLD, POST, REVERSE]
-        [RETURNED]          | TransferStatus.PENDING  | 1000   | 697       | [HOLD]
-        [RETURNED, SETTLED] | TransferStatus.RETURNED | 997    | 997       | [HOLD, POST, REVERSE]
+        events              | status
+        []                  | TransferStatus.PENDING
+        [SETTLED]           | TransferStatus.SETTLED
+        [REJECTED]          | TransferStatus.REJECTED
+        [SETTLED, RETURNED] | TransferStatus.RETURNED
+        [RETURNED]          | TransferStatus.PENDING
+        [RETURNED, SETTLED] | TransferStatus.RETURNED
     }
 
     def "a transfer restored from its row is in the same state after #events"() {
@@ -124,6 +109,6 @@ class BankTransferSpec extends Specification {
 
     // What the transfer is when the ledger did all that it waits for.
     private static Transfer recorded(Transfer transfer) {
-        transfer instanceof WaitingTransfer ? recorded(transfer.recorded(NOW).transfer()) : transfer
+        transfer instanceof WaitingTransfer ? recorded(transfer.recorded(NOW)) : transfer
     }
 }

@@ -179,7 +179,7 @@ from keeping the object after its block ends, as Rust would, so it must not be s
 
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such
-as `TransferOutcome<Returned> giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
+as `Returned giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
 still decides at run time. The `switch` in `BankTransfer.apply` has no `default`, so a new state or event
 does not compile until every case is written.
 

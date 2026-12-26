@@ -1,12 +1,10 @@
 package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.BankEventNotApplicableException;
-import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
-import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /** Has asked the ledger to move the money, and has no answer yet. */
@@ -18,7 +16,7 @@ public sealed interface WaitingTransfer extends Transfer
     Instant since();
 
     /** The ledger did it. An early return waits for its next request from now on. */
-    TransferOutcome<? extends Transfer> recorded(Instant now);
+    Transfer recorded(Instant now);
 
     @Override
     default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
@@ -50,12 +48,7 @@ public sealed interface WaitingTransfer extends Transfer
         }
 
         @Override
-        public List<AccountBalanceId> accountBalances() {
-            return new CompletedTransfer(id(), quote(), price).accountBalances();
-        }
-
-        @Override
-        public TransferOutcome<CompletedTransfer> recorded(Instant now) {
+        public CompletedTransfer recorded(Instant now) {
             return held.complete(price);
         }
     }
@@ -103,7 +96,7 @@ public sealed interface WaitingTransfer extends Transfer
         }
 
         @Override
-        public TransferOutcome<? extends Transfer> recorded(Instant now) {
+        public Transfer recorded(Instant now) {
             return switch (sent) {
                 case BankTransfer.Pending pending -> pending.settle();
                 case BankTransfer.ReturnedEarly returned -> returned.settleFirst(now);
@@ -144,7 +137,7 @@ public sealed interface WaitingTransfer extends Transfer
         }
 
         @Override
-        public TransferOutcome<? extends Transfer> recorded(Instant now) {
+        public Transfer recorded(Instant now) {
             return switch (before) {
                 case ScheduledTransfer scheduled -> scheduled.cancel();
                 case BankTransfer.Pending pending -> pending.reject(reasonCode);
