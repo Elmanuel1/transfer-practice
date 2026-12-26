@@ -7,11 +7,13 @@ import io.opentelemetry.proto.metrics.v1.Metric
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.context.annotation.Import
 import spock.lang.Specification
 
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 
 import static java.util.concurrent.TimeUnit.SECONDS
@@ -73,15 +75,36 @@ class SentMetricsSpec extends Specification {
         attribute(one, 'service.instance.id') != attribute(other, 'service.instance.id')
     }
 
+    def "a collector that never answers does not keep an app from stopping"() {
+        given:
+        def end = new CountDownLatch(1)
+        collector.createContext('/silent') { end.await() }
+        def app = start('/silent')
+
+        when:
+        def before = System.nanoTime()
+        app.close()
+
+        then:
+        Duration.ofNanos(System.nanoTime() - before) < Duration.ofSeconds(8)
+
+        cleanup:
+        end.countDown()
+    }
+
     /** An app sends its metrics a last time when it stops. */
     private ExportMetricsServiceRequest sentBy(Closure work) {
-        def app = new SpringApplicationBuilder(SomeApp).web(WebApplicationType.NONE).run(
-                '--spring.application.name=some-app',
-                '--spring.config.import=classpath:metrics.properties',
-                "--management.otlp.metrics.export.url=http://127.0.0.1:$collector.address.port/v1/metrics")
+        def app = start('/v1/metrics')
         work(app)
         app.close()
         ExportMetricsServiceRequest.parseFrom(received.poll(10, SECONDS))
+    }
+
+    private ConfigurableApplicationContext start(String path) {
+        new SpringApplicationBuilder(SomeApp).web(WebApplicationType.NONE).run(
+                '--spring.application.name=some-app',
+                '--spring.config.import=classpath:metrics.properties',
+                "--management.otlp.metrics.export.url=http://127.0.0.1:$collector.address.port$path")
     }
 
     private static Metric metric(ExportMetricsServiceRequest sent, String name) {
