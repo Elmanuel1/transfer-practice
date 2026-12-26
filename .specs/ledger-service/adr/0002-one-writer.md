@@ -16,13 +16,13 @@
 - **Two apps.** `ledger-service` writes: `Record` and `Confirm`. `ledger-reader` reads: `FindBalances` and `FindEntries`. Its
   database user can only read.
 - **One writer, one spare.** Requests wait in a queue in memory. One thread takes all that wait, up to 500, and saves them
-  in one transaction. It answers after the commit.
+  in one transaction. It answers after the commit. Payments take turns there, so none locks a row to keep others away.
 - **An advisory lock of PostgreSQL** says which instance is the writer. The lock belongs to the one connection that saves, so an
   instance that loses the connection loses both. The other instance is a spare, and refuses payments.
 - **The writer caches balances.** They change after a commit only. They are thrown away when a save fails and when the
   lock is lost. A size limit drops the ones that were used longest ago.
 - **Each save checks the balances it relied on.** The checks cannot see two requests of one transfer that change no balance in common, or whose change was undone by other money, and there the lock of the writer is what protects, see [19](../plan.md#19-one-writer). See
-  [the checks](../plan.md#18-save-a-group-of-requests-at-once).
+  [the checks](../plan.md#18-save-a-batch-of-requests-at-once).
 - **The compiler asks for the lock.** Saving needs the `WriterLock`. Caching a balance and answering a caller happen
   after the transaction has returned, and it returns only once it is committed.
 
@@ -45,7 +45,7 @@ and one statement for each change, saved with 200 callers:
 | Row locks | 1,518 | 304 |
 | One writer | 2,959 | 3,508 |
 
-Not measured: payments to a bank, and reads at the same time. [23](../plan.md#23-test-load-and-failures) adds both.
+Not measured: payments to a bank, and reads at the same time. [23a](../plan.md#23a-test-load-and-a-failing-writer) adds both.
 
 | Two writers without the lock, stopped and started again | Result |
 |---|---|
