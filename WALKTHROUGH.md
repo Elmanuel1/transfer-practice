@@ -238,15 +238,15 @@ records a `POST` and a `REVERSE`, so the ledger shows the money going out and co
 Only settled money can come back, so the return proves the bank settled the transfer.
 
 **Can two transactions deadlock?**
-No. A new transfer locks its quote first, and an event locks its transfer with its quote. Then each locks
-the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
+No. A new transfer is saved in a transaction that locks only its quote. Whatever moves money locks the transfer with its quote first, and
+then the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
 such as clearing.
 
 **What does it cost?**
 A quote is four statements: look up the key, read the account and its currencies, insert the quote. Between our accounts
-it also reads the receiver, which is two more. A transfer through a bank is seven: lock the quote, look for an earlier
-transfer, insert the transfer, lock the balance, then three for the hold (update the balance, insert the ledger
-transactions, insert their entries). Inside, the second balance adds a lock and an update. An event is eight: it looks for
+it also reads the receiver, which is two more. A transfer through a bank is nine. Three save it: lock the quote, look for an earlier
+transfer, insert the transfer. Six hold the money: lock the transfer, lock the balance, update the balance, insert the ledger
+transactions, insert their entries, update the transfer. Inside, the second balance adds a lock and an update. An event is eight: it looks for
 its id before it is saved. Two currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
 the account), holds included. Transfers from one balance run one at a time; other balances are not affected.
 
@@ -289,8 +289,8 @@ needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a 
 **Add a daily limit per account. Where?**
 The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on
 `balances`, so it is one limit per currency. The total comes from `LedgerService`: the `HOLD` and `MOVE` entries of that
-account and currency since midnight. `TransferService.create` calls both once the balance is locked, which makes the
-check safe. A repeated request returns before it, so a retry is never refused. Ask first whose midnight counts, and
+account and currency since midnight. `TransferServiceImpl.askLedger` calls both once the balance is locked, which makes the
+check safe, also when `transfer-consumer` carries the transfer out. A transfer above the limit becomes `REJECTED`, with a reason code of its own. Ask first whose midnight counts, and
 whether a rejected transfer gives its part of the limit back.
 
 **Why one `Transfer` for both routes, and not two services?**

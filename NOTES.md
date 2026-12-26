@@ -171,8 +171,8 @@ of O(entries of the account). The cost is that transfers from one balance run on
 most seven rows. All movements of one event go in one batch per table, with one update of each balance.
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
-`Transfer.start` turns a quote into a `CompletedTransfer`, which is final, a `BankTransfer.Pending`, or a
-`ScheduledTransfer`. The `send` of the last one leads to one of the other two on the payment date, or to a
+`Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.Pending` or a
+`ScheduledTransfer`. The transfer becomes the one inside when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. The `send` of the last one leads to one of the other two on the payment date, or to a
 `CancelledTransfer`, which is final. From `Pending` the bank decides:
 
 | State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
@@ -281,15 +281,15 @@ than 5 seconds is left to the call of the customer that made it.
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `create`, `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
-open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
+**Transactions**: `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
+open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one moves its money. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one
 insert that moves no money, so there is nothing to save together with it. The rates do not depend on each other: when some are saved
 and others not, the next run saves a full set again. The architecture test names both methods.
 
 **Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
-the handler answers. Nothing is stored for a refused request or event. A ledger transaction that does not add up to
+the handler answers. Nothing is stored for a refused request or event, except a transfer with too little money: that is saved as `REJECTED`. A ledger transaction that does not add up to
 zero cannot be built. That is a bug in our code, so it answers `500` and stores nothing.
 
 **Ledger checks**: after every API test, `cleanup()` in `ApiSpecification` checks that all entries add up to zero, that
@@ -306,7 +306,8 @@ equals its entries. `LedgerSpec` checks the same after each step of a transfer.
 
 **Questions, with the answer taken**
 
-1. Does a failed request use up its key? No: a customer who adds money can retry (R12).
+1. Does a failed request use up its key? A quote request does not. A transfer with too little money uses up its quote: a customer who adds money
+   asks for a new quote (R12).
 2. Is a second `SETTLED` with a new `eventId` an error? Yes, `409`: it hides no money change and shows a bank fault
    (R13).
 3. Does a replay show the transfer as first created, or as it is now? As it is now, with `201`.
@@ -388,7 +389,8 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 - **`/bank-events` accepts anyone.** The task defines no signature, so none is checked. Before real use, verify each
   bank's own signature on its own address and add authentication to the other endpoints.
 - The ledger returns every entry, as the task asks. It needs pages, and at 100 times the data it breaks first.
-- Transfers from one balance run one at a time. A very busy one would wait, then fail with `500` after 10 seconds.
+- Transfers from one balance run one at a time. A very busy one would wait, then fail with `500` after 10 seconds. The transfer
+  is saved by then, so `transfer-consumer` tries it again.
   Money coming in does not need the check, so it could be added up later instead of taking the lock. For money going
   out, one balance can be split over several rows, each with its own lock and part of the money.
 - No request opens a balance in a new currency. Until then a currency that the account does not hold is refused.

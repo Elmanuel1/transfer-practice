@@ -20,7 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.function.Consumer
 
-// Most of these tests save a transfer that waits. Only a failure between the two transactions would leave one.
+// Most of these tests save a transfer that waits themselves.
 class WaitingTransferApiSpec extends ApiSpecification {
 
     static final Instant SINCE = Instant.parse('2026-01-04T10:00:00Z')

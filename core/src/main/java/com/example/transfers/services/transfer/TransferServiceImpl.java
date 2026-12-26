@@ -64,7 +64,7 @@ class TransferServiceImpl implements TransferService {
         // The transfer is saved. When this fails, it keeps waiting, and transfer-consumer asks the ledger again.
         Transfer transfer =
                 askLedger(id, now).map(AnsweredTransfer::after).orElseGet(() -> transfers.findById(id));
-        if (transfer instanceof BankTransfer.Rejected) {
+        if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
             throw insufficientFunds(new AccountBalanceId(
                     transfer.order().accountId(), transfer.order().currency()));
         }

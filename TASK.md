@@ -47,7 +47,8 @@ It says what the sender pays and what the receiver gets.
   has expired since. So this request needs no `Idempotency-Key`.
 - To a person outside, the money is held: the amount and the fee lower the available balance, not the posted balance.
   Status `PENDING`, until the bank reports.
-- To one of our accounts, the money moves at once. Status `COMPLETED`.
+- To one of our accounts, the money moves at once. Status `COMPLETED`. A copy of the request at the same moment can get
+  `PENDING`, while the first one still moves the money.
 - A payment of today is sent at exactly the price of the quote, also with a limit on the rate change. So is one for the
   next day whose quote is used just after midnight, while it is still valid.
 - With a later payment date, the money is held on both routes. Status `SCHEDULED`. On the day it goes to the bank
@@ -61,9 +62,10 @@ It says what the sender pays and what the receiver gets.
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
 - After an error of the server, also `503`, the transfer can exist. Sending the same `quoteId` again says so. It is `PENDING` or
-  `SCHEDULED` while its money has not moved yet. That follows without a new request, or the transfer becomes `REJECTED`.
+  `SCHEDULED` while its money has not moved yet. The service tries that again by itself, 3 times within 4 minutes, and the transfer can still
+  become `REJECTED`. After that a person has to act.
 
-`GET /transfers/{id}` returns the transfer, or `404`. When a bank rejected or returned it with a reason, it has
+`GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has
 `"failure": {"code","description"}`.
 
 `POST /bank-events` with body `{"eventId","transferId","type","reasonCode"}`, where type is one of:

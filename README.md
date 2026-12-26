@@ -121,7 +121,11 @@ table is deployed after that.
 transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
 Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests. A transfer that began to wait before the slot existed is
-not sent: [save it again](#when-the-slot-is-lost), as after a lost slot.
+not sent.
+
+`transfer-consumer` tries a request 3 times within 4 minutes. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
+`transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
+[the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed.
 
 ```bash
 docker build -t debezium debezium
