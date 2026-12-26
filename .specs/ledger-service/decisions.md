@@ -415,7 +415,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 | `grpc.server` | time, by method and status. From Spring | how many calls the writer and the reader get, how long they take, and how many fail |
 | `grpc.client` | the same, from the side that calls. From Spring | what the apps see, with the network |
 | `ledger.requests` | count, by call (`Record` or `Confirm`), request, outcome and reason | recorded, refused, missing, or an error, and why |
-| `ledger.requests.unanswered` | count, by reason: not the writer, queue full, caller gone, not saved | requests whose caller got no answer |
+| `ledger.requests.unanswered` | count, by reason: not the writer, queue full, caller gone, not saved, failed | requests whose caller got no answer |
 | `ledger.queue.size` | value now | how many wait |
 | `ledger.queue.duration` | time | how long a request waited before its batch |
 | `ledger.batch.size` | distribution | how many are saved together |
