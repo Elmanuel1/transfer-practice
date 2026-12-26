@@ -19,7 +19,7 @@ import org.springframework.resilience.InvocationRejectedException;
 @GrpcAdvice
 public class FailedReads {
 
-    /** What PostgreSQL answers when the user, its password, its permissions or the database is wrong. */
+    // What PostgreSQL answers when the user, its password, its permissions or the database is wrong.
     private static final Pattern REFUSED_LOGIN = Pattern.compile("28...|42501|3D000");
 
     @GrpcExceptionHandler
