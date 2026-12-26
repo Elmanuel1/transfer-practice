@@ -177,6 +177,8 @@ class TransferApiSpec extends ApiSpecification {
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{}}',
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":"A\\u0000","accountNumber":"DE1","bank":"DEUTDEFF"}}',
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":"Ada"}}',
+                // An em space, which the ledger also calls blank.
+                '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":"\\u2003","accountNumber":"DE1","bank":"DEUTDEFF"}}',
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":" ","accountNumber":"DE1","bank":"DEUTDEFF"}}',
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":"Ada","accountNumber":"DE 1","bank":"DEUTDEFF"}}',
                 '{"accountId":"acc_1","amount":1,"currency":"USD","counterparty":{"name":"Ada","accountNumber":"DE1","bank":"Deutsche"}}',
