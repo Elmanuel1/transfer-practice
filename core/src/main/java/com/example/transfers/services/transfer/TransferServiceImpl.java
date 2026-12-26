@@ -7,6 +7,7 @@ import com.example.transfers.exception.RequestTooRecentException;
 import com.example.transfers.models.accountbalance.AccountBalance;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.ledger.LedgerAnswer;
+import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.FirstRequest;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.ScheduledTransfer;
@@ -45,24 +46,29 @@ class TransferServiceImpl implements TransferService {
 
     @Override
     public Transfer create(String quoteId, Instant now) {
-        return database.inTransaction(tx -> {
+        // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
+        String id = UUID.randomUUID().toString();
+        Transfer saved = database.inTransaction(tx -> {
             // The lock comes first: a second request for this quote waits here, then finds the transfer of the first.
             Quote quote = quotes.findForUpdate(tx, quoteId);
-            Optional<Transfer> earlier = transfers.findByQuoteId(quoteId);
-            if (earlier.isPresent()) {
-                return earlier.get();
-            }
-            // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
-            TransferOutcome<?> outcome = Transfer.start(UUID.randomUUID().toString(), quote, now);
-            transfers.insert(tx, outcome.transfer());
-            moveMoney(tx, outcome);
-            log.atInfo().addKeyValue("transfer_id", outcome.transfer().id()).log(
-                    "Created transfer {} from quote {} as {}",
-                    outcome.transfer().id(),
-                    quoteId,
-                    outcome.transfer().status());
-            return outcome.transfer();
+            return transfers.findByQuoteId(quoteId).orElseGet(() -> {
+                Transfer first = Transfer.start(id, quote, now);
+                transfers.insert(tx, first);
+                return first;
+            });
         });
+        if (!saved.id().equals(id)) {
+            return saved;
+        }
+        log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
+        // The transfer is saved. When this fails, it keeps waiting, and transfer-consumer asks the ledger again.
+        Transfer transfer =
+                askLedger(id, now).map(AnsweredTransfer::after).orElseGet(() -> transfers.findById(id));
+        if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
+            throw insufficientFunds(new AccountBalanceId(
+                    transfer.order().accountId(), transfer.order().currency()));
+        }
+        return transfer;
     }
 
     @Override
@@ -101,23 +107,7 @@ class TransferServiceImpl implements TransferService {
         if (!(seen instanceof WaitingTransfer)) {
             return Optional.empty();
         }
-        return database.inTransaction(tx -> {
-            // A bank event, or another instance, may have changed it while this one waited for the lock.
-            if (!(transfers.findByIdForUpdate(tx, id) instanceof WaitingTransfer waiting)) {
-                return Optional.empty();
-            }
-            TransferOutcome<?> recorded = waiting.recorded(now);
-            Transfer after = switch (record(tx, recorded)) {
-                case LedgerAnswer.Recorded ignored -> recorded.transfer();
-                case LedgerAnswer.InsufficientFunds ignored when waiting instanceof FirstRequest first ->
-                    first.refused(INSUFFICIENT_FUNDS).transfer();
-                case LedgerAnswer.InsufficientFunds missing -> throw insufficientFunds(missing.balance());
-            };
-            transfers.update(tx, after);
-            log.atInfo().addKeyValue("transfer_id", id).log(
-                    "{} of transfer {} got its answer, the transfer is {}", waiting.request(), id, after.status());
-            return Optional.of(waiting);
-        });
+        return askLedger(id, now).map(AnsweredTransfer::before);
     }
 
     @Override
@@ -138,13 +128,29 @@ class TransferServiceImpl implements TransferService {
     @Override
     public void save(DbTransaction tx, TransferOutcome<?> outcome) {
         transfers.update(tx, outcome.transfer());
-        moveMoney(tx, outcome);
-    }
-
-    private void moveMoney(DbTransaction tx, TransferOutcome<?> outcome) {
         if (record(tx, outcome) instanceof LedgerAnswer.InsufficientFunds missing) {
             throw insufficientFunds(missing.balance());
         }
+    }
+
+    private Optional<AnsweredTransfer> askLedger(String id, Instant now) {
+        return database.inTransaction(tx -> {
+            // A bank event, or another instance, may have changed it while this one waited for the lock.
+            if (!(transfers.findByIdForUpdate(tx, id) instanceof WaitingTransfer waiting)) {
+                return Optional.empty();
+            }
+            TransferOutcome<?> recorded = waiting.recorded(now);
+            Transfer after = switch (record(tx, recorded)) {
+                case LedgerAnswer.Recorded ignored -> recorded.transfer();
+                case LedgerAnswer.InsufficientFunds ignored when waiting instanceof FirstRequest first ->
+                    first.refused(INSUFFICIENT_FUNDS).transfer();
+                case LedgerAnswer.InsufficientFunds missing -> throw insufficientFunds(missing.balance());
+            };
+            transfers.update(tx, after);
+            log.atInfo().addKeyValue("transfer_id", id).log(
+                    "{} of transfer {} got its answer, the transfer is {}", waiting.request(), id, after.status());
+            return Optional.of(new AnsweredTransfer(waiting, after));
+        });
     }
 
     private LedgerAnswer record(DbTransaction tx, TransferOutcome<?> outcome) {
@@ -155,4 +161,6 @@ class TransferServiceImpl implements TransferService {
     private static InsufficientFundsException insufficientFunds(AccountBalanceId balance) {
         return new InsufficientFundsException(balance.accountId(), balance.currency().name());
     }
+
+    private record AnsweredTransfer(WaitingTransfer before, Transfer after) {}
 }

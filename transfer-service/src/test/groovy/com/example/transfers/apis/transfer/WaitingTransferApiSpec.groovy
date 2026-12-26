@@ -14,12 +14,13 @@ import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.function.Consumer
 
-// No app makes a transfer wait yet, so these tests save one that does.
+// Most of these tests save a transfer that waits themselves.
 class WaitingTransferApiSpec extends ApiSpecification {
 
     static final Instant SINCE = Instant.parse('2026-01-04T10:00:00Z')
@@ -71,6 +72,33 @@ class WaitingTransferApiSpec extends ApiSpecification {
         'PENDING'   | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04'), SINCE) }
         'PENDING'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Pending(transferId, from, cost), 'AC04', SINCE) }
         'SETTLED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
+    }
+
+    def "a transfer whose money could not move is saved, and its money moves later, once"() {
+        given:
+        def (from, to) = [newAccount(1000), newAccount(0)]
+        def quoteId = quote(from, to, 100).body.id
+        jdbc.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
+
+        when:
+        def reply = createTransfer(quoteId)
+
+        then: 'the customer gets an error, and the same quote finds the transfer'
+        reply.status == 500
+        def again = createTransfer(quoteId)
+        again.with { [it.status, it.body.status, it.body.failure] } == [201, 'PENDING', null]
+        [balances(from), balances(to)] == [[1000, 1000], [0, 0]]
+
+        when:
+        jdbc.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
+        2.times { transfers.carryOut(again.body.id, Duration.ZERO, Instant.now()) }
+
+        then:
+        createTransfer(quoteId).body.with { [it.id, it.status] } == [again.body.id, 'COMPLETED']
+        [balances(from), balances(to)] == [[899, 899], [100, 100]]
+
+        cleanup:
+        jdbc.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
     }
 
     def "a bank event that comes before the bank was asked is 409 and does not use up its id"() {

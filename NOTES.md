@@ -52,7 +52,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 | R9 | Ledger lists changes to posted, newest first; starting balance plus entries equals posted | asked |
 | R10 | R1 to R9 and R15 to R17 hold when requests arrive at the same moment | asked |
 | R11 | Data survives a restart, also a killed process | asked, the kill is assumed |
-| R12 | A key whose request failed is free: a retry runs again | assumed |
+| R12 | A key whose quote request failed is free: a retry runs again. A transfer that was refused for too little money stays `REJECTED` with `AM04`, and a new try needs a new quote | assumed |
 | R13 | A new `eventId` that repeats a past step (a second `SETTLED`) can never apply: `409` | assumed |
 | R14 | After an early `RETURNED`, only `SETTLED` can follow; `REJECTED` is `409` | assumed |
 | R15 | `POST /quotes` gives the fee, the rate and the received amount, and moves no money | asked |
@@ -127,7 +127,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app makes a new transfer wait yet. `transfer-service` and `scheduler` can read a row that waits, and `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -171,8 +171,8 @@ of O(entries of the account). The cost is that transfers from one balance run on
 most seven rows. All movements of one event go in one batch per table, with one update of each balance.
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
-`Transfer.start` turns a quote into a `CompletedTransfer`, which is final, a `BankTransfer.Pending`, or a
-`ScheduledTransfer`. The `send` of the last one leads to one of the other two on the payment date, or to a
+`Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.Pending` or a
+`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. The `send` of a `ScheduledTransfer` leads to a `Pending` or a `CompletedTransfer` on the payment date, or to a
 `CancelledTransfer`, which is final. From `Pending` the bank decides:
 
 | State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
@@ -281,16 +281,16 @@ than 5 seconds is left to the call of the customer that made it.
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `create`, `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
-open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
+**Transactions**: `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
+open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one moves its money. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one
 insert that moves no money, so there is nothing to save together with it. The rates do not depend on each other: when some are saved
 and others not, the next run saves a full set again. The architecture test names both methods.
 
 **Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
-the handler answers. Nothing is stored for a refused request or event. A ledger transaction that does not add up to
-zero cannot be built. That is a bug in our code, so it answers `500` and stores nothing.
+the handler answers. Nothing is stored for a refused request or event, except a transfer with too little money: that is saved as `REJECTED`. A ledger transaction that does not add up to
+zero cannot be built. That is a bug in our code, so it answers `500` and moves no money. A new transfer is saved by then, and keeps waiting.
 
 **Ledger checks**: after every API test, `cleanup()` in `ApiSpecification` checks that all entries add up to zero, that
 each ledger transaction has at least two entries in one currency that add up to zero, and that each stored balance
@@ -306,7 +306,8 @@ equals its entries. `LedgerSpec` checks the same after each step of a transfer.
 
 **Questions, with the answer taken**
 
-1. Does a failed request use up its key? No: a customer who adds money can retry (R12).
+1. Does a failed request use up its key? A quote request does not. A transfer with too little money uses up its quote: a customer who adds money
+   asks for a new quote (R12).
 2. Is a second `SETTLED` with a new `eventId` an error? Yes, `409`: it hides no money change and shows a bank fault
    (R13).
 3. Does a replay show the transfer as first created, or as it is now? As it is now, with `201`.
@@ -388,7 +389,8 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 - **`/bank-events` accepts anyone.** The task defines no signature, so none is checked. Before real use, verify each
   bank's own signature on its own address and add authentication to the other endpoints.
 - The ledger returns every entry, as the task asks. It needs pages, and at 100 times the data it breaks first.
-- Transfers from one balance run one at a time. A very busy one would wait, then fail with `500` after 10 seconds.
+- Transfers from one balance run one at a time. A very busy one would wait, then fail with `500` after 10 seconds. The transfer
+  is saved by then, so `transfer-consumer` tries it again.
   Money coming in does not need the check, so it could be added up later instead of taking the lock. For money going
   out, one balance can be split over several rows, each with its own lock and part of the money.
 - No request opens a balance in a new currency. Until then a currency that the account does not hold is refused.

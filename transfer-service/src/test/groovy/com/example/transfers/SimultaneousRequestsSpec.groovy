@@ -143,7 +143,11 @@ class SimultaneousRequestsSpec extends ApiSpecification {
 
         then:
         replies*.status.unique() == [201]
-        replies*.body.unique().size() == 1
+        replies*.body*.id.unique().size() == 1
+
+        and: 'a copy can get the transfer while the first request still moves its money'
+        replies*.body*.status.every { it in ['PENDING', 'COMPLETED'] }
+        createTransfer(quote).body.status == 'COMPLETED'
         balances(from) == [899, 899]
         balances(to) == [100, 100]
     }

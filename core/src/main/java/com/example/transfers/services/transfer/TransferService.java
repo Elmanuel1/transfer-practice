@@ -15,7 +15,8 @@ public interface TransferService {
     /**
      * Creates the transfer of a quote: moves the money to one of our accounts, or holds it until the bank reports. With a
      * later payment date, it holds the money until that day. A quote gives one transfer: using it again returns that
-     * transfer as it is now.
+     * transfer as it is now, also when it was refused. The transfer is saved before its money moves, so after an error it
+     * can exist, and {@link #carryOut} moves its money later.
      */
     Transfer create(String quoteId, Instant now);
 
