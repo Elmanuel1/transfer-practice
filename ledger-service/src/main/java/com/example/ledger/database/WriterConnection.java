@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,10 +76,12 @@ public class WriterConnection extends AbstractDataSource {
         // The detail of an error has the whole row, and so the name and account number of a person.
         properties.setProperty("logServerErrorDetail", "false");
         String url = settings.determineUrl();
-        // The driver prefers what the URL says. It takes a user and a password before an @, or before %40, which is an @ too,
-        // for the name of the server or the database, and that name is in its errors.
+        // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server or the
+        // database, and that name is in its errors. After a ? in a password, the rest becomes the name of a setting.
         Properties used = Driver.parseURL(url, properties);
-        if (used == null || url.matches("jdbc:postgresql:[^?]*(@|%40).*")) {
+        if (used == null || Stream.concat(
+                        Stream.of(used.getProperty("PGHOST", ""), used.getProperty("PGDBNAME", "")), used.stringPropertyNames().stream())
+                .anyMatch(name -> name.contains("@") || name.contains("%40"))) {
             throw new DatabaseUrlException();
         }
         List<String> changed = properties.stringPropertyNames().stream()
