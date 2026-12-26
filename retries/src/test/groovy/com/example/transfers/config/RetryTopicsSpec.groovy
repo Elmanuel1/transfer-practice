@@ -27,6 +27,16 @@ class RetryTopicsSpec extends Specification {
         [Duration.ofMinutes(3)] * 3                    | ['requests', 'requests-retry-0', 'requests-retry-1', 'requests-retry-2']
     }
 
+    def "each topic is made with the partitions and copies of the settings"() {
+        when:
+        def made = new RetriesConfig().newRequestTopics(
+                new RetryTopics('requests', [Duration.ofSeconds(30)]), new TopicProperties(6, 3 as short, 2)).newTopics
+
+        then:
+        made*.name() == ['requests', 'requests-retry-0']
+        made.every { it.numPartitions() == 6 && it.replicationFactor() == 3 as short && it.configs() == ['min.insync.replicas': '2'] }
+    }
+
     def "the delays stop after the last one"() {
         given:
         def delays = new RetryTopics('requests', [Duration.ofSeconds(30)]).backOff().start()

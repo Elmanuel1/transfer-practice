@@ -4,8 +4,11 @@ import com.example.transfers.clients.KafkaServer
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -32,11 +35,12 @@ class RetriesKafkaSpec extends Specification {
     // When each transfer was tried, and how many of its first tries get no answer.
     static final Map<String, List<Instant>> TRIES = new ConcurrentHashMap<>()
     static final Map<String, Integer> FAILURES = new ConcurrentHashMap<>()
+    static final Map<String, Throwable> FAILS_WITH = new ConcurrentHashMap<>()
 
     @Shared
     @AutoCleanup
     KafkaProducer<String, String> producer = new KafkaProducer<>(
-            ['bootstrap.servers': KafkaServer.address, 'enable.idempotence': false], new StringSerializer(), new StringSerializer())
+            ['bootstrap.servers': KafkaServer.address], new StringSerializer(), new StringSerializer())
 
     @Shared
     @AutoCleanup
@@ -59,19 +63,45 @@ class RetriesKafkaSpec extends Specification {
         !admin.listTopics().names().get().any { it.contains('dlt') }
     }
 
-    def "a request without an answer is tried again after each delay, and never a fourth time"() {
+    def "after #failure.class.simpleName, a request is tried again after each delay, and never a fourth time"() {
         given:
-        def id = send(failures: 9)
+        def before = exhausted('DELIVER')
+        def id = send(failures: 9, with: failure)
 
         when:
-        soon.eventually { assert exhausted('DELIVER') == 1 }
+        soon.eventually { assert exhausted('DELIVER') == before + 1 }
         sleep(5000)
 
         then:
         TRIES[id].size() == 3
         Duration.between(TRIES[id][0], TRIES[id][1]) >= DELAYS[0]
         Duration.between(TRIES[id][1], TRIES[id][2]) >= DELAYS[1]
-        exhausted('DELIVER') == 1
+        exhausted('DELIVER') == before + 1
+
+        where:
+        failure << [new IllegalStateException('balance 12.50'), new ClassCastException('balance 12.50'), new StackOverflowError('balance 12.50')]
+    }
+
+    def "a message that waits for its next try does not have the text of the failure"() {
+        given:
+        def id = send(failures: 1, with: new IllegalStateException('balance 12.50'))
+        def consumer = new KafkaConsumer<String, String>(
+                ['bootstrap.servers': KafkaServer.address, 'auto.offset.reset': 'earliest'], new StringDeserializer(), new StringDeserializer())
+        def retryTopic = "$TOPIC-retry-0".toString()
+        consumer.assign([new TopicPartition(retryTopic, 0), new TopicPartition(retryTopic, 1)])
+        def headers = []
+
+        when:
+        soon.eventually {
+            consumer.poll(Duration.ofMillis(200)).findAll { it.key() == id }.each { headers.addAll(it.headers()) }
+            assert headers
+        }
+
+        then:
+        headers.every { !new String(it.value()).contains('12.50') }
+
+        cleanup:
+        consumer?.close()
     }
 
     def "a request that gets its answer at try #tries is not tried again, and other requests do not wait for it"() {
@@ -128,6 +158,19 @@ class RetriesKafkaSpec extends Specification {
         soon.eventually { assert TRIES[id]?.size() == 1 }
     }
 
+    def "a request that waits for its next try while the app restarts is tried again"() {
+        given:
+        def id = send(failures: 1)
+        soon.eventually { assert TRIES[id]?.size() == 1 }
+
+        when:
+        app.close()
+        app = start(AppWithHandler)
+
+        then:
+        soon.eventually { assert TRIES[id].size() == 2 }
+    }
+
     def "an app without a handler starts and listens to nothing"() {
         when:
         def without = start(AppWithoutHandler)
@@ -140,10 +183,12 @@ class RetriesKafkaSpec extends Specification {
         without?.close()
     }
 
-    private String send(Map<String, Integer> request) {
+    // All to one partition, so a request that blocks the others would show.
+    private String send(Map<String, Object> request) {
         def id = UUID.randomUUID().toString()
-        FAILURES[id] = request.failures
-        producer.send(new ProducerRecord<>(TOPIC, id, message(id, '"DELIVER"'))).get()
+        FAILURES[id] = request.failures as int
+        FAILS_WITH[id] = request.with as Throwable ?: new IllegalStateException('no answer')
+        producer.send(new ProducerRecord<>(TOPIC, 0, id, message(id, '"DELIVER"'))).get()
         id
     }
 
@@ -190,13 +235,15 @@ class RetriesKafkaSpec extends Specification {
             new RequestHandler() {
                 String topic() { TOPIC }
 
+                Set<String> requests() { ['DELIVER'] }
+
                 List<Duration> delays() { DELAYS }
 
                 void handle(String id) {
                     def tries = TRIES.computeIfAbsent(id) { new CopyOnWriteArrayList<Instant>() }
                     tries << Instant.now()
                     if (tries.size() <= FAILURES.getOrDefault(id, 0)) {
-                        throw new IllegalStateException('no answer')
+                        throw FAILS_WITH[id]
                     }
                 }
             }
