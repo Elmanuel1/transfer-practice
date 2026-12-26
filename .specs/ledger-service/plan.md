@@ -308,7 +308,7 @@ Points are an estimate, with 4 as the most for one pull request.
   Each ends after 1 second, a setting
 - **Not cached:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Build:** `settings.gradle`, `gradle.properties` and `gradle/nullaway.gradle` for the package, `gradle/coverage.gradle`, `architecture/build.gradle` with a run of its own, lock files, and the tables of `README.md`
-- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, within the 200 ms that a caller waits; the available balance in time while more slow reads of the posted balance come than there are connections; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
+- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, before PostgreSQL stops the read; the available balance in time while more slow reads of the posted balance come than there are connections; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
 
 ### 23a. Test load and a failing writer
 
