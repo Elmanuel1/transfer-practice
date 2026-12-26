@@ -127,50 +127,84 @@ docker run --rm -e DATABASE_HOST -e DATABASE_USER -e DATABASE_PASSWORD -e KAFKA_
 ```
 
 `DATABASE_PORT` is 5432, `DATABASE_NAME` is `transfers` and `DATABASE_SSLMODE` is `require` when they are not given. It ends with an error when Kafka is
-away for more than 2 minutes, so whatever runs it has to start it again. `/q/health/ready` on port 8080 says whether it reads.
+away for more than 1 to 2 minutes, so whatever runs it has to start it again. `/q/health/ready` on port 8080 only says that it has started and has not ended. To
+know whether it reads, look at [its slot](#the-disk-of-the-database).
 
-**Before its first start**
+Not set up yet, and needed before a deployment: `require` encrypts the connection to PostgreSQL, but does not check the certificate of the server. The connection
+to Kafka has no TLS and no login.
+
+### Before its first start
 
 - PostgreSQL runs with `wal_level=logical`, and has the migrations.
-- Its user has `LOGIN`, `REPLICATION` and `SELECT (id, waiting_for) ON transfers`. `REPLICATION` alone would also allow a copy of the whole server, so
-  `pg_hba.conf` has the line `host replication <user> all reject` above the others.
-- `transfer-consumer` has started once, because it makes the topic. The topic `__debezium-heartbeat.transfers` is made by hand, with one partition. Every 10
-  seconds Debezium sends a message there, and with it tells PostgreSQL how far it is. Nothing reads it, so it can keep its messages for an hour.
+- Its user in PostgreSQL has `LOGIN`, `REPLICATION` and `SELECT (id, waiting_for) ON transfers`. `REPLICATION` alone would also allow a copy of the whole server, and
+  reading the changes of every database on it. So `pg_hba.conf` has these two lines above the others:
 
-**The disk of the database**
+  ```
+  hostssl  transfers        <user>  all  scram-sha-256
+  host     all,replication  <user>  all  reject
+  ```
+
+  Keep its password as safe as the one of the owner of the tables: with it, one can read every change in the database `transfers`, not only the two columns.
+- `transfer-consumer` has started once, because it makes the topic `transfers.public.transfers`. The topic `__debezium-heartbeat.transfers` is made by hand, with one
+  partition. Every 10 seconds Debezium sends a message there, and with it tells PostgreSQL how far it is. Nothing reads it, so it can keep its messages for an hour.
+- Its user in Kafka may write to these two topics, and needs nothing else.
+
+### The disk of the database
 
 PostgreSQL keeps its log until Debezium has sent it, in the slot `waiting_transfers`. A full disk stops every payment, so set a limit:
 
-- `max_slot_wal_keep_size` is how much log the slot may keep: what the server writes in the longest time that Debezium may be down. Compare
+- `max_slot_wal_keep_size` is how much log a slot may keep: what the server writes in the longest time that Debezium may be down. Compare
   `pg_current_wal_lsn()` at the start and the end of a busy hour to know what it writes.
 - PostgreSQL applies the limit only at a checkpoint. So the disk needs free room for the limit and 3 times `max_wal_size` more.
-- Act when less than half of the limit is left:
+- Act when `active` stays false, or when `safe_wal_size` is less than half of the limit:
 
 ```sql
-SELECT wal_status, safe_wal_size FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+SELECT active, wal_status, safe_wal_size FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
 ```
 
-**A slot that is lost.** Past the limit `wal_status` is `lost`, and Debezium ends with "has been invalidated". Remove the slot and start Debezium, which makes a
-new one. Changes in between are not sent, and those transfers go on waiting until their row is saved again:
+### When the slot is lost
 
-```sql
-SELECT pg_drop_replication_slot('waiting_transfers');
-UPDATE transfers SET waiting_for = waiting_for WHERE waiting_for IS NOT NULL;
-```
+Past the limit `wal_status` is `lost`, and Debezium ends with "has been invalidated". A new slot starts at the present, so what was saved before it is not sent.
+The order of these steps matters:
 
-**A standby that takes over** needs the slot too:
+1. Remove the slot:
 
-- The standby has `sync_replication_slots=on`, `hot_standby_feedback=on`, `primary_slot_name` with a physical slot of the main server, and a `dbname` in
-  `primary_conninfo`.
-- The main server names that physical slot in `synchronized_standby_slots`. Debezium then sends nothing that the standby does not have. So it also waits while the
-  standby is down, and the slot keeps log up to its limit.
-- Before a planned takeover this has to be true on the standby. If it is not, treat the slot as lost:
+   ```sql
+   SELECT pg_drop_replication_slot('waiting_transfers');
+   ```
+
+2. Start Debezium, and wait until the new slot is `active`.
+3. Save the transfers that wait again, so that they are sent. The user that owns the tables can do that:
+
+   ```sql
+   UPDATE transfers SET waiting_for = waiting_for WHERE waiting_for IS NOT NULL;
+   ```
+
+Step 3 never pays twice: `transfer-consumer` looks at the transfer first.
+
+### A standby that takes over
+
+The standby needs the slot too:
+
+- It has `sync_replication_slots=on`, `hot_standby_feedback=on`, `primary_slot_name` with a physical slot of the main server, and a `dbname` in `primary_conninfo`.
+- It has the same `wal_level`, `max_slot_wal_keep_size` and lines in `pg_hba.conf` as the main server. Without the limit its disk can fill after the takeover.
+- The main server names that physical slot in `synchronized_standby_slots`. Debezium then sends nothing that the standby does not have, so it also waits while the
+  standby is down, and its slot keeps log. If the standby does not come back, empty this setting.
+
+Before a planned takeover this has to be true on the standby:
 
 ```sql
 SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
 ```
 
-`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them stops, the slot is lost, and a standby takes over. At the end
+After a takeover:
+
+- `synchronized_standby_slots` on the new main server is empty, or names a slot that this server has. With any other name Debezium gets nothing, and only the log of
+  PostgreSQL says so.
+- If nobody ran the query before it, do step 3 of a lost slot as soon as Debezium reads from the new main server. When the slot is missing there, Debezium makes
+  a new one and gives no error.
+
+`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
 `transfer-consumer` carries out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations of
 transfers change, and by hand: Actions, Debezium test, Run workflow.
 
