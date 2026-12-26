@@ -39,7 +39,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
-| `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. No transfer waits yet. It has no web server |
+| `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
@@ -118,8 +118,14 @@ table is deployed after that.
 ## Debezium
 
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
-transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough. No
-transfer waits yet, so nothing depends on it.
+transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
+Every new transfer is saved as waiting first. `transfer-service` then moves its money itself. When that fails, only Debezium tells `transfer-consumer` to do it. So
+Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests. A transfer that began to wait before the slot existed is
+not sent.
+
+`transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
+`transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
+[the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed.
 
 ```bash
 docker build -t debezium debezium

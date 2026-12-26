@@ -154,7 +154,7 @@ a payment may need to look in more than one row.
 
 **Two requests each ask for the last 300. What happens?**
 A quote reserves nothing, so both get one. For the transfer, both run `SELECT ... FOR UPDATE` on the balance. The
-first gets the row, the second waits. When the first commits, the second reads the new balance and gets `422`.
+first gets the row, the second waits. When the first commits, the second reads the new balance and gets `422`. Its transfer is `REJECTED`.
 
 **What is the idempotency key scoped to?**
 The sending account, on creating a quote. Callers choose their own references, so two of them can pick the same one,
@@ -176,7 +176,7 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At the `database.inTransaction` block in each of `create` and `sendScheduled` on `TransferService`, and in
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which is the second one of `create`, and one for
 `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
@@ -198,7 +198,16 @@ does not compile until every case is written.
 A transfer that asked the ledger service to move its money and has no answer yet. Its records are
 `Pay`, `Send`, `DeliverInside`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
 have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
-refused, except a return while `Deliver` waits: it is kept, and follows. No app makes a transfer wait yet.
+refused, except a return while `Deliver` waits: it is kept, and follows.
+
+**Why is a new transfer saved before its money moves?**
+The ledger is going to be a service of its own, and no transaction covers both. So `create` first saves the transfer as
+waiting, and then moves the money in a second transaction. When the app stops in between, the row says what is still to do, and
+`transfer-consumer` does it. The customer gets an error then, and finds the transfer by sending the same quote again.
+
+**A customer has too little money. Why is that transfer saved?**
+The decision has to stay the same however often the quote is sent. The transfer is `REJECTED` with `AM04`, the first request gets
+`422`, and the same quote returns that transfer from then on. A new try needs a new quote.
 
 **Can code still build a wrong state by hand?**
 Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` compiles anywhere. Only the moves in
@@ -229,15 +238,15 @@ records a `POST` and a `REVERSE`, so the ledger shows the money going out and co
 Only settled money can come back, so the return proves the bank settled the transfer.
 
 **Can two transactions deadlock?**
-No. A new transfer locks its quote first, and an event locks its transfer with its quote. Then each locks
-the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
+No. A new transfer is saved in a transaction that locks only its quote. Whatever moves money locks the transfer with its quote first, and
+then the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
 such as clearing.
 
 **What does it cost?**
 A quote is four statements: look up the key, read the account and its currencies, insert the quote. Between our accounts
-it also reads the receiver, which is two more. A transfer through a bank is seven: lock the quote, look for an earlier
-transfer, insert the transfer, lock the balance, then three for the hold (update the balance, insert the ledger
-transactions, insert their entries). Inside, the second balance adds a lock and an update. An event is eight: it looks for
+it also reads the receiver, which is two more. A transfer through a bank is nine. Three save it: lock the quote, look for an earlier
+transfer, insert the transfer. Six hold the money: lock the transfer, lock the balance, update the balance, insert the ledger
+transactions, insert their entries, update the transfer. Inside, the second balance adds a lock and an update. An event is eight: it looks for
 its id before it is saved. Two currencies add rows to a batch, not statements. None of these grows with the data. Reading the ledger is O(entries of
 the account), holds included. Transfers from one balance run one at a time; other balances are not affected.
 
@@ -280,8 +289,9 @@ needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a 
 **Add a daily limit per account. Where?**
 The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on
 `balances`, so it is one limit per currency. The total comes from `LedgerService`: the `HOLD` and `MOVE` entries of that
-account and currency since midnight. `TransferService.create` calls both once the balance is locked, which makes the
-check safe. A repeated request returns before it, so a retry is never refused. Ask first whose midnight counts, and
+account and currency since midnight. `TransferServiceImpl.askLedger` calls both once the balance is locked, which makes the
+check safe, also when `transfer-consumer` carries the transfer out. Only a `FirstRequest` is checked, because every later request moves money that we have already. A transfer above the
+limit becomes `REJECTED`, with a reason code of its own. A migration adds that code next to `AM04` and `AB03`, the codes that a transfer inside can have. Ask first whose midnight counts, and
 whether a rejected transfer gives its part of the limit back.
 
 **Why one `Transfer` for both routes, and not two services?**
