@@ -19,7 +19,8 @@ service Ledger {
   rpc Confirm(ConfirmRequest) returns (ConfirmResponse);
 }
 
-// Reads what is recorded. An account id that has another form than ours fails with INVALID_ARGUMENT.
+// Reads what is recorded for a customer. The id of any other account fails with INVALID_ARGUMENT, and so does an id that has
+// another form than ours.
 service LedgerReader {
   rpc FindBalances(FindBalancesRequest) returns (FindBalancesResponse);
 

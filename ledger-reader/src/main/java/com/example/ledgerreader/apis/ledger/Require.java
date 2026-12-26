@@ -7,12 +7,14 @@ import java.util.regex.Pattern;
 /** What a value from another app must look like. */
 final class Require {
 
-    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_:-]{1,64}");
+    // The entries of our own accounts name the people of all payments. The table accounts keeps these ids for them.
+    private static final Pattern CUSTOMER_ID =
+            Pattern.compile("(?!(in_transit|fee_income|exchange)$|bank_clearing_|outside_)[A-Za-z0-9_:-]{1,64}");
 
     private Require() {}
 
     static String accountId(String value) {
-        if (!ID.matcher(value).matches()) {
+        if (!CUSTOMER_ID.matcher(value).matches()) {
             throw new InvalidReadException(Field.ACCOUNT_ID);
         }
         return value;

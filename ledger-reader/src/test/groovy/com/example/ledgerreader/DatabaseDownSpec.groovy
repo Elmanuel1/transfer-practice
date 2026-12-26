@@ -6,15 +6,17 @@ import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.FindBalancesRequest
 import com.example.ledger.generated.LedgerReaderGrpc
-import com.example.ledgerreader.exception.DatabaseUrlException
+import com.example.ledgerreader.exception.DatabaseSettingsException
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.slf4j.LoggerFactory
 import org.springframework.boot.builder.SpringApplicationBuilder
-import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
 import org.springframework.core.NestedExceptionUtils
+import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
 import spock.lang.Specification
+
+import java.util.concurrent.CompletableFuture
 
 class DatabaseDownSpec extends Specification {
 
@@ -45,14 +47,56 @@ class DatabaseDownSpec extends Specification {
         app.close()
     }
 
-    def "the app does not start with a password before the name of the server"() {
+    def "callers do not wait for each other when the database accepts a connection and says nothing"() {
+        given:
+        def silent = new ServerSocket(0, 50, InetAddress.getByName('127.0.0.1'))
+        def app = new SpringApplicationBuilder(LedgerReaderApplication)
+                .run("--spring.datasource.url=jdbc:postgresql://127.0.0.1:$silent.localPort/ledger")
+        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
+        def reader = LedgerReaderGrpc.newBlockingStub(channel)
+
         when:
-        new SpringApplicationBuilder(LedgerReaderApplication)
-                .run('--spring.datasource.url=jdbc:postgresql://ledger_reader:not-for-the-log@127.0.0.1:1/ledger')
+        def started = System.nanoTime()
+        def calls = (1..6).collect {
+            CompletableFuture.supplyAsync {
+                try {
+                    reader.findBalances(FindBalancesRequest.newBuilder().setAccountId('acc_1').build())
+                    Status.Code.OK
+                } catch (StatusRuntimeException failed) {
+                    failed.status.code
+                }
+            }
+        }
+
+        then:
+        calls*.get() == [Status.Code.UNAVAILABLE] * 6
+        System.nanoTime() - started < 5_000_000_000
+
+        cleanup:
+        channel?.shutdownNow()
+        app?.close()
+        silent?.close()
+    }
+
+    def "the app does not start when #problem, and does not show the URL"() {
+        when:
+        new SpringApplicationBuilder(LedgerReaderApplication).run("--spring.datasource.url=jdbc:postgresql:$url", "--ledger.reader.posted-reads=$postedReads")
 
         then:
         def refused = thrown(Exception)
-        NestedExceptionUtils.getRootCause(refused) instanceof DatabaseUrlException
+        def cause = NestedExceptionUtils.getRootCause(refused)
+        cause instanceof DatabaseSettingsException
+        cause.message.contains(problem)
         !refused.message.contains('not-for-the-log')
+
+        where:
+        url                                                  | postedReads || problem
+        '//ledger_reader:not-for-the-log@127.0.0.1:1/ledger' | 2           || 'cannot read the URL'
+        '//ledger_reader:not-for/the-log@127.0.0.1:1/ledger' | 2           || 'cannot read the URL'
+        '//127.0.0.1:54x2/ledger'                            | 2           || 'cannot read the URL'
+        '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || 'changes settings'
+        '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || 'changes settings'
+        '//127.0.0.1:1/ledger?options=-c%20work_mem=64MB'    | 2           || 'changes settings'
+        '//127.0.0.1:1/ledger'                               | 5           || 'posted-reads must be lower'
     }
 }

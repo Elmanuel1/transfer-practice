@@ -1,10 +1,15 @@
 package com.example.ledgerreader
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.Return
 import com.example.transfers.database.PostgresServer
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import spock.util.concurrent.PollingConditions
 
@@ -74,6 +79,52 @@ class FindBalancesSpec extends ReaderSpecification {
         balances(bob) == [['EUR', '30.00', '30.00']]
     }
 
+    def "money on its way to another customer counts for the sender only, until it is delivered"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def bob = newAccount(EUR: 5)
+        def send = toBob(alice, 40, 1, 'EUR').toBuilder().setReceiverAccountId(bob).setPayingBank('').build()
+
+        when:
+        ledger.record(transfer, send: send)
+
+        then:
+        balances(alice) == [['USD', '59.00', '100.00']]
+        balances(bob) == [['EUR', '5.00', '5.00']]
+
+        when:
+        ledger.record(transfer, deliver: delivery(30, 'EUR').toBuilder().setPaidByBank('').build())
+
+        then:
+        balances(alice) == [['USD', '59.00', '59.00']]
+        balances(bob) == [['EUR', '35.00', '35.00']]
+    }
+
+    def "an error that a person must fix is not called a database that did not answer"() {
+        given:
+        def alice = newAccount(USD: 100)
+        def log = new ListAppender<ILoggingEvent>()
+        def reader = LoggerFactory.getLogger('com.example.ledgerreader') as Logger
+
+        when:
+        jdbc.sql(broken.formatted(alice)).update()
+        log.start()
+        reader.addAppender(log)
+
+        then:
+        statusOf { balances(alice, false) } == Status.Code.INTERNAL
+        log.list*.level == [Level.ERROR]
+
+        cleanup:
+        reader?.detachAppender(log)
+        jdbc.sql(repaired.formatted(alice)).update()
+
+        where:
+        broken                                                              | repaired
+        "UPDATE balances SET currency = 'XXX' WHERE account_id = '%s'"      | "UPDATE balances SET currency = 'USD' WHERE account_id = '%s'"
+        'REVOKE SELECT ON balances FROM ledger_reader -- %s'                | 'GRANT SELECT ON balances TO ledger_reader -- %s'
+    }
+
     def "only payments that still wait count, and only those of this account"() {
         given:
         def alice = newAccount(USD: 100)
@@ -135,9 +186,10 @@ class FindBalancesSpec extends ReaderSpecification {
         lock.close()
     }
 
-    def "both balances of an account with 100,000 entries come in the time that a caller waits"() {
+    def "both balances of an account with 100,000 of 200,000 entries come in the time that a caller waits"() {
         given:
         def alice = newAccount(USD: 100)
+        addDelivered(newAccount(USD: 100), 100_000)
         addDelivered(alice, 100_000)
         ledger.record(transfer, send: toBob(alice, 40, 1))
 
@@ -149,7 +201,7 @@ class FindBalancesSpec extends ReaderSpecification {
         }
 
         then:
-        millis.min() < 200
+        millis.sort()[2] < 200
     }
 
     def "calls and connections are measured"() {
@@ -162,14 +214,5 @@ class FindBalancesSpec extends ReaderSpecification {
         }
         registry.get('hikaricp.connections.max').gauge().value() == 5
         registry.get('hikaricp.connections.active').gauge()
-    }
-
-    private static Status.Code statusOf(Closure call) {
-        try {
-            call()
-            Status.Code.OK
-        } catch (StatusRuntimeException failed) {
-            failed.status.code
-        }
     }
 }

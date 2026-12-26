@@ -23,13 +23,16 @@ class FindEntriesSpec extends ReaderSpecification {
         ledger.record(paid, pay: payment(alice, carol, 20, 0, 15, 'EUR'))
 
         then:
-        entries(alice).collect { [it.clientId, it.description, it.debit, it.credit, it.currency, it.other.name] } == [
-                [paid, 'Sent', '20.00', '', 'USD', 'Carol'],
-                [transfer, 'Returned', '', '40.00', 'USD', 'Bob'],
-                [transfer, 'Fee returned', '', '1.00', 'USD', ''],
-                [transfer, 'Fee', '1.00', '', 'USD', ''],
-                [transfer, 'Sent', '40.00', '', 'USD', 'Bob']]
-        with(entries(alice).last()) {
+        def lines = entries(alice).collect { [it.clientId, it.description, it.debit, it.credit, it.currency, it.other.name] }
+        lines.size() == 5
+        lines[0] == [paid, 'Sent', '20.00', '', 'USD', 'Carol']
+
+        and: 'what is saved at the same moment has no order'
+        lines[1..2] as Set == [[transfer, 'Returned', '', '40.00', 'USD', 'Bob'], [transfer, 'Fee returned', '', '1.00', 'USD', '']] as Set
+        lines[3..4] as Set == [[transfer, 'Fee', '1.00', '', 'USD', ''], [transfer, 'Sent', '40.00', '', 'USD', 'Bob']] as Set
+
+        and:
+        with(entries(alice).find { it.clientId == transfer && it.description == 'Sent' }) {
             sideCase == Entry.SideCase.DEBIT
             product == 'TRANSFER'
             other == Party.newBuilder().setName('Bob').setBank('Bobs bank').setAccountNumber('0123456789').build()
@@ -64,6 +67,19 @@ class FindEntriesSpec extends ReaderSpecification {
         entries(alice, third.last().id) == []
         all*.clientId == (1001..1).collect { "${alice}_$it".toString() }
         entries(alice).first().clientId == transfer
+    }
+
+    def "the entries and balances of an account that is not a customer are refused"() {
+        given:
+        ledger.record(transfer, send: toBob(newAccount(USD: 100), 40))
+        def others = jdbc.sql("SELECT id FROM accounts WHERE kind <> 'CUSTOMER'").query(String).list()
+
+        when:
+        def answers = others.collectMany { id -> [{ entries(id) }, { balances(id) }, { balances(id, false) }].collect { statusOf(it) } }
+
+        then:
+        others.size() > 5
+        answers.every { it == Status.Code.INVALID_ARGUMENT }
     }
 
     def "an id below zero is refused"() {

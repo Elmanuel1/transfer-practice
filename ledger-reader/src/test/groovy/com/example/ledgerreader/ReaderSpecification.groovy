@@ -5,6 +5,8 @@ import com.example.ledger.generated.*
 import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -101,5 +103,14 @@ abstract class ReaderSpecification extends Specification {
                 FROM ledger_transactions WHERE id > :before AND from_account_id = :account ORDER BY id''')
                 .param('before', before).param('account', account).update()
         jdbc.sql('ANALYZE ledger_transactions, ledger_entries').update()
+    }
+
+    static Status.Code statusOf(Closure call) {
+        try {
+            call()
+            Status.Code.OK
+        } catch (StatusRuntimeException failed) {
+            failed.status.code
+        }
     }
 }
