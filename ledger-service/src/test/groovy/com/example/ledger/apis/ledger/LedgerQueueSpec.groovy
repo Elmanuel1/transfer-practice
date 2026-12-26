@@ -4,6 +4,7 @@ import com.example.ledger.LogLines
 import com.example.ledger.config.WriterSizes
 import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
+import com.example.ledger.models.ledger.LedgerQuestion
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Product
 import com.example.transfers.config.Metrics
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class LedgerQueueSpec extends Specification {
 
-    static final LedgerRequest REQUEST = new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false)
+    static final LedgerQuestion QUESTION = new LedgerQuestion.ToRecord(new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false))
 
     def registry = new SimpleMeterRegistry()
     def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager(), new LedgerMetrics(new Metrics(registry)))
@@ -33,13 +34,13 @@ class LedgerQueueSpec extends Specification {
     def "10,000 can wait, and the next one fails at once"() {
         given:
         queue.open()
-        def waiting = (1..10_000).collect { queue.add(REQUEST) }
+        def waiting = (1..10_000).collect { queue.add(QUESTION) }
 
         expect:
-        failure(queue.add(REQUEST)) == 'Too many requests wait'
+        failure(queue.add(QUESTION)) == 'Too many requests wait'
         waiting.every { !it.done }
         queue.poll(Duration.ZERO).all().size() == 500
-        !queue.add(REQUEST).done
+        !queue.add(QUESTION).done
     }
 
     def "a queue that becomes full writes one warning, until it was empty again"() {
@@ -50,14 +51,14 @@ class LedgerQueueSpec extends Specification {
         small.open()
 
         when:
-        10.times { small.add(REQUEST) }
+        10.times { small.add(QUESTION) }
 
         then:
         new PollingConditions().eventually { assert warnings() == 1 }
 
         when:
         small.poll(Duration.ZERO)
-        10.times { small.add(REQUEST) }
+        10.times { small.add(QUESTION) }
 
         then:
         new PollingConditions().eventually { assert warnings() == 2 }
@@ -75,7 +76,7 @@ class LedgerQueueSpec extends Specification {
 
         when:
         queue.open()
-        3.times { queue.add(REQUEST) }
+        3.times { queue.add(QUESTION) }
 
         then:
         value('ledger.writer.active') == 1
@@ -93,15 +94,15 @@ class LedgerQueueSpec extends Specification {
 
     def "a queue that is not open takes nothing, and closing it fails all that wait"() {
         given:
-        def early = queue.add(REQUEST)
+        def early = queue.add(QUESTION)
         queue.open()
-        def waiting = (1..3).collect { queue.add(REQUEST) }
+        def waiting = (1..3).collect { queue.add(QUESTION) }
 
         when:
         queue.close()
 
         then:
-        ([early, queue.add(REQUEST)] + waiting).every { failure(it) == 'This instance is not the writer' }
+        ([early, queue.add(QUESTION)] + waiting).every { failure(it) == 'This instance is not the writer' }
         queue.poll(Duration.ZERO).empty
     }
 
@@ -117,7 +118,7 @@ class LedgerQueueSpec extends Specification {
         }
 
         when:
-        def callers = (1..4).collect { CompletableFuture.supplyAsync { (1..20_000).collect { queue.add(REQUEST) } } }
+        def callers = (1..4).collect { CompletableFuture.supplyAsync { (1..20_000).collect { queue.add(QUESTION) } } }
         def answers = callers*.get().flatten() as List<CompletableFuture>
         stop.set(true)
         writer.get()
@@ -135,7 +136,7 @@ class LedgerQueueSpec extends Specification {
         (1..3000).every {
             queue.open()
             def start = new CyclicBarrier(4)
-            def joined = (1..3).collect { callers.submit({ start.await(); (1..100).collect { queue.add(REQUEST) } } as Callable) }
+            def joined = (1..3).collect { callers.submit({ start.await(); (1..100).collect { queue.add(QUESTION) } } as Callable) }
             start.await()
             queue.close()
             joined.every { it.get().every { it.done } }

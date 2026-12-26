@@ -44,7 +44,7 @@ class RequestBatchSpec extends LedgerSpecification {
     int saves = 0
     def registry = new SimpleMeterRegistry()
     def metrics = new LedgerMetrics(new Metrics(registry))
-    LedgerService counted = { lock, requests -> saves++; realLedger.recordAll(lock, requests) }
+    LedgerService counted = { lock, questions -> saves++; realLedger.answerAll(lock, questions) }
 
     def cleanup() {
         writer.close()
@@ -80,12 +80,12 @@ class RequestBatchSpec extends LedgerSpecification {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def batch = batch(pay('first', alice, bob), pay('last', alice, bob))
-        def failsOnce = { lock, requests ->
+        def failsOnce = { lock, questions ->
             saves++
             if (saves == 1) {
                 throw new IllegalStateException('on purpose')
             }
-            realLedger.recordAll(lock, requests)
+            realLedger.answerAll(lock, questions)
         } as LedgerService
 
         when:
@@ -223,7 +223,7 @@ class RequestBatchSpec extends LedgerSpecification {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def call = Context.ROOT.withCancellation()
-        def batch = new RequestBatch([new PendingRequest(pay('gone', alice, bob), new CompletableFuture<LedgerAnswer>(), call, Timer.start())])
+        def batch = new RequestBatch([new PendingRequest(new LedgerQuestion.ToRecord(pay('gone', alice, bob)), new CompletableFuture<LedgerAnswer>(), call, Timer.start())])
         call.cancel(null)
 
         when:
@@ -246,7 +246,7 @@ class RequestBatchSpec extends LedgerSpecification {
     }
 
     private static RequestBatch batch(LedgerRequest... requests) {
-        new RequestBatch(requests.collect { new PendingRequest(it, new CompletableFuture<LedgerAnswer>(), Context.ROOT, Timer.start()) })
+        new RequestBatch(requests.collect { new PendingRequest(new LedgerQuestion.ToRecord(it), new CompletableFuture<LedgerAnswer>(), Context.ROOT, Timer.start()) })
     }
 
     private LedgerRequest pay(String name, String sender, String receiver, BigDecimal fee = 0.0) {
