@@ -23,6 +23,9 @@ final class Require {
 
     private static final int MAX_TEXT = 140;
 
+    // A value in the wrong field can be a name or an account number at a bank, and the error goes to the log.
+    private static final String NOT_SHOWN = "not shown";
+
     private Require() {}
 
     static void that(boolean valid, Field field, Object value) {
@@ -35,20 +38,19 @@ final class Require {
         return ID.matcher(value).matches();
     }
 
-    /** A wrong one can be anything, such as an email address, so it is not in the error. */
     static String id(Field field, String value) {
-        that(isId(value), field, "not shown");
+        that(isId(value), field, NOT_SHOWN);
         return value;
     }
 
-    /** A name or a bank. The value is personal, so it is not in the error. */
+    /** A name or a bank. */
     static String text(Field field, String value) {
-        that(!value.isBlank() && value.length() <= MAX_TEXT && value.indexOf('\0') < 0, field, "not shown");
+        that(!value.isBlank() && value.length() <= MAX_TEXT && value.indexOf('\0') < 0, field, NOT_SHOWN);
         return value;
     }
 
     static String accountNumber(String value) {
-        that(ACCOUNT_NUMBER.matcher(value).matches(), Field.RECEIVER_ACCOUNT_NUMBER, "not shown");
+        that(ACCOUNT_NUMBER.matcher(value).matches(), Field.RECEIVER_ACCOUNT_NUMBER, NOT_SHOWN);
         return value;
     }
 
@@ -59,7 +61,7 @@ final class Require {
     }
 
     static Amount amountOrZero(String value, Currency currency) {
-        that(AMOUNT.matcher(value).matches(), Field.AMOUNT, value);
+        that(AMOUNT.matcher(value).matches(), Field.AMOUNT, NOT_SHOWN);
         try {
             return new Amount(new BigDecimal(value), currency);
         } catch (TooManyDecimalsException wrong) {
@@ -71,20 +73,20 @@ final class Require {
         return Arrays.stream(Product.values())
                 .filter(known -> known.name().equals(value))
                 .findFirst()
-                .orElseThrow(() -> new InvalidLedgerRequestException(Field.PRODUCT, value));
+                .orElseThrow(() -> new InvalidLedgerRequestException(Field.PRODUCT, NOT_SHOWN));
     }
 
     static Currency currency(String value) {
         return Arrays.stream(Currency.values())
                 .filter(known -> known.name().equals(value))
                 .findFirst()
-                .orElseThrow(() -> new InvalidLedgerRequestException(Field.CURRENCY, value));
+                .orElseThrow(() -> new InvalidLedgerRequestException(Field.CURRENCY, NOT_SHOWN));
     }
 
     static Bank bank(String value) {
         return Arrays.stream(Bank.values())
                 .filter(known -> known.name().equals(value))
                 .findFirst()
-                .orElseThrow(() -> new InvalidLedgerRequestException(Field.BANK, value));
+                .orElseThrow(() -> new InvalidLedgerRequestException(Field.BANK, NOT_SHOWN));
     }
 }

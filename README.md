@@ -110,7 +110,13 @@ LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 ```
 
 A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
-the transfer. Names, addresses, account numbers at a bank, passwords and tokens are never in a log.
+the transfer. The log of `ledger-service` never has a name, an address, an account number at a bank, a password or a token. In
+the other apps, an error of PostgreSQL can still have the row that it refused.
+
+`ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
+that do not fit in memory. The tables still have every payment.
+
+The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look.
 
 | Level | Means |
 |---|---|

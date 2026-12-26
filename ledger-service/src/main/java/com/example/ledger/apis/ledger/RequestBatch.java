@@ -79,7 +79,11 @@ record RequestBatch(List<PendingRequest> all) {
                 // The writer logs it.
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
-            log.warn("{} requests were not saved. The first is {}", requests.size(), requests.getFirst().request().clientId(), failed);
+            String first = requests.getFirst().request().clientId().id();
+            log.atWarn()
+                    .addKeyValue("transfer_id", first)
+                    .setCause(failed)
+                    .log("{} requests were not saved. The first is {}", requests.size(), first);
             onFailure.accept(BatchFailure.SAVE_FAILED);
         } catch (Error error) {
             onFailure.accept(BatchFailure.JAVA_ERROR);

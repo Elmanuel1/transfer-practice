@@ -33,7 +33,7 @@ class BankEventRepositoryImpl implements BankEventRepository {
                     .update();
         } catch (DuplicateKeyException exception) {
             // The caller locked the transfer and did not find the id, so it was just used for another transfer.
-            throw new BankEventIdReusedException(event.bank().name(), event.eventId(), exception);
+            throw new BankEventIdReusedException(event.transferId(), event.bank().name(), event.eventId(), exception);
         }
     }
 

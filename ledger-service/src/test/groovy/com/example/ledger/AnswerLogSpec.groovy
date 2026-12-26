@@ -1,13 +1,9 @@
 package com.example.ledger
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.spi.ILoggingEvent
 import com.example.ledger.generated.Outcome
 import spock.lang.AutoCleanup
 import spock.util.concurrent.PollingConditions
-
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class AnswerLogSpec extends LedgerSpecification {
 
@@ -44,7 +40,7 @@ class AnswerLogSpec extends LedgerSpecification {
         given:
         def alice = newAccount(USD: 100)
         def wrong = request(send: money(alice, BOB_OUTSIDE, 40)).toBuilder()
-        wrong.sendBuilder.sentAmount = '1.23456'
+        wrong.sendBuilder.sentAmount = '1.234'
 
         when:
         def answer = send(wrong.build())
@@ -54,7 +50,7 @@ class AnswerLogSpec extends LedgerSpecification {
         soon.eventually { assert log.about(transfer).size() == 1 }
         with(log.about(transfer).first()) {
             level == Level.WARN
-            throwableProxy.message.contains("AMOUNT '1.23456'")
+            throwableProxy.message.contains("AMOUNT '1.234'")
             throwableProxy.stackTraceElementProxyArray.length > 0
         }
     }
@@ -69,22 +65,26 @@ class AnswerLogSpec extends LedgerSpecification {
         !log.all.any { it.formattedMessage.contains('bob@') || it.throwableProxy?.message?.contains('bob@') }
     }
 
-    def "a console that hangs does not stop the saving"() {
+    def "a value in the wrong field is not in the log: #field"() {
         given:
-        def console = new CountDownLatch(1)
-        def slow = new LogLines({ ILoggingEvent line -> console.await(20, TimeUnit.SECONDS) })
-        def alice = newAccount(USD: 100)
+        def wrong = request(send: money(newAccount(USD: 100), BOB_OUTSIDE, 40)).toBuilder()
+        change(wrong)
 
-        expect:
-        (1..5).every {
-            def request = request(send: money(alice, BOB_OUTSIDE, 1)).toBuilder().setClientId("${transfer}_$it").build()
-            ledger.withDeadlineAfter(5, TimeUnit.SECONDS).record(request).answer.outcome == Outcome.OUTCOME_RECORDED
+        when:
+        def answer = send(wrong.build())
+
+        then:
+        answer.outcome == Outcome.OUTCOME_ERROR
+        soon.eventually { assert log.about(transfer).size() == 1 }
+        with(log.about(transfer).first().throwableProxy.message) {
+            contains(field)
+            contains('not shown')
         }
-        slow.all.empty
-        balance(alice) == 95
 
-        cleanup:
-        console.countDown()
-        slow?.close()
+        where:
+        field      | change
+        'AMOUNT'   | { it.sendBuilder.sentAmount = 'Bob Smith' }
+        'CURRENCY' | { it.sendBuilder.senderCurrency = 'Bob Smith' }
+        'PRODUCT'  | { it.product = 'Bob Smith' }
     }
 }

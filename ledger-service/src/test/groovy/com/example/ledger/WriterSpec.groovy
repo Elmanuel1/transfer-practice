@@ -15,7 +15,9 @@ import io.grpc.StatusRuntimeException
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus
 import io.grpc.health.v1.HealthGrpc
+import org.slf4j.LoggerFactory
 import org.springframework.boot.json.JsonParserFactory
+import org.springframework.boot.logging.LoggingSystem
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.Bean
@@ -27,6 +29,7 @@ import spock.util.concurrent.PollingConditions
 
 import java.sql.Connection
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -393,10 +396,37 @@ class WriterSpec extends LedgerSpecification {
         frozen?.close()
     }
 
+    def "a console that hangs does not stop the saving or the answers"() {
+        given:
+        def app = writer()
+        def alice = newAccount(USD: 100)
+        def (hangs, goesOn) = [new CountDownLatch(1), new CountDownLatch(1)]
+        def console = System.out
+        System.out = new PrintStream(new OutputStream() {
+            @Override
+            void write(int one) {
+                hangs.countDown()
+                goesOn.await(20, TimeUnit.SECONDS)
+            }
+        })
+
+        when:
+        def outcomes = (1..50).collect { app.later(named("hang_$it", alice)) }.collect { it.get(5, TimeUnit.SECONDS).answer.outcome }
+
+        then:
+        outcomes.every { it == Outcome.OUTCOME_RECORDED }
+        hangs.await(5, TimeUnit.SECONDS)
+        balance(alice) == 50
+
+        cleanup:
+        System.out = console
+        goesOn.countDown()
+    }
+
     def "with one setting, each line of the log is JSON with the id of the transfer"() {
         when:
         def (failed, written) = started(url(PostgresServer.port), '--logging.structured.format.console=ecs')
-        def lines = written.readLines().findAll { it.startsWith('{') }.collect { JsonParserFactory.jsonParser.parseMap(it) }
+        def lines = written.readLines().dropWhile { !it.startsWith('{') }.collect { JsonParserFactory.jsonParser.parseMap(it) }
 
         then:
         failed == null
@@ -602,6 +632,8 @@ class WriterSpec extends LedgerSpecification {
 
     /** What stopped the app from becoming the writer, if anything, and all that it wrote. */
     private List started(String url, String... settings) {
+        // Without this, an app takes over the settings for the log of one that still runs.
+        LoggingSystem.get(WriterSpec.classLoader).cleanUp()
         def (out, err) = [System.out, System.err]
         def written = new ByteArrayOutputStream()
         def both = new PrintStream(written, true)
@@ -616,6 +648,9 @@ class WriterSpec extends LedgerSpecification {
         } catch (Exception failed) {
             return [failed, written.toString()]
         } finally {
+            // The console has a thread of its own, so all lines are there when the last one is.
+            LoggerFactory.getLogger(WriterSpec).warn('The last line')
+            new PollingConditions(timeout: 5).eventually { assert written.toString().contains('The last line') }
             System.out = out
             System.err = err
         }

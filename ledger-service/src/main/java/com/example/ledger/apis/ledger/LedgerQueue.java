@@ -84,6 +84,7 @@ class LedgerQueue implements AutoCloseable {
     @Override
     public synchronized void close() {
         isOpen = false;
+        isOverloaded = false;
         health.setStatus(LedgerGrpc.SERVICE_NAME, ServingStatus.NOT_SERVING);
         List<PendingRequest> left = new ArrayList<>();
         pending.drainTo(left);

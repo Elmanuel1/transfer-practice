@@ -14,10 +14,8 @@ class LogLines extends AppenderBase<ILoggingEvent> implements AutoCloseable {
     private static final Logger LEDGER = LoggerFactory.getLogger('com.example.ledger') as Logger
 
     final List<ILoggingEvent> all = new CopyOnWriteArrayList<>()
-    private final Closure<?> onLine
 
-    LogLines(Closure<?> onLine = {}) {
-        this.onLine = onLine
+    LogLines() {
         context = LEDGER.loggerContext
         start()
         LEDGER.addAppender(this)
@@ -25,7 +23,6 @@ class LogLines extends AppenderBase<ILoggingEvent> implements AutoCloseable {
 
     @Override
     protected void append(ILoggingEvent line) {
-        onLine(line)
         all << line
     }
 

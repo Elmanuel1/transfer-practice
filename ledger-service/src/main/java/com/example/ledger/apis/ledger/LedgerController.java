@@ -5,11 +5,12 @@ import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RecordResponse;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.stereotype.Controller;
 
 @Controller
@@ -19,8 +20,16 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
     private final LedgerQueue queue;
     private final LedgerMetrics metrics;
 
-    // The writer only hands an answer over. So a slow caller or a slow console does not slow the saving.
-    private final ExecutorService replies = Executors.newVirtualThreadPerTaskExecutor();
+    private static final Duration LAST_REPLIES = Duration.ofSeconds(5);
+
+    // The writer only hands an answer over, so a slow caller does not slow the saving.
+    private final SimpleAsyncTaskExecutor replies = new SimpleAsyncTaskExecutor("reply-");
+
+    @PostConstruct
+    void start() {
+        replies.setVirtualThreads(true);
+        replies.setTaskTerminationTimeout(LAST_REPLIES.toMillis());
+    }
 
     @Override
     public void record(RecordRequest request, StreamObserver<RecordResponse> response) {
@@ -30,7 +39,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
                 .whenCompleteAsync(new Reply(request, Context.current(), response, metrics), replies);
     }
 
-    /** Waits for the replies that are on their way. */
+    /** Waits a short time for the replies that are on their way. */
     @PreDestroy
     void close() {
         replies.close();

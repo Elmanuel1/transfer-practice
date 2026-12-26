@@ -111,7 +111,7 @@ public class WriterConnection extends AbstractDataSource {
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
                 if (!isSpare) {
                     isSpare = true;
-                    log.info("This instance is the spare: another one is the writer");
+                    log.info("This instance is the spare: another connection has the writer lock");
                 }
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
