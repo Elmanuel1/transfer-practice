@@ -32,8 +32,9 @@ UNION ALL
 SELECT 'the customer was told something else', told.kind, told.quote_id, told.status, transfer.status
 FROM told
 LEFT JOIN transfer USING (quote_id)
+LEFT JOIN quotes ON quotes.id = told.quote_id
 WHERE (CASE told.status
-           WHEN 'EXPIRED' THEN transfer.id IS NULL
+           WHEN 'EXPIRED' THEN transfer.id IS NULL AND quotes.expires_at <= to_timestamp(told.answered_at / 1000.0)
            WHEN 'TOO_EXPENSIVE' THEN transfer.reason_code = 'AM04'
            ELSE told.transfer_id = transfer.id
                 AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED'))

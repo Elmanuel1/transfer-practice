@@ -1,5 +1,5 @@
 # Kafka and Debezium, for the tests that need them. A test sources it from the root of the repository. It names the containers in BROKER and
-# DEBEZIUM, the port of PostgreSQL in PORT, and has the functions until_true and is_true.
+# DEBEZIUM, the port of PostgreSQL in PORT, and has the functions of load/wait.sh and is_true.
 # shellcheck shell=bash
 
 KAFKA=apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f

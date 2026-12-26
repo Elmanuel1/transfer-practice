@@ -36,17 +36,18 @@ containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY")
 source debezium/common.sh
 
 # New transfers in a second, how long they are asked for, and how long the fault lasts.
-RATE=${RATE:-20}
+NORMAL_RATE=20
 DURATION=100s
 FAULT_SECONDS=20
 # After the repair, every transfer from before it must be done within this time.
 RECOVERY_SECONDS=120
 if [ "$FAULT" = confirmed_late ]; then
-    RATE=5
+    NORMAL_RATE=5
     DURATION=460s
     # Longer than manual-confirm.take-money-limit below, the shortest that the apps accept.
     FAULT_SECONDS=320
 fi
+RATE=${RATE:-$NORMAL_RATE}
 
 transfers() { sql -d transfers "$@"; }
 is_true_of_transfers() { [ "$(transfers -c "$1")" = t ]; }
@@ -125,10 +126,11 @@ repair_it() {
 }
 
 # A fault that changes nothing proves nothing.
-check_that_requests_wait() {
+check_that_it_is_noticed() {
     case $FAULT in
         ledger_killed | answers_late | kafka_killed | debezium_killed | transfer_consumer_killed | confirmed_late)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
+        redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
     esac
 }
 check_who_asked_again() {
@@ -191,7 +193,7 @@ started=$(now)
 break_it
 broken=$(now)
 sleep "$FAULT_SECONDS"
-check_that_requests_wait
+check_that_it_is_noticed
 repair_it
 repaired=$(now)
 until_recovered
@@ -241,6 +243,9 @@ if [ "$FAULT" = none ]; then
     finds 'a transfer that nobody was told of' "DELETE FROM told WHERE transfer_id = $(one inside)"
     finds 'another end than the customer was told' "UPDATE told SET status = 'REJECTED' WHERE transfer_id = $(one inside)"
     finds 'a transfer whose customer was told that the quote has expired' "UPDATE told SET status = 'EXPIRED' WHERE transfer_id = $(one inside)"
+    id=$(transfers -c "SELECT $(one inside)")
+    finds 'a customer who was told that a new quote has expired' "UPDATE told SET status = 'EXPIRED' WHERE transfer_id = '$id';
+        DELETE FROM in_ledger WHERE client_id = '$id'; DELETE FROM transfers WHERE id = '$id'"
     finds 'a refusal of a payment that was made' "UPDATE told SET status = 'TOO_EXPENSIVE' WHERE transfer_id = $(one inside)"
     finds 'a customer without an answer' "INSERT INTO told VALUES ('inside', 'none', '', 'NO_ANSWER', 0, 0, 1)"
     finds 'a payment that was rejected too late without a reason to' \

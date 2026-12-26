@@ -11,6 +11,10 @@ on:
       - 'debezium/**'
       - 'flyway/**'
       - '*/src/main/**'
+      - 'exchange-rates.properties'
+      - 'ledger-service/src/testFixtures/resources/wrong_books.sql'
+      - 'build.gradle'
+      - '*/build.gradle'
       - 'gradle/libs.versions.toml'
       - '.github/workflows/fault-test.yml'
 

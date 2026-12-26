@@ -14,6 +14,8 @@ SECOND_PORT=55433
 TOPIC=transfers.public.transfers
 OUT=$PWD/build/debezium
 apps=()
+# shellcheck source=load/wait.sh
+source load/wait.sh
 # shellcheck source=debezium/common.sh
 source debezium/common.sh
 
@@ -21,19 +23,11 @@ source debezium/common.sh
 SERVER=$FIRST
 PORT=$FIRST_PORT
 
-fail() { echo "FAILED: $*" >&2; exit 1; }
 sql_on() { docker exec -i "$1" psql -h 127.0.0.1 -p "$2" -U postgres -d transfers -v ON_ERROR_STOP=1 -qtA "${@:3}"; }
 sql() { sql_on "$SERVER" "$PORT" "$@"; }
 standby() { sql_on "$SECOND" "$SECOND_PORT" "$@"; }
 is_true() { [ "$(sql -c "$1")" = t ]; }
 is_true_on_standby() { [ "$(standby -c "$1")" = t ]; }
-until_true() {
-    local end=$((SECONDS + 90))
-    until "$@" > /dev/null 2>&1; do
-        [ "$SECONDS" -lt "$end" ] || fail "waited too long for: $*"
-        sleep 0.3
-    done
-}
 set_on_server() { sql -c "ALTER SYSTEM SET $1" -c 'SELECT pg_reload_conf()' > /dev/null; }
 case_is() { echo "--- $(date +%T) $*"; }
 

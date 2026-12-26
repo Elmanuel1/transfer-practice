@@ -333,7 +333,7 @@ A fault lasts 20 seconds, apart from the last one. The apps have their normal se
 load/faults.sh ledger_killed
 ```
 
-Without a name it runs all of them, one after the other. `RATE` is the number of new transfers in a second. It needs Linux, Docker and Java 25. On GitHub each fault
+Without a name it runs all of them, one after the other. `RATE` is the number of new transfers in a second, 20 without it, and 5 for `confirmed_late`. It needs Linux, Docker and Java 25. On GitHub each fault
 has its own job. They run every night, when an app, a migration or the test changes, and by hand: Actions, Fault test, Run workflow. The summary of a run has a table with the times.
 
 ## The logs

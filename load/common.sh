@@ -16,17 +16,11 @@ containers=("$CLIENTS" "$FIRST" "$SECOND")
 SERVER=$FIRST
 PORT=$FIRST_PORT
 
-fail() { echo "FAILED: $*" >&2; exit 1; }
+# shellcheck source=load/wait.sh
+source load/wait.sh
 sql_on() { docker exec -i "$1" psql -h 127.0.0.1 -p "$2" -U postgres -d ledger -v ON_ERROR_STOP=1 -qtA "${@:3}"; }
 sql() { sql_on "$SERVER" "$PORT" "$@"; }
 is_true() { [ "$(sql -c "$1")" = t ]; }
-until_true() {
-    local end=$((SECONDS + 90))
-    until "$@" > /dev/null 2>&1; do
-        [ "$SECONDS" -lt "$end" ] || fail "waited too long for: $*"
-        sleep 0.3
-    done
-}
 
 stop_apps() {
     [ "${#pids[@]}" = 0 ] || kill "${pids[@]}" 2> /dev/null || true
