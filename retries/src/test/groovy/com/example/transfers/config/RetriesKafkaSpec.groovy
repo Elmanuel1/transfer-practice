@@ -134,7 +134,7 @@ class RetriesKafkaSpec extends Specification {
 
         then:
         without.getBeanProvider(RequestListener).ifAvailable == null
-        without.getBeanProvider(KafkaListenerEndpointRegistry).ifAvailable?.listenerContainers in [null, []]
+        without.getBean(KafkaListenerEndpointRegistry).listenerContainers.empty
 
         cleanup:
         without?.close()
