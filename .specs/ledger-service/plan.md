@@ -303,11 +303,12 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Package:** `com.example.ledgerreader`, next to `com.example.ledger` and not inside it, because the layer rules allow no folder between
 - **Its own balance type,** with an available and a posted amount. `AccountBalance` in `ledger-model` has a held amount, which the ledger does not have
 - **`Balance` in the contract** gets `posted_amount`, which is set only when the request has `with_posted_amount`. `amount` is the available one. See P18 in [decisions.md](decisions.md#decided-while-planning-open-to-veto)
+- **At most 2 reads of the posted balance at a time** in each instance, a setting. One more is refused at once. So 3 of the 5 connections stay free for quotes and statements, however slow those reads are
 - **Statements:** one for the available balances of an account; one for both, with joins and no subquery; one for a page of its entries with the names of the other accounts, which the index `ledger_entries_by_account` serves.
   Each ends after 1 second, a setting
 - **Not cached:** each read goes to the database, so it shows a payment as soon as the writer has answered
 - **Build:** `settings.gradle`, `gradle.properties` and `gradle/nullaway.gradle` for the package, `gradle/coverage.gradle`, `architecture/build.gradle` with a run of its own, lock files, and the tables of `README.md`
-- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, within the 200 ms that a caller waits; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
+- **Tests:** two currencies; the posted balance after `pay`, `send`, `deliver` and both kinds of `return`, with and without a fee, and with another currency for the receiver; both balances of an account with 100,000 entries, within the 200 ms that a caller waits; the available balance in time while more slow reads of the posted balance come than there are connections; an unknown account; an account without entries; 1,001 entries in three pages, also when a payment arrives between two of them; a read that takes too long; a write fails
 
 ### 23a. Test load and a failing writer
 
