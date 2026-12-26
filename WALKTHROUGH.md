@@ -165,8 +165,8 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does, and one for
-`receive` on `BankEventService`. An exception inside the block rolls everything back.
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
+one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one for `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
 It is one insert, and one statement is already saved whole or not at all. A block is for several writes that belong
