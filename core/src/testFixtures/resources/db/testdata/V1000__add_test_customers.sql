@@ -9,10 +9,3 @@ VALUES ('acc_1', 'user_1', 'PARTNER'),
        ('acc_2', 'user_2', 'PARTNER'),
        ('acc_3', 'user_3', 'PARTNER'),
        ('acc_4', 'user_4', 'NORTH');
-
-INSERT INTO balances (account_id, currency, starting_balance, posted_balance)
-VALUES ('acc_1', 'USD', 1000, 1000),
-       ('acc_1', 'EUR', 200, 200),
-       ('acc_2', 'USD', 50, 50),
-       ('acc_3', 'CAD', 500, 500),
-       ('acc_4', 'EUR', 200, 200);
