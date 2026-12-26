@@ -419,7 +419,7 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 | `ledger.queue.size` | value now | how many wait |
 | `ledger.queue.duration` | time | how long a request waited before its batch |
 | `ledger.batch.size` | distribution | how many are saved together |
-| `ledger.batch.failures` | count, by reason | how often a batch was not saved. After `request_failed`, `balance_changed` and `save_failed` its requests are saved one at a time. After `connection_lost`, `lock_lost` and `java_error` this instance stops being the writer, and nothing more is saved. A request that then fails alone is not counted again |
+| `ledger.batch.failures` | count, by reason | how often a batch was not confirmed as saved. The database can have it all the same, when only its confirmation failed. After `request_failed`, `balance_changed` and `save_failed` its requests are saved one at a time. After `connection_lost`, `lock_lost` and `java_error` this instance stops being the writer, and nothing more is saved. A request that then fails alone is not counted again |
 | `ledger.save.duration` | time, by result: saved, refused by a check, failed | how fast the database saves. A result refused by a check means a second writer, or a change by hand |
 | `ledger.writer.active` | 1 or 0, for each instance | the sum over all instances must be 1 |
 | `ledger.calls` | count, by call and result: recorded, refused, missing, error, no answer, breaker open | what each app got from the ledger |
@@ -456,7 +456,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | | `transfer.requests.oldest.age` | over 5 minutes |
 | | `job.turns` of manual confirm that ran, its calls, and `job.failures` | no turn and no `Confirm` call in 15 minutes, any failure, or no data. A turn without Redis counts too, and a long run has no new turn but makes calls. Without the scheduler, the two rows above are empty |
 | Ledger, traffic | `ledger.requests` a second, by outcome | the share of refusals or errors jumps |
-| Ledger, errors | outcome "error" of `ledger.requests` | above 0: the app that calls is wrong |
+| Ledger, errors | outcome "error" of `ledger.requests` | above 0: the app that calls is wrong. When `ledger.batch.failures` counts a `java_error` at the same time, the writer failed, and not the app that calls |
 | | `ledger.requests.unanswered`, by reason | goes on for more than 1 minute |
 | Ledger, time | `grpc.server` of the methods of the ledger, the middle and the slowest 1%. The health watch stays open for hours, so it is left out | the slowest 1% is over 200 ms |
 | Ledger, how full | `ledger.queue.size` and `ledger.queue.duration` | the wait is over 100 ms, half of the deadline |
