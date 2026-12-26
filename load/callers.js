@@ -2,7 +2,8 @@ import grpc from 'k6/net/grpc';
 import { sleep } from 'k6';
 
 // The apps that call the ledger. Each caller makes one call at a time, and writes a line for each answer:
-// what it asked, the id, the sender, the receiver, when it had the answer, how long that took in milliseconds, and the outcome.
+// what it asked, the id, the sender, the receiver, when it had the answer, how long that took in milliseconds, how many
+// calls it needed, and the outcome.
 const { NAME, PAYMENTS, CALLERS, READERS, BAD_REQUESTS, DURATION } = __ENV;
 const CUSTOMERS = 10000;
 const GIVE_UP_AFTER = 30000;
@@ -36,25 +37,27 @@ function call(app, method, message) {
   }
 }
 
-function tell(asked, id, sender, receiver, started, outcome) {
+function tell(asked, id, sender, receiver, started, calls, outcome) {
   const now = Date.now();
-  console.log([asked, id, sender, receiver, now, now - started, outcome].join('\t'));
+  console.log([asked, id, sender, receiver, now, now - started, calls, outcome].join('\t'));
 }
 
 // No answer means the same request again, to the other instance.
 function record(asked, sender, receiver, request) {
   const id = `${NAME}_${__VU}_${__ITER}`;
   const started = Date.now();
+  let calls = 0;
   while (Date.now() - started < GIVE_UP_AFTER) {
+    calls += 1;
     const response = call(writers[writer], 'Ledger/Record', { product: 'TRANSFER', client_id: id, ...request });
     if (response) {
-      tell(asked, id, sender, receiver, started, response.answer.outcome);
+      tell(asked, id, sender, receiver, started, calls, response.answer.outcome);
       return;
     }
     writer = 1 - writer;
     sleep(0.05);
   }
-  tell(asked, id, sender, receiver, started, 'GAVE_UP');
+  tell(asked, id, sender, receiver, started, calls, 'GAVE_UP');
 }
 
 const customer = () => `customer_${1 + Math.floor(Math.random() * (CUSTOMERS / 2))}`;
@@ -90,12 +93,13 @@ export function balances() {
   const started = Date.now();
   const id = customer();
   const found = call(readers[__VU % 2], 'LedgerReader/FindBalances', { account_id: id });
-  tell('read', id, id, id, started, found && found.balances.length === 2 ? 'FOUND' : 'NOT_FOUND');
+  tell('read', id, id, id, started, 1, found && found.balances.length === 2 ? 'FOUND' : 'NOT_FOUND');
 }
 
 // The database refuses a change of this receiver, and so the whole batch. See setup.sql.
 export function bad_request() {
-  call(writers[writer], 'Ledger/Record', {
+  // No answer is what it expects. It asks both instances in turn, because only one of them is the writer.
+  call(writers[__ITER % 2], 'Ledger/Record', {
     product: 'TRANSFER', client_id: `bad_${NAME}_${__ITER}`,
     pay: { sender_account_id: customer(), sent_amount: '10.00', fee: '0', sender_currency: 'USD',
       receiver_account_id: 'customer_full', received_amount: '10.00', receiver_currency: 'USD' },

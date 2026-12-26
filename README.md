@@ -111,7 +111,7 @@ table is deployed after that.
 writer is killed, its connection is cut, or the database stops. The test prints the speeds. It fails when a caller was told
 that a payment is recorded and the ledger does not have it once, or when a balance is not what its entries say.
 
-It needs Linux, Docker and Java 25, and takes about 10 minutes. On GitHub it runs when `load` changes, and by hand: Actions, Load test, Run workflow.
+It needs Linux, Docker and Java 25, and takes about 8 minutes. On GitHub it runs when `load` changes, and by hand: Actions, Load test, Run workflow.
 
 ## The logs
 

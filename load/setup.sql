@@ -16,9 +16,9 @@ INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('
 ALTER TABLE balances ADD CONSTRAINT refuses_a_payment CHECK (account_id <> 'customer_full' OR balance = starting_balance);
 
 -- What the callers were told. See callers.js.
-CREATE TABLE told (asked TEXT, client_id TEXT, sender TEXT, receiver TEXT, answered_at BIGINT, took BIGINT, outcome TEXT);
--- When the test broke something, in milliseconds.
-CREATE TABLE breaks (broken_at BIGINT);
+CREATE TABLE told (asked TEXT, client_id TEXT, sender TEXT, receiver TEXT, answered_at BIGINT, took BIGINT, calls INT, outcome TEXT);
+-- When the test broke something, in milliseconds: just before, and when it was broken.
+CREATE TABLE breaks (started_at BIGINT, broken_at BIGINT);
 -- What the ledger must have for a request that is recorded.
 CREATE TABLE movements_of_a_request (asked TEXT, from_account TEXT, to_account TEXT, amount NUMERIC, currency TEXT);
 INSERT INTO movements_of_a_request

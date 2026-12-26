@@ -42,13 +42,15 @@ writer() {
     [ -n "$port" ] && ss -tnpH "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2
 }
 another_writer() { new=$(writer) && [ "$new" != "$1" ]; }
-broken_now() { sql -c "INSERT INTO breaks VALUES ($(date +%s%3N))"; }
+now() { date +%s%3N; }
+broken() { sql -c "INSERT INTO breaks VALUES ($1, $2)"; } # <just before it> <when it was broken>
 
 kill_the_writer() {
     for _ in 1 2; do
         killed=$(writer)
-        broken_now
+        started=$(now)
         kill -9 "$killed"
+        broken "$started" "$(now)"
         until_true another_writer "$killed"
         for port in 9190 9191; do
             [ "${pids[$port]}" != "$killed" ] || start ledger-service "$port" ledger_service
@@ -61,24 +63,28 @@ cut_the_connection() {
     for _ in 1 2 3 4 5; do
         until_true writer
         sleep 2
-        broken_now
+        started=$(now)
         cut=$(sql -c "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted")
         [ "$cut" = t ] || fail 'no connection was cut'
+        broken "$started" "$(now)"
     done
 }
 
 stop_the_database() {
-    broken_now
+    started=$(now)
     docker kill "$SERVER" > /dev/null
+    stopped=$(now)
     sleep 10
     docker start "$SERVER" > /dev/null
+    until_true sql -c 'SELECT 1'
+    broken "$started" "$stopped"
 }
 
 check() {
     sql < load/wrong_answers.sql && sql < ledger-service/src/testFixtures/resources/wrong_books.sql
 }
 
-run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks]
+run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks] [how many times]
     sql -c 'TRUNCATE told, breaks'
     duration=$DURATION
     [ -z "${6:-}" ] || duration=40s
@@ -97,8 +103,9 @@ run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks]
     sql -c 'COPY told FROM STDIN' < "$OUT/$1.tsv"
     [ "$(sql -c "SELECT count(*) > 1000 FROM told WHERE asked <> 'read'")" = t ] || fail "$1 made too few payments to prove anything"
     if [ -n "${6:-}" ]; then
-        [ "$(sql -c 'SELECT count(*) > 0 FROM breaks')" = t ] || fail "nothing broke in $1"
-        [ -z "$(sql < load/breaks_without_load.sql)" ] || fail "$1 broke something while nobody paid"
+        [ "$(sql -c 'SELECT count(*) FROM breaks')" = "$7" ] || fail "$1 did not break $7 times"
+        idle=$(sql < load/breaks_without_load.sql) || fail "the check of what broke in $1 did not run"
+        [ -z "$idle" ] || fail "$1 broke something while nobody paid"
     fi
     problems=$(check) || fail "the check of $1 did not run"
     [ -z "$problems" ] || fail "$1: $(head -n 20 <<< "$problems")"
@@ -124,8 +131,8 @@ until_true writer
 run warm_up through_a_bank "$CALLERS" 100 false
 
 cat > "$OUT/report.md" <<'TABLE'
-| Case | What | Answers | In a second | 95% within, ms | Later than 200 ms | Longest wait, ms | Longest pause, ms |
-|---|---|---|---|---|---|---|---|
+| Case | What | Answers | In a second | 95% within, ms | Later than 200 ms | More than one call | Longest wait, ms | Longest pause, ms |
+|---|---|---|---|---|---|---|---|---|
 TABLE
 for payments in one_currency two_currencies through_a_bank; do
     run "$payments" "$payments" "$CALLERS" 0 false
@@ -133,23 +140,24 @@ for payments in one_currency two_currencies through_a_bank; do
 done
 run without_a_bad_request one_currency 600 0 false
 run with_bad_requests one_currency 600 0 true
-failed_batch=$(grep -ho '[0-9]* requests were not saved' "$OUT"/ledger-service-*.log | cut -d' ' -f1 | sort -n | tail -n 1)
+failed_batch=$(grep -ho '[0-9]* requests were not saved' "$OUT"/ledger-service-*.log | cut -d' ' -f1 | sort -n | tail -n 1 || true)
 [ "${failed_batch:-0}" -ge 100 ] || fail "the largest batch with a bad request had ${failed_batch:-0} requests"
-run writer_killed through_a_bank "$CALLERS" 0 false kill_the_writer
-run connection_cut through_a_bank "$CALLERS" 0 false cut_the_connection
-run database_stopped through_a_bank "$CALLERS" 0 false stop_the_database
-[ "$(sql -v name=x < load/report.sql | cut -d'|' -f9)" -ge 10000 ] || fail 'the database did not stop for 10 seconds'
+run writer_killed through_a_bank "$CALLERS" 0 false kill_the_writer 2
+run connection_cut through_a_bank "$CALLERS" 0 false cut_the_connection 5
+run database_stopped through_a_bank "$CALLERS" 0 false stop_the_database 1
+[ "$(sql -v name=x < load/report.sql | cut -d'|' -f10)" -ge 10000 ] || fail 'the database did not stop for 10 seconds'
 
 tee -a "$OUT/report.md" <<NOTES
 
-The largest batch that failed because of a bad request had $failed_batch requests, which were then saved one at a time.
+The largest batch that failed because of a bad request had $failed_batch requests. Those whose callers still
+waited were then saved one at a time.
 Each caller waits for its answer before it asks again. So a pause makes at most one answer of each caller late.
 NOTES
 
 # The check itself must find each of these: a lost payment, a wrong amount, a missing fee, one movement too many, and a
 # wrong balance.
 found() { # <problem> <change of the data>
-    sql -c 'TRUNCATE told' -c "INSERT INTO told VALUES ('pay', 'sample', 'customer_1', 'customer_2', 0, 0, 'OUTCOME_RECORDED')"
+    sql -c 'TRUNCATE told' -c "INSERT INTO told VALUES ('pay', 'sample', 'customer_1', 'customer_2', 0, 0, 1, 'OUTCOME_RECORDED')"
     sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'" -c "
         INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
         VALUES ('TRANSFER', 'sample', 'customer_1', 'customer_2', 10.00, 'USD', 'USD'), ('TRANSFER', 'sample', 'customer_1', 'fee_income', 0.10, 'USD', 'USD')"
@@ -162,6 +170,8 @@ found 'a wrong amount' "UPDATE ledger_transactions SET amount = 1 WHERE client_i
 found 'a missing fee' "DELETE FROM ledger_transactions WHERE client_id = 'sample' AND to_account_id = 'fee_income'"
 found 'one movement too many' "INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
     VALUES ('TRANSFER', 'sample', 'in_transit', 'customer_1', 10.00, 'USD', 'USD')"
+sql -c "TRUNCATE breaks" -c "INSERT INTO breaks VALUES (100, 200)"
+[ -n "$(sql < load/breaks_without_load.sql)" ] || fail 'the check does not find a break while nobody paid'
 sql -c "DELETE FROM ledger_transactions WHERE client_id = 'sample'"
 [ -z "$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql)" ] || fail 'the check does not accept books that are right'
 sql -c "UPDATE balances SET balance = balance + 1 WHERE account_id = 'customer_1' AND currency = 'USD'"
