@@ -1,0 +1,27 @@
+package com.example.ledgerclient.config;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
+import org.hibernate.validator.constraints.time.DurationMin;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * When an app stops calling a ledger that does not answer, and when it tries again.
+ *
+ * @param calls how many of the last calls count
+ * @param failurePercent this share of them without an answer opens a breaker
+ * @param testCalls how many calls an open breaker lets through after its wait
+ * @param writerWait how long the breaker of the writer stays open. Short, because the spare takes over within a second
+ * @param readerWait how long those of the reader stay open
+ */
+@Validated
+@ConfigurationProperties("ledger.client.breaker")
+public record BreakerLimits(
+        @Min(1) int calls,
+        @Min(1) @Max(100) int failurePercent,
+        @Min(1) int testCalls,
+        @NotNull @DurationMin(millis = 1) Duration writerWait,
+        @NotNull @DurationMin(millis = 1) Duration readerWait) {}

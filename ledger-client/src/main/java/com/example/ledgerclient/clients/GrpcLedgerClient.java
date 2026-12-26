@@ -5,6 +5,7 @@ import com.example.ledger.generated.FindEntriesRequest;
 import com.example.ledger.generated.LedgerGrpc.LedgerBlockingStub;
 import com.example.ledger.generated.LedgerReaderGrpc.LedgerReaderBlockingStub;
 import com.example.ledger.generated.RecordRequest;
+import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
@@ -61,7 +62,11 @@ public class GrpcLedgerClient implements LedgerClient {
         try {
             return call.get();
         } catch (StatusRuntimeException failed) {
-            throw new LedgerUnavailableException(failed);
+            throw switch (failed.getStatus().getCode()) {
+                // The ledger answers with these two itself, and says that a repeat cannot help.
+                case INVALID_ARGUMENT, INTERNAL -> new LedgerReadFailedException(failed);
+                default -> new LedgerUnavailableException(failed);
+            };
         }
     }
 }
