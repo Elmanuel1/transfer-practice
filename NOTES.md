@@ -287,6 +287,10 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 
+**The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
+are deployed. Each has a process of its own, and the tables are in the database `ledger` of the PostgreSQL of the tests. A module applies `gradle/ledger-apps.gradle` for it.
+The apps stop when the tests end, also when these are killed. A test opens accounts with `openAccount`, and ends with `booksAreRight`.
+
 **Circuit breaker**: when half of the last 20 calls to the ledger got no answer, the app stops calling it, so nobody waits for a ledger that is
 down. After 1 second for the writer, or 10 for the reader, it lets 3 calls through. When fewer than half of them fail, it calls the ledger again.
 A refusal or an error is an answer, so it does not count. A ledger with too much to do counts as one without an answer: when the queue of the writer is

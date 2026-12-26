@@ -1,7 +1,6 @@
 package com.example.ledger
 
 import com.example.ledger.generated.*
-import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.health.v1.HealthCheckRequest
@@ -38,7 +37,7 @@ abstract class LedgerSpecification extends Specification {
     int port
 
     // Not the connection of the app, which only the writer uses.
-    static final DataSource DATABASE = PostgresServer.dataSource()
+    static final DataSource DATABASE = LedgerDatabase.dataSource()
     static final JdbcClient JDBC = JdbcClient.create(DATABASE)
 
     JdbcClient jdbc = JDBC
