@@ -16,7 +16,8 @@ import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-/** What the ledger tells the monitoring. No tag has an id, because each new value of a tag is stored apart. */
+// No tag has an id, because the monitoring stores each new value of a tag apart.
+/** Counts and times what the ledger does. */
 @Component
 class LedgerMetrics {
 

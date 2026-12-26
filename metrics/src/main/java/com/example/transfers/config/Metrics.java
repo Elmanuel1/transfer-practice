@@ -28,12 +28,12 @@ public class Metrics {
         return Counter.builder(name).description(description).tags(tags).register(registry);
     }
 
-    /** The settings of the app give the limits of its histogram. */
+    /** Times something, with a histogram whose limits are settings of the app. */
     public Timer timer(String name, String description, String... tags) {
         return Timer.builder(name).description(description).tags(tags).register(registry);
     }
 
-    /** For amounts that are not times. The settings of the app give the limits of its histogram. */
+    /** Collects sizes, with a histogram whose limits are settings of the app. */
     public DistributionSummary distribution(String name, String description) {
         return DistributionSummary.builder(name).description(description).register(registry);
     }
