@@ -13,6 +13,7 @@ import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
+import java.time.InstantSource
 import java.time.temporal.ChronoUnit
 
 import static com.example.transfers.models.quote.TransferOrder.dayOf
@@ -52,6 +53,6 @@ class SchedulerApplicationSpec extends Specification {
     private String scheduled(Instant createdAt, Instant paidAt) {
         def order = Samples.order('acc_1', 10, Samples.ADA, null, dayOf(paidAt))
         def quote = quotes.create(UUID.randomUUID().toString(), order, createdAt)
-        transfers.create(quote.id(), createdAt).id()
+        transfers.create(quote.id(), InstantSource.fixed(createdAt)).id()
     }
 }

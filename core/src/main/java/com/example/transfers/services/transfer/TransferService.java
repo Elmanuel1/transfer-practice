@@ -9,6 +9,7 @@ import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,9 +20,9 @@ public interface TransferService {
      * Creates the transfer of a quote, and takes the money from the sender. It goes to one of our accounts, or is in
      * transit until the bank reports or the payment date comes. A quote gives one transfer: using it again returns that
      * transfer as it is now, also when it was refused. The transfer is saved before the ledger is asked. Without an answer
-     * in time it is returned waiting, and {@link #carryOut} asks again later.
+     * in time it is returned waiting, and {@link #carryOut} asks again later. The clock is read once the quote is locked.
      */
-    Transfer create(String quoteId, Instant now);
+    Transfer create(String quoteId, InstantSource clock);
 
     /** The ids of the scheduled transfers whose payment date has come, and that wait for nothing. */
     List<String> findDue(Instant now);

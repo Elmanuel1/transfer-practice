@@ -17,6 +17,7 @@ import spock.lang.Specification
 
 import java.time.Duration
 import java.time.Instant
+import java.time.InstantSource
 
 class RestartSpec extends Specification {
 
@@ -29,7 +30,7 @@ class RestartSpec extends Specification {
                 .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()
         LedgerApps.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
-        def transfer = before.getBean(TransferService).create(quote.id(), Instant.now())
+        def transfer = before.getBean(TransferService).create(quote.id(), InstantSource.system())
         before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'), Instant.now())
         before.close()
 
@@ -40,7 +41,7 @@ class RestartSpec extends Specification {
 
         then:
         after.getBean(QuoteService).create('key', order, Instant.now()).id() == quote.id()
-        after.getBean(TransferService).create(quote.id(), Instant.now()).with { [it.status(), it.reasonCode()] } == [TransferStatus.RETURNED, 'AC04']
+        after.getBean(TransferService).create(quote.id(), InstantSource.system()).with { [it.status(), it.reasonCode()] } == [TransferStatus.RETURNED, 'AC04']
         after.getBean(AccountService).findWithPosted('restarted').balances()*.posted()*.get() == [997]
         after.getBean(AccountService).findEntries('restarted')*.amount() == [300, -3, -300]
 
