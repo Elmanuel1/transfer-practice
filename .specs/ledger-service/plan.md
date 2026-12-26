@@ -423,17 +423,18 @@ Points are an estimate, with 4 as the most for one pull request.
 ### 8b. Debezium
 
 - **Adds:** the settings of Debezium Server: `column.include.list`, `snapshot.mode=no_data`, no automatic publication, `ExtractNewRecordState`, so that a message has only the
-  two columns, and a file for its position, which needs a disk that stays. Rows without a request are sent too, and the consumer skips them
+  two columns. Its position is only in its slot (`MemoryOffsetBackingStore`), so it needs no disk, and no file can say something else than the slot. Rows without a request are sent too, and the consumer skips them
 - **Its slot must not fill the disk.** The ledger is on the same server, so a full disk stops every payment. `max_slot_wal_keep_size` limits what the slot keeps, but PostgreSQL applies it only at a checkpoint.
   So the disk needs room for the limit and for the log of several checkpoints more. `README.md` says how much, and names the signal to act on before that: `safe_wal_size` of the slot below half of the limit. When Debezium is
-  down for longer than that, the slot is lost and made again, with `offset.mismatch.strategy=trust_slot`. The job of manual confirm sends what was missed again
-- **A quiet database next to a busy one** also makes the slot keep the log. The heartbeat writes a small message to the log with
-  `pg_logical_emit_message`, so no table is needed. The documents of Debezium show a table for it, so a test here has to show that this works. If it does not, the limit and the room protect the disk
+  down for longer than that, the slot is lost, and Debezium ends with an error that says so. Someone removes the slot, and Debezium makes a new one. The job of manual confirm sends what was missed again
+- **A quiet database next to a busy one** also makes the slot keep the log. With `lsn.flush.mode=connector_and_driver` the driver of
+  PostgreSQL moves the slot on while no transfer changes. It needs a heartbeat, so a topic for it is made by hand. A test shows that the slot moves on with this setting, and stays behind without it
 - **After a standby takes over** the slot must be there too: `slot.failover=true` for Debezium. The standby needs `sync_replication_slots`, `hot_standby_feedback`,
   `primary_slot_name` with a physical slot on the main server, and a database name in `primary_conninfo`. The main server names that physical slot in `synchronized_standby_slots`, so Debezium waits while that standby is down, and its slot then keeps log up to the limit. Before a planned takeover, `README.md` has
   the query that shows whether the slot is ready. If it is not, the slot is made again, and the job of manual confirm sends what was missed
+- **Its image** is the official one without the connectors and libraries for other systems that have known vulnerabilities
 - **CI:** a job with PostgreSQL set to `wal_level=logical`, Kafka and Debezium that repeats the four cases of the
-  [probe](dependencies.md#probe), and carries one waiting request from the row to the ledger. Its images are fixed by digest and have a limit on their memory, and the daily security scan checks them
+  [probe](dependencies.md#probe), and carries one waiting request from the row to the ledger. Its images are fixed by digest and have a limit on their memory, and the daily security scan checks the one of Debezium
 - **To run it:** Debezium's user needs `REPLICATION` and may read the two columns. That right would also allow a copy of the whole server, so `pg_hba.conf` refuses it that kind of connection. The process is restarted when it exits.
   `README.md` says how to replace a lost slot
 - **Tests:** a slot that is lost and made again; a slot that moves on while only the other database is busy; a slot that is ready on a standby, and is used after the standby takes over
