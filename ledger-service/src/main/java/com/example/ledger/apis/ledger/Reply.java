@@ -71,7 +71,7 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
             }
         } finally {
             // Also when the answer did not reach the caller, because the money has moved all the same.
-            AnswerLog.write(request, ledgerAnswer);
+            AnswerLog.write(LedgerMetrics.RECORD, request, ledgerAnswer);
         }
     }
 

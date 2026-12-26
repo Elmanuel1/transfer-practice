@@ -13,7 +13,7 @@ final class AnswerLog {
 
     private AnswerLog() {}
 
-    static void write(RecordRequest request, LedgerAnswer answer) {
+    static void write(String call, RecordRequest request, LedgerAnswer answer) {
         String asked = request.getRequestCase().name();
         String id = transferId(request);
         switch (answer) {
@@ -22,7 +22,7 @@ final class AnswerLog {
                 log.atInfo().addKeyValue(TRANSFER_ID, id).log("Refused {} of {}, because of {}", asked, id, refused.reason());
             case LedgerAnswer.Missing _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("The ledger does not have {} of {}", asked, id);
             case LedgerAnswer.Wrong wrong ->
-                log.atWarn().addKeyValue(TRANSFER_ID, id).setCause(wrong.cause()).log("Did not record {} of {}, and a repeat cannot help", asked, id);
+                log.atWarn().addKeyValue(TRANSFER_ID, id).setCause(wrong.cause()).log("{} of {} of {} is an error, and a repeat cannot help", call, asked, id);
             case LedgerAnswer.Unanswered(UnansweredException cause) ->
                 log.atDebug().addKeyValue(TRANSFER_ID, id).log("No answer for {} of {}: {}", asked, id, cause.getReason());
             case LedgerAnswer.Unanswered(Throwable cause) ->

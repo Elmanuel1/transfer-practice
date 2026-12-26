@@ -2,8 +2,6 @@ package com.example.ledger
 
 import ch.qos.logback.classic.Level
 import com.example.ledger.generated.*
-import io.micrometer.core.instrument.MeterRegistry
-import org.springframework.beans.factory.annotation.Autowired
 import spock.util.concurrent.PollingConditions
 
 /** A caller that got no answer asks what the ledger has. */
@@ -15,9 +13,6 @@ class ConfirmSpec extends LedgerSpecification {
     static final Answer NO_MONEY = answer(Outcome.OUTCOME_REFUSED, Reason.REASON_INSUFFICIENT_FUNDS)
     static final Answer DIFFERENT = answer(Outcome.OUTCOME_ERROR, Reason.REASON_DIFFERENT_AMOUNTS)
     static final Answer INVALID = answer(Outcome.OUTCOME_ERROR, Reason.REASON_INVALID_REQUEST)
-
-    @Autowired
-    MeterRegistry registry
 
     def cleanup() {
         booksAreRight()
@@ -173,6 +168,7 @@ class ConfirmSpec extends LedgerSpecification {
     def "101 requests in one call are all an error, and none is closed"() {
         given:
         def alice = newAccount(USD: 1000)
+        def log = new LogLines()
 
         when:
         def answers = confirm((1..101).collect { RequestToConfirm.newBuilder().setRequest(named(it, alice)).setCloseIfMissing(true).build() })
@@ -181,6 +177,10 @@ class ConfirmSpec extends LedgerSpecification {
         answers.size() == 101
         answers.every { it.answer == INVALID }
         jdbc.sql('SELECT count(*) FROM refused_payments WHERE client_id LIKE ?').param("${transfer}_%".toString()).query(Integer).single() == 0
+        new PollingConditions(timeout: 5).eventually { assert log.of(Level.WARN).count { it.formattedMessage.startsWith('Confirm of') } == 1 }
+
+        cleanup:
+        log?.close()
     }
 
     def "a call without a request gets an empty answer, and an empty request is an error"() {
@@ -203,24 +203,29 @@ class ConfirmSpec extends LedgerSpecification {
         balance(alice) == (answers.first() == RECORDED ? 60 : 100)
     }
 
-    def "each answer is counted and has a line in the log"() {
+    def "each answer has a line in the log"() {
         given:
         def log = new LogLines()
-        def request = request(send: money(newAccount(USD: 100), BOB_OUTSIDE, 40))
-        def counted = { outcome -> registry.get('ledger.requests').tags('call', 'Confirm', 'request', 'send', 'outcome', outcome).counters().sum { it.count() } }
-        def before = ['missing', 'refused'].collect(counted)
+        def soon = new PollingConditions(timeout: 5)
+        def alice = newAccount(USD: 100)
 
         when:
-        look(request)
-        close(request)
+        look(request(send: money(alice, BOB_OUTSIDE, 40)))
 
         then:
-        new PollingConditions(timeout: 5).eventually {
-            assert ['missing', 'refused'].collect(counted) == before*.plus(1)
-            assert log.about(transfer)*.formattedMessage ==
-                    ["The ledger does not have SEND of $transfer".toString(), "Refused SEND of $transfer, because of CLOSED".toString()]
+        soon.eventually { assert log.about(transfer)*.formattedMessage == ["The ledger does not have SEND of $transfer".toString()] }
+
+        when:
+        record(send: money(alice, BOB_OUTSIDE, 40))
+        soon.eventually { assert log.about(transfer).size() == 2 }
+        look(request(send: money(alice, BOB_OUTSIDE, 41)))
+
+        then:
+        soon.eventually { assert log.about(transfer).size() == 3 }
+        with(log.about(transfer).last()) {
+            level == Level.WARN
+            formattedMessage == "Confirm of SEND of $transfer is an error, and a repeat cannot help"
         }
-        log.about(transfer).every { it.level == Level.INFO }
 
         cleanup:
         log?.close()

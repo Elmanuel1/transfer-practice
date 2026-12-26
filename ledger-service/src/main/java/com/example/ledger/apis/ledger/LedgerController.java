@@ -46,17 +46,16 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
 
     @Override
     public void confirm(ConfirmRequest request, StreamObserver<ConfirmResponse> response) {
-        int askedTogether = request.getRequestsCount();
+        // Checked once, so that a call that is far too large costs one error and not one for each request.
+        CompletableFuture<Void> checked =
+                CompletableFuture.completedFuture(request).thenAccept(LedgerRequestMapper::requireNotTooMany);
         List<ConfirmReply.Asked> all = request.getRequestsList().stream()
                 .map(asked -> new ConfirmReply.Asked(
                         asked.getRequest(),
-                        CompletableFuture.completedFuture(asked)
-                                .thenApply(toConfirm -> LedgerRequestMapper.toQuestion(toConfirm, askedTogether))
-                                .thenCompose(queue::add)
-                                .exceptionally(ConfirmReply::ofFailure)))
+                        checked.thenApply(_ -> LedgerRequestMapper.toQuestion(asked)).thenCompose(queue::add)))
                 .toList();
-        CompletableFuture.allOf(all.stream().map(ConfirmReply.Asked::answer).toArray(CompletableFuture[]::new))
-                .thenRunAsync(new ConfirmReply(all, Context.current(), response, metrics), replies);
+        CompletableFuture.allOf(all.stream().map(ConfirmReply.Asked::future).toArray(CompletableFuture[]::new))
+                .whenCompleteAsync(new ConfirmReply(all, Context.current(), response, metrics), replies);
     }
 
     /** Waits a short time for the replies that are on their way. */

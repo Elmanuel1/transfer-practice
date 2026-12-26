@@ -2,6 +2,7 @@ package com.example.ledger.apis.ledger;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
+import com.example.ledger.generated.ConfirmRequest;
 import com.example.ledger.generated.Deliver;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RequestToConfirm;
@@ -13,12 +14,15 @@ import java.util.Optional;
 final class LedgerRequestMapper {
 
     // The same number is in ledger.proto.
-    private static final int MAX_TO_CONFIRM = 100;
+    static final int MAX_TO_CONFIRM = 100;
 
     private LedgerRequestMapper() {}
 
-    static LedgerQuestion toQuestion(RequestToConfirm asked, int askedTogether) {
-        Require.that(askedTogether <= MAX_TO_CONFIRM, Field.REQUESTS_TO_CONFIRM, askedTogether);
+    static void requireNotTooMany(ConfirmRequest call) {
+        Require.that(call.getRequestsCount() <= MAX_TO_CONFIRM, Field.REQUESTS_TO_CONFIRM, call.getRequestsCount());
+    }
+
+    static LedgerQuestion toQuestion(RequestToConfirm asked) {
         return new LedgerQuestion.ToConfirm(toRequest(asked.getRequest()), asked.getCloseIfMissing());
     }
 
