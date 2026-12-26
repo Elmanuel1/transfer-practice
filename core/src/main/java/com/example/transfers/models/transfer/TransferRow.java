@@ -53,11 +53,14 @@ public record TransferRow(
             return state;
         }
         Instant since = Objects.requireNonNull(waitingSince).toInstant();
-        // The database refuses a request that does not fit the status, so each cast holds.
+        // A request that does not fit the state fails here. No app saves one.
         return switch (LedgerRequest.valueOf(waitingFor)) {
-            case PAY -> new WaitingTransfer.Pay(new CompletedTransfer(transferId, quote, price), since);
-            case SEND -> new WaitingTransfer.Send((HeldTransfer) state, since);
-            case DELIVER -> new WaitingTransfer.Deliver((HeldTransfer) state, price, since);
+            case PAY -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, price), since);
+            case SEND -> new FirstRequest.Send((HeldTransfer) state, since);
+            case DELIVER ->
+                state instanceof ScheduledTransfer scheduled
+                        ? new WaitingTransfer.DeliverInside(scheduled, price, since)
+                        : new WaitingTransfer.Deliver((UnsettledTransfer) state, since);
             case RETURN -> new WaitingTransfer.Return((ReturnableTransfer) state, reasonCode, since);
         };
     }
@@ -68,8 +71,9 @@ public record TransferRow(
             case BankTransfer.ReturnedEarly returned -> returned.reasonCode();
             case BankTransfer.Returned returned -> returned.reasonCode();
             case WaitingTransfer.Return waiting -> waiting.reasonCode();
-            case WaitingTransfer.Deliver waiting -> reasonCodeOf(waiting.held());
-            case WaitingTransfer.FirstRequest _,
+            case WaitingTransfer.Deliver waiting -> reasonCodeOf(waiting.sent());
+            case FirstRequest _,
+                    WaitingTransfer.DeliverInside _,
                     ScheduledTransfer _,
                     CancelledTransfer _,
                     CompletedTransfer _,

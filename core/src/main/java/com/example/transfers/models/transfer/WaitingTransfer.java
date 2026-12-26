@@ -1,15 +1,16 @@
 package com.example.transfers.models.transfer;
 
 import com.example.transfers.models.accountbalance.AccountBalanceId;
-import com.example.transfers.models.ledger.TransferMovement;
+import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** Has asked the ledger to move the money, and has no answer yet. One record per request. */
-public sealed interface WaitingTransfer extends Transfer {
+/** Has asked the ledger to move the money, and has no answer yet. */
+public sealed interface WaitingTransfer extends Transfer
+        permits FirstRequest, WaitingTransfer.DeliverInside, WaitingTransfer.Deliver, WaitingTransfer.Return {
 
     LedgerRequest request();
 
@@ -18,58 +19,46 @@ public sealed interface WaitingTransfer extends Transfer {
     /** The ledger did it. An early return waits for its next request from now on. */
     TransferOutcome<? extends Transfer> recorded(Instant now);
 
-    /** Takes the money from the sender. Only this can be refused: every later request moves money that we have. */
-    sealed interface FirstRequest extends WaitingTransfer {
-
-        /** Nothing was moved, so there is nothing to give back. */
-        default TransferOutcome<BankTransfer.Rejected> refused(String reasonCode) {
-            return new TransferOutcome<>(new BankTransfer.Rejected(id(), quote(), price(), reasonCode), List.of());
-        }
-    }
-
-    record Pay(CompletedTransfer paid, Instant since) implements FirstRequest {
+    /** The payment date came, and the money stays with us. The price can be a new one of that day. */
+    record DeliverInside(ScheduledTransfer held, Price price, Instant since) implements WaitingTransfer {
 
         @Override
         public LedgerRequest request() {
-            return LedgerRequest.PAY;
+            return LedgerRequest.DELIVER;
         }
 
         @Override
         public String id() {
-            return paid.id();
+            return held.id();
         }
 
         @Override
         public Quote quote() {
-            return paid.quote();
-        }
-
-        @Override
-        public Price price() {
-            return paid.price();
+            return held.quote();
         }
 
         @Override
         public TransferStatus status() {
-            return TransferStatus.PENDING;
+            return held.status();
         }
 
         @Override
         public List<AccountBalanceId> accountBalances() {
-            return paid.accountBalances();
+            return new CompletedTransfer(id(), quote(), price).accountBalances();
         }
 
         @Override
         public TransferOutcome<CompletedTransfer> recorded(Instant now) {
-            return new TransferOutcome<>(paid, TransferMovement.move(paid));
+            return held.complete(price);
         }
     }
 
-    record Send(HeldTransfer sent, Instant since) implements FirstRequest {
+    /** A bank paid the receiver. */
+    record Deliver(UnsettledTransfer sent, Instant since) implements WaitingTransfer {
 
         @Override
         public LedgerRequest request() {
-            return LedgerRequest.SEND;
+            return LedgerRequest.DELIVER;
         }
 
         @Override
@@ -93,56 +82,29 @@ public sealed interface WaitingTransfer extends Transfer {
         }
 
         @Override
-        public TransferOutcome<HeldTransfer> recorded(Instant now) {
-            return new TransferOutcome<>(sent, TransferMovement.hold(sent));
-        }
-    }
-
-    /** The price is the one that the receiver gets. A scheduled transfer can have a new one on its payment date. */
-    record Deliver(HeldTransfer held, Price price, Instant since) implements WaitingTransfer {
-
-        @Override
-        public LedgerRequest request() {
-            return LedgerRequest.DELIVER;
-        }
-
-        @Override
-        public String id() {
-            return held.id();
-        }
-
-        @Override
-        public Quote quote() {
-            return held.quote();
-        }
-
-        @Override
-        public TransferStatus status() {
-            return held.status();
-        }
-
-        @Override
         public boolean returnReceived() {
-            return held.returnReceived();
+            return sent.returnReceived();
         }
 
-        /** Those of the paid transfer: one of our accounts that receives it is among them. */
+        /** A return can arrive before the ledger answers. It is kept, and follows. */
         @Override
-        public List<AccountBalanceId> accountBalances() {
-            return new CompletedTransfer(id(), quote(), price).accountBalances();
+        public TransferOutcome<? extends Transfer> apply(BankEventType event, @Nullable String reasonCode) {
+            if (event == BankEventType.RETURNED && sent instanceof BankTransfer.Pending pending) {
+                return new TransferOutcome<>(new Deliver(pending.returnEarly(reasonCode).transfer(), since), List.of());
+            }
+            return WaitingTransfer.super.apply(event, reasonCode);
         }
 
         @Override
         public TransferOutcome<? extends Transfer> recorded(Instant now) {
-            return switch (held) {
-                case ScheduledTransfer scheduled -> scheduled.complete(price);
+            return switch (sent) {
                 case BankTransfer.Pending pending -> pending.settle();
                 case BankTransfer.ReturnedEarly returned -> returned.settleFirst(now);
             };
         }
     }
 
-    record Return(ReturnableTransfer held, @Nullable String reasonCode, Instant since) implements WaitingTransfer {
+    record Return(ReturnableTransfer before, @Nullable String reasonCode, Instant since) implements WaitingTransfer {
 
         @Override
         public LedgerRequest request() {
@@ -151,32 +113,32 @@ public sealed interface WaitingTransfer extends Transfer {
 
         @Override
         public String id() {
-            return held.id();
+            return before.id();
         }
 
         @Override
         public Quote quote() {
-            return held.quote();
+            return before.quote();
         }
 
         @Override
         public Price price() {
-            return held.price();
+            return before.price();
         }
 
         @Override
         public TransferStatus status() {
-            return held.status();
+            return before.status();
         }
 
         @Override
         public boolean returnReceived() {
-            return held instanceof BankTransfer.Settled;
+            return before instanceof BankTransfer.Settled;
         }
 
         @Override
         public TransferOutcome<? extends Transfer> recorded(Instant now) {
-            return switch (held) {
+            return switch (before) {
                 case ScheduledTransfer scheduled -> scheduled.cancel();
                 case BankTransfer.Pending pending -> pending.reject(reasonCode);
                 case BankTransfer.Settled settled -> settled.giveBack(reasonCode);

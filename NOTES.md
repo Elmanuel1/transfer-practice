@@ -88,7 +88,8 @@ R10); the services pass its `tx` along.
 
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
   transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer`,
-  a `CompletedTransfer` or a `WaitingTransfer`, which waits for an answer of the ledger service, with one type per state, and each owns the moves that are legal from it. `LedgerTransaction`
+  a `CompletedTransfer` or a `WaitingTransfer`, which has asked the ledger service and has no answer yet. Each state is a type, and owns the moves that
+  are legal from it. `LedgerTransaction`
   is one balanced movement of money, and `AccountBalance.afterAll` owns the balance rules: what each movement does to posted and
   held. An `Account` knows which currencies it holds, and has one `AccountBalance` for each. `TransferOutcome` is the result of a step: the transfer and its
   ledger transactions. `TransferMovement` has the ledger entries of every step.
@@ -121,7 +122,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app fills it yet, and each app can read a row that has it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app fills it yet, and `transfer-service` and `scheduler` can read a row that has it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of

@@ -189,14 +189,15 @@ from keeping the object after its block ends, as Rust would, so it must not be s
 
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such
-as `TransferOutcome<Returned> giveBack()` on `Settled`. The state and the event come from a row and a request, so one
-place still decides at run time: the `switch` in `BankTransfer.apply`. It has no `default`, so a new state or event
+as `TransferOutcome<Returned> giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
+still decides at run time. The `switch` in `BankTransfer.apply` has no `default`, so a new state or event
 does not compile until every case is written.
 
 **What is a `WaitingTransfer`?**
-A transfer that asked the ledger service to move its money and has no answer yet. It has one record per request: `Pay`,
-`Send`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
-have `refused`, because every later request moves money that we have already. No app makes a transfer wait yet.
+A transfer that asked the ledger service to move its money and has no answer yet. Its records are
+`Pay`, `Send`, `DeliverInside`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
+have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
+refused, except a return while `Deliver` waits: it is kept, and follows. No app makes a transfer wait yet.
 
 **Can code still build a wrong state by hand?**
 Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` compiles anywhere. Only the moves in

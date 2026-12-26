@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Money that a customer sends, as a quote said. It leaves through a bank, or moves at once to another of our accounts. */
 public sealed interface Transfer
-        permits CancelledTransfer, BankTransfer, CompletedTransfer, WaitingTransfer, HeldTransfer,
+        permits CancelledTransfer, BankTransfer, CompletedTransfer, WaitingTransfer, HeldTransfer, UnsettledTransfer,
                 ReturnableTransfer {
 
     String id();
@@ -63,16 +63,19 @@ public sealed interface Transfer
         return false;
     }
 
-    /** To a bank that was not asked to send it, this transfer does not exist. */
+    /**
+     * Does not exist for a bank that has no part in it, or before its payment date. A bank that will be asked to send it
+     * can report too early, and then {@link #apply} refuses.
+     */
     default Transfer sentThrough(Bank reporting) {
-        boolean neverSent = status() == TransferStatus.SCHEDULED || status() == TransferStatus.CANCELLED;
-        if (neverSent || quote().bank() != reporting) {
+        boolean notAtBank = status() == TransferStatus.SCHEDULED || status() == TransferStatus.CANCELLED;
+        if (notAtBank || quote().bank() != reporting) {
             throw new TransferNotFoundException(id());
         }
         return this;
     }
 
-    /** What a bank reports changes only a transfer that the bank has, and that waits for nothing. */
+    /** Refuses what a bank reports, unless the state says what it changes. */
     default TransferOutcome<? extends Transfer> apply(BankEventType event, @Nullable String reasonCode) {
         throw new BankEventNotApplicableException(id(), status().name(), event.name());
     }

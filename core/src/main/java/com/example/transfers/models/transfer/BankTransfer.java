@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 public sealed interface BankTransfer extends Transfer {
 
     record Pending(String id, Quote quote, Price price)
-            implements BankTransfer, HeldTransfer, ReturnableTransfer {
+            implements BankTransfer, HeldTransfer, UnsettledTransfer, ReturnableTransfer {
 
         @Override
         public TransferStatus status() {
@@ -43,7 +43,7 @@ public sealed interface BankTransfer extends Transfer {
      * settling is the only move left.
      */
     record ReturnedEarly(String id, Quote quote, Price price, @Nullable String reasonCode)
-            implements BankTransfer, HeldTransfer {
+            implements BankTransfer, UnsettledTransfer {
 
         @Override
         public TransferStatus status() {
@@ -99,7 +99,7 @@ public sealed interface BankTransfer extends Transfer {
         return this instanceof ReturnedEarly || this instanceof Returned;
     }
 
-    /** The state and the event are known only when the request arrives, so this is the one place that can refuse. */
+    /** The state and the event are known only when the request arrives, so an event can be refused only here. */
     @Override
     default TransferOutcome<? extends BankTransfer> apply(BankEventType event, @Nullable String reasonCode) {
         return switch (this) {
