@@ -207,6 +207,47 @@ class WriterSpec extends LedgerSpecification {
         call?.get(5, TimeUnit.SECONDS)
     }
 
+    def "to confirm waits for the standby when the request is #what, and not when it is missing"() {
+        given:
+        def app = writer()
+        def request = request(send: money(newAccount(USD: 100), BOB_OUTSIDE, amount))
+        app.record(request)
+        waitForTheStandby(true)
+
+        expect:
+        app.confirm(request.toBuilder().setClientId('missing').build()).outcome == Outcome.OUTCOME_MISSING
+
+        when:
+        def call = CompletableFuture.supplyAsync { app.confirm(request) }
+
+        then:
+        soon.eventually { assert waitsForTheStandby() }
+        !call.done
+
+        when:
+        waitForTheStandby(false)
+
+        then:
+        call.get(5, TimeUnit.SECONDS).outcome == outcome
+
+        cleanup:
+        waitForTheStandby(false)
+
+        where:
+        what       | amount | outcome
+        'recorded' | 40     | Outcome.OUTCOME_RECORDED
+        'refused'  | 400    | Outcome.OUTCOME_REFUSED
+    }
+
+    def "to confirm on an instance that is not the writer gets no answer for each request, and the call does not fail"() {
+        given:
+        writer()
+        def spare = start()
+
+        expect:
+        spare.confirm(request(send: money(newAccount(USD: 100), BOB_OUTSIDE, 40))).outcome == Outcome.OUTCOME_UNSPECIFIED
+    }
+
     def "a row that someone else has locked fails the group, and the writer stays the writer"() {
         given:
         def app = writer()

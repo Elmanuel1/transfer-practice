@@ -8,6 +8,8 @@ public final class InvalidLedgerRequestException extends WrongRequestException {
         PRODUCT,
         CLIENT_ID,
         REQUEST,
+        REQUESTS_TO_CONFIRM,
+        CLOSE_IF_MISSING,
         SENDER_ACCOUNT_ID,
         RECEIVER,
         RECEIVER_NAME,

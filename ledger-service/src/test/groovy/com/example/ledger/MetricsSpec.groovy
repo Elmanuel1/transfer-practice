@@ -27,7 +27,8 @@ class MetricsSpec extends LedgerSpecification {
 
     def "every counter is there from the start, also those that never counted"() {
         expect:
-        registry.find('ledger.requests').counters().size() == 5 * 6
+        registry.find('ledger.requests').tag('call', 'Record').counters().size() == 5 * 6
+        registry.find('ledger.requests').tag('call', 'Confirm').counters().size() == 5 * 7
         registry.find('ledger.requests.unanswered').counters()*.id*.getTag('reason') as Set ==
                 ['not_the_writer', 'queue_full', 'caller_gone', 'not_saved', 'failed'] as Set
         registry.find('ledger.batch.failures').counters()*.id*.getTag('reason') as Set ==
@@ -38,7 +39,7 @@ class MetricsSpec extends LedgerSpecification {
     def "a payment is counted and timed, and none of its ids is in a tag"() {
         given:
         def alice = newAccount(USD: 100)
-        def counted = { registry.get('ledger.requests').tags('request', 'send', 'outcome', 'recorded').counter().count() }
+        def counted = { registry.get('ledger.requests').tags('call', 'Record', 'request', 'send', 'outcome', 'recorded').counter().count() }
         def before = counted()
 
         when:

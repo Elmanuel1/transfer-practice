@@ -22,8 +22,6 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor
 final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwable> {
 
-    private static final String TRANSFER_ID = "transfer_id";
-
     private final RecordRequest request;
     private final Context call;
     private final StreamObserver<RecordResponse> response;
@@ -46,16 +44,16 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
             }
             response.onError(cause);
             if (!(cause instanceof UnansweredException)) {
-                log.atError().addKeyValue(TRANSFER_ID, transferId()).setCause(failure).log("A call failed");
+                log.atError().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).setCause(failure).log("A call failed");
             }
-            log.atDebug().addKeyValue(TRANSFER_ID, transferId()).log("No answer for {}: {}", request.getRequestCase(), String.valueOf(cause));
+            log.atDebug().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).log("No answer for {}: {}", request.getRequestCase(), String.valueOf(cause));
             countUnanswered(cause instanceof UnansweredException unanswered ? unanswered.getReason() : UnansweredReason.FAILED, callerGone);
         } catch (RuntimeException | Error broken) {
             // The future of the call would keep this to itself, and the caller would wait until its deadline.
             try {
                 response.onError(new UnansweredException(UnansweredReason.FAILED));
             } finally {
-                log.atError().addKeyValue(TRANSFER_ID, transferId()).setCause(broken).log("An answer was not sent");
+                log.atError().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).setCause(broken).log("An answer was not sent");
                 countUnanswered(UnansweredReason.FAILED, callerGone);
             }
         }
@@ -67,30 +65,14 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
             Answer answer = AnswerMapper.toAnswer(ledgerAnswer);
             response.onNext(RecordResponse.newBuilder().setAnswer(answer).build());
             response.onCompleted();
-            metrics.answered(request.getRequestCase(), answer);
+            metrics.answered(LedgerMetrics.RECORD, request.getRequestCase(), answer);
             if (callerGone) {
                 metrics.unanswered(UnansweredReason.CALLER_GONE);
             }
         } finally {
             // Also when the answer did not reach the caller, because the money has moved all the same.
-            String asked = request.getRequestCase().name();
-            String id = transferId();
-            switch (ledgerAnswer) {
-                case LedgerAnswer.Recorded _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("Recorded {} of {}", asked, id);
-                case LedgerAnswer.Refused refused ->
-                    log.atInfo().addKeyValue(TRANSFER_ID, id).log("Refused {} of {}, because of {}", asked, id, refused.reason());
-                case LedgerAnswer.Wrong wrong ->
-                    log.atWarn()
-                            .addKeyValue(TRANSFER_ID, id)
-                            .setCause(wrong.cause())
-                            .log("Did not record {} of {}, and a repeat cannot help", asked, id);
-            }
+            AnswerLog.write(request, ledgerAnswer);
         }
-    }
-
-    // A wrong one can be anything, such as an email address, so it is not in the log.
-    private String transferId() {
-        return Require.isId(request.getClientId()) ? request.getClientId() : "not shown";
     }
 
     private void countUnanswered(UnansweredReason reason, boolean callerGone) {

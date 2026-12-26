@@ -1,5 +1,6 @@
 package com.example.ledger.models.ledger;
 
+import com.example.ledger.exception.DifferentAmountsException;
 import com.example.ledger.exception.RequestOutOfOrderException;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.math.BigDecimal;
@@ -46,6 +47,13 @@ public record RecordedPayment(Set<LedgerTransaction> all) {
                     };
                 })
                 .collect(Collectors.toSet());
+    }
+
+    /** Throws when the ledger has the request with something else in it, such as another amount. */
+    void requireSame(LedgerRequest request, List<LedgerTransaction> wanted) {
+        if (!recordedBy(request).equals(Set.copyOf(wanted))) {
+            throw new DifferentAmountsException(request.clientId().toString());
+        }
     }
 
     /** Whether more has left an account of ours than has come in for this payment. A payment never uses other money. */

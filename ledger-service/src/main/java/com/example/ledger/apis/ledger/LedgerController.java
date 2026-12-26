@@ -1,5 +1,7 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.generated.ConfirmRequest;
+import com.example.ledger.generated.ConfirmResponse;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RecordResponse;
@@ -9,6 +11,7 @@ import io.grpc.stub.StreamObserver;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
@@ -39,6 +42,21 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
                 .thenApply(LedgerQuestion.ToRecord::new)
                 .thenCompose(queue::add)
                 .whenCompleteAsync(new Reply(request, Context.current(), response, metrics), replies);
+    }
+
+    @Override
+    public void confirm(ConfirmRequest request, StreamObserver<ConfirmResponse> response) {
+        int askedTogether = request.getRequestsCount();
+        List<ConfirmReply.Asked> all = request.getRequestsList().stream()
+                .map(asked -> new ConfirmReply.Asked(
+                        asked.getRequest(),
+                        CompletableFuture.completedFuture(asked)
+                                .thenApply(toConfirm -> LedgerRequestMapper.toQuestion(toConfirm, askedTogether))
+                                .thenCompose(queue::add)
+                                .exceptionally(ConfirmReply::ofFailure)))
+                .toList();
+        CompletableFuture.allOf(all.stream().map(ConfirmReply.Asked::answer).toArray(CompletableFuture[]::new))
+                .thenRunAsync(new ConfirmReply(all, Context.current(), response, metrics), replies);
     }
 
     /** Waits a short time for the replies that are on their way. */
