@@ -30,7 +30,7 @@ class LedgerQueue implements AutoCloseable {
     private final HealthStatusManager health;
     private final LedgerMetrics metrics;
     private volatile boolean isOpen;
-    private volatile boolean isOverloaded;
+    private boolean isOverloaded;
 
     LedgerQueue(WriterSizes sizes, HealthStatusManager health, LedgerMetrics metrics) {
         pending = new ArrayBlockingQueue<>(sizes.queueSize());
@@ -53,6 +53,8 @@ class LedgerQueue implements AutoCloseable {
         }
         PendingRequest added = new PendingRequest(request, new CompletableFuture<>(), Context.current(), Timer.start());
         if (pending.offer(added)) {
+            // With no other request in it, the queue was empty since the warning.
+            isOverloaded = isOverloaded && pending.size() > 1;
             return added.answer();
         }
         var refused = CompletableFuture.<LedgerAnswer>failedFuture(new UnansweredException(UnansweredReason.QUEUE_FULL));
@@ -73,9 +75,6 @@ class LedgerQueue implements AutoCloseable {
         if (first != null) {
             batch.add(first);
             pending.drainTo(batch, batchSize - 1);
-        }
-        if (pending.isEmpty()) {
-            isOverloaded = false;
         }
         batch.forEach(request -> metrics.leftQueue(request.waited()));
         return new RequestBatch(batch);
