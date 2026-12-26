@@ -12,7 +12,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 |---|---|---|
 | L1 | When a quote is sent, the transfer service shall save the transfer with its first request before it calls the ledger. | 9 |
 | L2 | When the ledger refuses the first request within 200 ms, the transfer service shall save the transfer as `REJECTED` with `AM04` and answer `422`. | 9, 13b |
-| L3 | If the ledger does not answer within 200 ms, then the transfer service shall answer `201`, with `SCHEDULED` for a later payment date and `PENDING` otherwise. | 13b |
+| L3 | If the ledger does not answer within 200 ms, then the transfer service shall answer `201`, with `SCHEDULED` for a later payment date and `IN_PROGRESS` otherwise. | 13b, 27 |
 | L4 | When a quote that already has a transfer is sent again, the transfer service shall return that transfer as it is now. | 9 |
 | L5 | When a bank reports an event, the transfer service shall save the event, its reason and the request in one transaction. | 10 |
 | L6 | When a payment date comes, the scheduler shall save the rate and the request in one transaction. | 11 |
@@ -64,6 +64,9 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 | L46 | When the ledger is asked about a request that it has not saved, it shall answer without working the request out. | 4b |
 | L57 | If one request of a `Confirm` call gets no answer, then the ledger shall still give the answers of the others, unless an error of Java stops the writer. | 4b |
 | L58 | When an app asks for the balances of an account, the reader shall give for each currency the available balance and, when the app asks for it, the posted one: the available balance plus the money and the fee of each payment that is sent and neither delivered nor given back. | 22b, 13b |
+| L59 | When the ledger confirms that it took the money for a payment that a bank has to send, the apps shall save the transfer as `IN_PROGRESS`. Until then a transfer without a later payment date shall be `PENDING`. | 27 |
+| L60 | While a transfer is `PENDING`, the API shall show it as `IN_PROGRESS`. | 27 |
+| L61 | If the ledger confirms only after 15 minutes that it took the money for a payment that a bank has to send today, then the scheduler shall let the transfer wait for `RETURN` with the reason `AB03`, and the transfer shall be `REJECTED` once the money and the fee are back. | 27 |
 | L47 | If the machine of the writer is gone without closing its connections, then the client of the ledger shall stop calling it within 15 seconds. | 12a |
 | L44 | The reader shall answer from the database, with a user that can only read. | 16, 22b |
 | L51 | When the ledger answers with something that was saved before, and the database has a standby that commits wait for, the ledger shall answer only after that standby has it. | 19 |
@@ -104,9 +107,9 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
 | B28 | When a bank sends money back, the proxy shall give the return to the transfer service, and repeat it with the retry rule until the transfer service has saved it. |
 | B29 | While the proxy has a payment and never tried the bank, its status shall be `PENDING`. From the first send until the final result, it shall be `IN_PROGRESS`. |
-| B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall save the transfer as `IN_PROGRESS` and wait for `RESULT`, unless a result was saved before. |
-| B31 | If `PAID`, `RETURNED`, or a `NOT_PAID` after a send arrives while the transfer is `PENDING`, then the transfer service shall save the transfer as `IN_PROGRESS` together with what it waits for next. |
-| B32 | If a payment was never sent, then the transfer service shall take the transfer from `PENDING` to `REJECTED` once the ledger has given the money back. |
+| B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall let the transfer wait for `RESULT`, unless a result was saved before. |
+| B31 | If a result arrives while the transfer waits for `SEND_TO_BANK`, then the transfer service shall save what the transfer waits for next, as after `RESULT`. |
+| B32 | If a payment was never sent, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
 | B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
 | B34 | If a bank sends money back before it has said "paid", then the proxy shall save `PAID` and the return in one transaction. |
 | B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `CANCELLED`, and refuse a payment that comes later with that id. |

@@ -22,9 +22,9 @@ after 5 minutes: scheduler asks the ledger what it has -> save the answer, or se
 Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 
 1. The transfer is saved as waiting for `SEND`.
-2. The ledger takes 101 USD from Alice, 100 into our account for money in transit and 1 as our fee, and answers. The transfer waits for nothing, and Alice gets `PENDING`.
+2. The ledger takes 101 USD from Alice, 100 into our account for money in transit and 1 as our fee, and answers. The transfer waits for nothing, and Alice gets `IN_PROGRESS`.
 3. With 50 USD in the account, the ledger refuses, and Alice gets `422`.
-4. With no answer in 200 ms, Alice gets `PENDING`. The consumer repeats the same request. When the first one did arrive,
+4. With no answer in 200 ms, the transfer stays `PENDING`, and Alice sees `IN_PROGRESS`. The consumer repeats the same request. When the first one did arrive,
    the ledger finds it and gives the same answer.
 5. The bank reports `SETTLED`. The event is saved with the request `DELIVER`, and the consumer carries it out.
 
@@ -52,15 +52,15 @@ A transfer can wait for one request to the ledger. The status and the request to
 | Status and request | Used when | The ledger moves the money | Becomes |
 |---|---|---|---|
 | `PENDING`, `PAY` | it stays inside, today | from the sender to the receiver | `COMPLETED` |
-| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `PENDING` |
+| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `IN_PROGRESS`. When it is confirmed after more than 15 minutes, `RETURN` waits next, see [manual confirm](#manual-confirm) |
 | `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED` |
 | `SCHEDULED`, `DELIVER` | the date came, and it stays inside | from transit to the receiver | `COMPLETED` |
 | `SCHEDULED`, `RETURN` | the rate fell too far | from transit back to the sender | `CANCELLED` |
-| `PENDING`, `DELIVER` | the bank settled | from transit to the clearing account of the bank | `SETTLED`. After an early return, `RETURN` waits next |
-| `PENDING`, `RETURN` | the bank refused | from transit back to the sender | `REJECTED` |
+| `IN_PROGRESS`, `DELIVER` | the bank settled | from transit to the clearing account of the bank | `SETTLED`. After an early return, `RETURN` waits next |
+| `IN_PROGRESS`, `RETURN` | the bank refused, or the money was confirmed too late | from transit back to the sender | `REJECTED` |
 | `SETTLED`, `RETURN` | the bank sent the money back | from the clearing account of the bank back to the sender | `RETURNED` |
 
-- **No request:** a scheduled transfer that a bank pays becomes `PENDING` on its day without a request, because its money waits already. The
+- **No request:** a scheduled transfer that a bank pays becomes `IN_PROGRESS` on its day without a request, because its money waits already. The
   received amount can be of that day, and comes with `DELIVER`.
 - **First request:** the first three rows of the table. Only a first request can be refused for lack of money, or closed.
 - **History:** the two accounts of a ledger transaction say what it was, so no column for the request is needed.
@@ -192,7 +192,7 @@ has a circuit breaker, also between our own apps: before the writer and the read
 | Half open | 3 calls are made, and the rest get no answer at once | fewer than half fail: it closes. Otherwise it opens again |
 
 - **Only a missing answer counts as a failure.** A refusal or an error is an answer, so the other side is up.
-- **An open breaker never rejects a transfer.** The customer sees `PENDING` at once, and not after 200 ms. The tries and the
+- **An open breaker never rejects a transfer.** The customer sees `IN_PROGRESS` at once, and not after 200 ms. The tries and the
   job go on as in [retries](#retries).
 - **Reads of accounts and quotes** go through it too. When it is open, they answer `503` at once.
 - **The job has no breaker.** It makes one call every 5 minutes while the ledger is down, and must see when it is back.
@@ -204,14 +204,14 @@ has a circuit breaker, also between our own apps: before the writer and the read
 
 | What happened | The spare saves after | A payment sent in that time |
 |---|---|---|
-| The writer stopped, or a new version is rolled out | about 0.3 seconds, and up to 1 second more for the breaker | `PENDING`, and done by the consumer about 30 seconds later |
+| The writer stopped, or a new version is rolled out | about 0.3 seconds, and up to 1 second more for the breaker | `IN_PROGRESS`, and done by the consumer about 30 seconds later |
 | Its machine is gone | about 6 seconds. The apps stop calling it after about 12 | the same. A call that still goes to the lost machine gets no answer |
 
 A new payment gets one try in its request, because D4 leaves every other try to the consumer. No payment is lost or done twice.
 
 ## Manual confirm
 
-A transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
+A transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `IN_PROGRESS` or `SCHEDULED`.
 It needs no column, because `waiting_since` says it.
 
 A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these requests, up to 100 in one
@@ -219,7 +219,7 @@ call with 5 seconds to answer. At an estimated 5 ms per request, a full call tak
 
 | The ledger | First request | Later request |
 |---|---|---|
-| recorded it | the transfer moves on, as with any answer | the same |
+| recorded it | the transfer moves on, as with any answer. A bank payment of today that is over 15 minutes old waits for `RETURN`, and becomes `REJECTED` with `AB03` | the transfer moves on |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
 | does not have it | Up to 15 minutes old: the same as a later request. Older: it closes the request, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
 | answers with an error | other amounts, or a request that the ledger cannot read: keeps waiting, with an `ERROR` log | other amounts: the same |
@@ -230,6 +230,8 @@ call with 5 seconds to answer. At an estimated 5 ms per request, a full call tak
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
   transfers whose first request never arrived are `REJECTED`, and their customers can send again. No money was taken.
+- **Money that was taken, and is confirmed too late:** the money and the fee go back, and no bank gets the payment. The ledger does a `RETURN` once, however often it is
+  asked. A payment to one of our accounts stays `COMPLETED`, because the receiver has the money. A scheduled one stays `SCHEDULED`, because it has time until its day.
 - **The person:** each run starts with counting the requests that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
   does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a request at 5 minutes for the first time, and closes a first request in
   the first run after 15. So a request that records a result counts from 11 minutes on, and one that takes money from 21. `transfer.requests.overdue` has the same count.
@@ -286,41 +288,44 @@ which can be in a repository of its own. It imports the library, and adds only t
 | `RESULT` | nothing. The job asks the proxy, in case the message with the result was lost | `DELIVER`, or `RETURN` |
 | `DELIVER`, `RETURN` | tells the ledger that it was paid, or that it was not | `SETTLED`, or `REJECTED` |
 
-`SEND_TO_BANK` follows whenever a bank transfer becomes `PENDING` with its money in transit. That is after `SEND`,
+`SEND_TO_BANK` follows whenever a bank transfer becomes `IN_PROGRESS`. That is after `SEND`,
 and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
 ### The status of a payment
 
-The proxy and the transfer service use the same two words for a payment without a final result. The proxy decides, and the transfer follows a moment later.
+The transfer and the payment at the proxy each have a status of their own. The transfer says what happened to the money, and the proxy what happened at the bank.
+
+| Transfer | Means | The customer sees |
+|---|---|---|
+| `PENDING` | the ledger was asked, and has not confirmed that it took the money | `IN_PROGRESS` |
+| `IN_PROGRESS` | the ledger took the money for a bank payment, and there is no final result. It is saved once | `IN_PROGRESS` |
+| `COMPLETED`, `SETTLED`, `REJECTED` | final, except that a bank can send a settled payment back | the same |
+
+- **A customer never sees `PENDING`,** because the balance can be lower already when the answer of the ledger is lost. `IN_PROGRESS` is true in both cases.
+- **A transfer to one of our accounts** goes from `PENDING` to `COMPLETED`. One with a later payment date is `SCHEDULED` first, also while the ledger has not answered yet.
 
 | Proxy | Means | Can become | Transfer |
 |---|---|---|---|
-| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS`, or `NOT_PAID` when it is cancelled or the bank was down for all 3 tries | `PENDING` |
+| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS`, or `NOT_PAID` when it is cancelled or the bank was down for all 3 tries | `IN_PROGRESS` |
 | `IN_PROGRESS` | a send was saved, and may have reached the bank | `PAID`, or `NOT_PAID` once the bank has confirmed it. A second send keeps the status | `IN_PROGRESS` |
 | `PAID` | final | nothing. Money that comes back is a return of its own | `SETTLED` |
 | `NOT_PAID` | final | nothing | `REJECTED` |
 | `CANCELLED` | final. The cancellation came first, so only the id is known. A payment with this id that comes later is refused | nothing | `REJECTED` |
 
-On the transfer, `PENDING` means that the proxy has not said yet that it tried the bank. `IN_PROGRESS` means that it did, and that the ledger has not booked a final result.
+- **What the transfer waits for says where the payment is.** With `SEND_TO_BANK`, the proxy has not said that it has the payment. With `RESULT`, it has.
+- **A result can come first,** while `SEND_TO_BANK` still waits. The proxy had the payment, and only its reply was lost, so nobody asks to cancel it. The row changes once:
 
-- **How the transfer hears of it.** The proxy saves `IN_PROGRESS` before it sends the payment to the bank. Debezium and Kafka bring that to the transfer, as they bring the result. When that
-  message is lost, the job that asks for the result gets the status too.
-- **`IN_PROGRESS` also replaces a waiting `SEND_TO_BANK` with `RESULT`,** in the same row change. The proxy had the payment, so nobody asks to cancel it.
-- **The status never goes back.** An `IN_PROGRESS` that arrives after the result changes nothing. An early return keeps `IN_PROGRESS` until the payment is settled.
-- **A result can come first,** while the transfer is still `PENDING`. The result says whether a send was ever saved. The row changes once:
-
-| The result | The transfer becomes |
+| The result | The transfer waits for |
 |---|---|
-| `PAID` | `IN_PROGRESS`, and waits for `DELIVER` |
-| `RETURNED` | `IN_PROGRESS` with an early return, and waits for `RESULT` |
-| `NOT_PAID`, a send was saved | `IN_PROGRESS`, and waits for `RETURN` |
-| `NOT_PAID` or `CANCELLED`, nothing was sent | stays `PENDING`, and waits for `RETURN` |
+| `PAID` | `DELIVER` |
+| `RETURNED` | `RESULT`, with an early return |
+| `NOT_PAID` or `CANCELLED` | `RETURN` |
 
 - **A return shows that the bank paid.** When one reaches the proxy before "paid", the proxy saves `PAID` and the waiting return in one transaction. So a later "not found" or "failed" cannot
   send the payment again or give the money back.
-- **What else changes with the proxy.** `DELIVER`, and `RETURN` after a send, wait on an `IN_PROGRESS` transfer. The checks on the status, the request and the route get the new status in a
-  migration, which is deployed before the apps. The API gets one more value in `status`.
+- **What changes in the database.** The checks on the status, the request and the route get `IN_PROGRESS` in a migration, which is deployed before the apps. `PENDING` keeps `DELIVER` and `RETURN`
+  there, because the version before still saves them, and such a row is read as in progress.
 
 **The compiler refuses a wrong move, on both sides.** Each status is a record of a sealed type, and has only its own moves:
 
@@ -329,7 +334,7 @@ On the transfer, `PENDING` means that the proxy has not said yet that it tried t
 | Proxy | `Payment.Pending` | `send`, `cancel`, and `giveUp` when the breaker was open for all 3 tries and nothing was sent |
 | Proxy | `Payment.InProgress` | `sendAgain`, `paid`, `notPaid` |
 | Proxy | `Payment.Paid`, `Payment.NotPaid`, `Payment.Cancelled` | none |
-| Transfer service | `BankTransfer.Pending` | `inProgress`, and `reject` when nothing was sent |
+| Transfer service | `FirstRequest.Send`, with the status `PENDING` | `recorded` to `InProgress`, `recordedLate` to a waiting `RETURN`, and `refused` |
 | Transfer service | `BankTransfer.InProgress` | `settle`, `reject`, `returnEarly` |
 | Transfer service | `BankTransfer.ReturnedEarly`, with the status `IN_PROGRESS` | `settleFirst` |
 
@@ -339,7 +344,7 @@ On the transfer, `PENDING` means that the proxy has not said yet that it tried t
   has none, so it cannot be sent before the bank was asked.
 - **`sendAgain` needs a `StatusCheck.NotFound`.** `notPaid` needs a `StatusCheck.Failed`, or a `Cancellation.Accepted`: the `CNCL` of the bank, in its reply or through its webhook. A reply to a send
   that says "failed" is another type, so it cannot give the money back.
-- **On the transfer, only the final answer of the proxy makes a `PENDING` or `IN_PROGRESS` transfer wait for `RETURN`.** `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
+- **On the transfer, only the final answer of the proxy makes an `IN_PROGRESS` transfer wait for `RETURN`,** or money that was confirmed too late and was never given to the proxy. `reject` is possible only from there, once the ledger has booked the return. A row that already waits for
   `RETURN` is trusted when it is read.
 
 **What is checked at run time,** because only the row and the clock know it:
@@ -440,7 +445,7 @@ same answers in both places:
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves the send. So it knows for certain which payments never left. After the 3 tries it reports those as `NOT_PAID`, and
   their money is returned. They need no cancellation at the bank, and no person has to look.
-- **While a person looks,** the customer sees `IN_PROGRESS`, or `PENDING` when the proxy never said that it tried the bank. In both cases the money stays in transit, and a late answer is still accepted. The
+- **While a person looks,** the customer sees `IN_PROGRESS`. The money stays in transit, and a late answer is still accepted. The
   settlement report of the bank shows what was paid.
 - **Every bank gets the same rule,** also one that does not promise to pay only once for an id. The check before each new send
   protects us there. **Accepted risk:** such a bank says "not found" after its time has passed, and is wrong. Then it can pay
@@ -556,7 +561,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 - **An early return is not forgotten:** a transfer that is `SETTLED` with `return_received` must wait for `RETURN`. Otherwise nothing would give the money
   back to the sender.
 - **Route constraint:** what a row waits for says its route, as in the table of [requests](#requests): `PAY` is inside, a scheduled `DELIVER` too, and
-  the other requests of a `PENDING` or `SETTLED` transfer are for a bank. A scheduled `SEND` or `RETURN` can have either route, and so can a payment that
+  the other requests of a `PENDING`, `IN_PROGRESS` or `SETTLED` transfer are for a bank. A scheduled `SEND` or `RETURN` can have either route, and so can a payment that
   we refused, with `AM04` or `AB03`.
 - **Accounts:** the transfer database keeps them with their holder. The ledger has the id, the kind and the name for a statement. No code creates
   the accounts of customers today, so the migrations and the test data fill both.
@@ -601,7 +606,9 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | Today | With this change | Why |
 |---|---|---|
 | After `422` for too little money, the quote can be sent again | The transfer is saved as `REJECTED` with `AM04`. Sending the quote again returns that transfer, and a new try needs a new quote | D5: the ledger remembers a refusal |
-| An inside transfer is `COMPLETED` in the answer | It is `PENDING` when the ledger does not answer in time | D2 |
+| An inside transfer is `COMPLETED` in the answer | It is `IN_PROGRESS` when the ledger does not answer in time | D2 |
+| A transfer through a bank is `PENDING` until the bank reports | It is `IN_PROGRESS`. `PENDING` is not shown any more | [the status](#the-status-of-a-payment) |
+| A bank payment goes on however late the ledger answers | It is `REJECTED` with `AB03` when its money is confirmed after more than 15 minutes, and the money and the fee come back | [manual confirm](#manual-confirm) |
 | `SCHEDULED` means that the money is taken | It can also mean that the ledger has not answered yet | D2 |
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
 | A bank event changes status and balance at once | They change when the consumer has recorded the request | D4 |
@@ -615,7 +622,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P1 | One `Record` call does all of a request | A payment and its fee are two transactions. Two calls could stop halfway |
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
-| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small. The switch then changes what the account API lists, and the answers when the ledger is late or down: a transfer that stays `PENDING` or `SCHEDULED`, and `503` for accounts and quotes |
+| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small. The switch then changes what the account API lists, and the answers when the ledger is late or down: a transfer that is shown as `IN_PROGRESS` or `SCHEDULED`, and `503` for accounts and quotes |
 | P5 | The limits on locks and connections of the database users come last | They are then set once, for the final tables and apps |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first request that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
