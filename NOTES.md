@@ -237,8 +237,9 @@ currencies, store each one against the dollar and calculate the others: 150 curr
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
-An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, or for an age with a
-lambda, so no metric needs a class of its own.
+The metrics of its own are in the second table.
+An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
+distribution, a value or an age. The settings of the app give the limits of the histograms.
 
 | Metric | What it is | Alarm when |
 |---|---|---|
@@ -247,6 +248,16 @@ lambda, so no metric needs a class of its own.
 | `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | it grew by 3 or more in the last 5 minutes, over all copies |
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
 | `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
+
+| Metric of the ledger | What it is |
+|---|---|
+| `ledger.requests` | Requests that got an answer, by `call`, `request`, `outcome` and `reason`. A repeat counts again |
+| `ledger.requests.unanswered` | Requests whose caller got no answer, by `reason`: `not_the_writer`, `queue_full`, `caller_gone`, `not_saved`, or `failed` when the app itself failed on the call. A request that got its answer after its caller had gone is in both |
+| `ledger.queue.size`, `ledger.queue.duration` | How many requests wait, and how long each waited before its batch |
+| `ledger.batch.size` | How many requests are saved together. Each batch counts once, also one that fails |
+| `ledger.batch.failures` | Batches that were not confirmed as saved, by `reason`. The database can have one all the same, when only its confirmation failed. The repeat then finds it. After `request_failed`, `balance_changed` and `save_failed` the requests are saved one at a time, and one that then fails alone is not counted. After `connection_lost`, `lock_lost` and `java_error` the instance stops being the writer |
+| `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
+| `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is normally 1. While the writer changes it can be 0 or 2 for a short time. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.

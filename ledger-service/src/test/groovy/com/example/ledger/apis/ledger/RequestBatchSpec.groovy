@@ -5,9 +5,12 @@ import com.example.ledger.TestWriter
 import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
 import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.config.Metrics
 import com.example.transfers.models.currency.Currency
 import io.grpc.Context
 import io.grpc.Status
+import io.micrometer.core.instrument.Timer
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.grpc.StatusRuntimeException
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -39,6 +42,8 @@ class RequestBatchSpec extends LedgerSpecification {
     def writer = new TestWriter(100 + NEXT.incrementAndGet())
     def realLedger = writer.context.getBean(LedgerService)
     int saves = 0
+    def registry = new SimpleMeterRegistry()
+    def metrics = new LedgerMetrics(new Metrics(registry))
     LedgerService counted = { lock, requests -> saves++; realLedger.recordAll(lock, requests) }
 
     def cleanup() {
@@ -54,13 +59,16 @@ class RequestBatchSpec extends LedgerSpecification {
         def batch = batch(pay('first', alice, bob), pay(bad, alice, bob), pay('last', alice, bob))
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then:
         answer(batch, 0) == RECORDED
         answer(batch, 1) == Status.Code.UNAVAILABLE
         answer(batch, 2) == RECORDED
         saves == 1 + 3
+        failures() == [save_failed: 1]
+        timedSaves() == [refused_by_check: 2, saved: 2]
+        registry.get('ledger.batch.size').summary().with { [count(), totalAmount()] } == [1, 3]
         balance(alice) == 98
         writer.lock.held
 
@@ -81,11 +89,30 @@ class RequestBatchSpec extends LedgerSpecification {
         } as LedgerService
 
         when:
-        batch.save(failsOnce, writer.lock)
+        batch.save(failsOnce, writer.lock, metrics)
 
         then:
         [0, 1].every { answer(batch, it) == RECORDED }
         saves == 1 + 2
+        failures() == [save_failed: 1]
+        timedSaves() == [failed: 1, saved: 2]
+    }
+
+    def "a batch whose balance was changed by hand is counted, and its requests are recorded one at a time"() {
+        given:
+        def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
+        batch(pay('before', alice, bob)).save(counted, writer.lock, metrics)
+        jdbc.sql("UPDATE balances SET balance = balance + 5 WHERE account_id = '$alice'".toString()).update()
+
+        when:
+        batch(pay('first', alice, bob), pay('last', alice, bob)).save(counted, writer.lock, metrics)
+
+        then:
+        failures() == [balance_changed: 1]
+        timedSaves() == [saved: 3, refused_by_check: 1]
+
+        cleanup:
+        jdbc.sql("UPDATE balances SET balance = balance - 5 WHERE account_id = '$alice'".toString()).update()
     }
 
     def "a request that uses up the stack gets an error, and the others are recorded"() {
@@ -94,13 +121,14 @@ class RequestBatchSpec extends LedgerSpecification {
         def batch = batch(pay('first', alice, bob), pay('bad', alice, bob, new BadAmount(new StackOverflowError())), pay('last', alice, bob))
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then:
         answer(batch, 0) == RECORDED
         AnswerMapper.toAnswer(answer(batch, 1) as LedgerAnswer).outcome.name() == 'OUTCOME_ERROR'
         answer(batch, 2) == RECORDED
         balance(alice) == 98
+        failures() == [request_failed: 1]
     }
 
     def "a request that uses up the memory gets an error, nothing is saved, and the writer stops"() {
@@ -109,7 +137,7 @@ class RequestBatchSpec extends LedgerSpecification {
         def batch = batch(pay('first', alice, bob), pay('bad', alice, bob, new BadAmount(new OutOfMemoryError('on purpose'))), pay('last', alice, bob))
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then:
         thrown(OutOfMemoryError)
@@ -117,6 +145,7 @@ class RequestBatchSpec extends LedgerSpecification {
         answer(batch, 1) instanceof LedgerAnswer.Wrong
         answer(batch, 2) == Status.Code.UNAVAILABLE
         saves == 1
+        failures() == [java_error: 1]
         balance(alice) == 100
     }
 
@@ -128,15 +157,16 @@ class RequestBatchSpec extends LedgerSpecification {
         def next = batch(pay('first', alice, bob))
 
         when:
-        first.save(counted, writer.lock)
-        failing.save(counted, writer.lock)
+        first.save(counted, writer.lock, metrics)
+        failing.save(counted, writer.lock, metrics)
 
         then: 'the writer starts again'
         thrown(StackOverflowError)
         answer(failing, 0) == Status.Code.UNAVAILABLE
+        failures() == [java_error: 1]
 
         when:
-        next.save(counted, writer.lock)
+        next.save(counted, writer.lock, metrics)
 
         then:
         answer(next, 0) == answer(first, 0)
@@ -157,10 +187,11 @@ class RequestBatchSpec extends LedgerSpecification {
         jdbc.sql("SELECT pg_terminate_backend($process, 5000)".toString()).query(Boolean).single()
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then: 'the writer connects again'
         thrown(DataAccessException)
+        failures() == [connection_lost: 1]
         [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
         saves == 1
         balance(alice) == 100
@@ -175,10 +206,11 @@ class RequestBatchSpec extends LedgerSpecification {
         other.createStatement().execute("SELECT pg_advisory_lock($writer.number)".toString())
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then: 'the writer connects again'
         thrown(WriterLockLostException)
+        failures() == [lock_lost: 1]
         [0, 1].every { answer(batch, it) == Status.Code.UNAVAILABLE }
         saves == 1
         balance(alice) == 100
@@ -191,19 +223,30 @@ class RequestBatchSpec extends LedgerSpecification {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
         def call = Context.ROOT.withCancellation()
-        def batch = new RequestBatch([new PendingRequest(pay('gone', alice, bob), new CompletableFuture<LedgerAnswer>(), call)])
+        def batch = new RequestBatch([new PendingRequest(pay('gone', alice, bob), new CompletableFuture<LedgerAnswer>(), call, Timer.start())])
         call.cancel(null)
 
         when:
-        batch.save(counted, writer.lock)
+        batch.save(counted, writer.lock, metrics)
 
         then:
         saves == 0
+        registry.get('ledger.batch.size').summary().count() == 0
         batch.all()[0].answer().done
     }
 
+    /** The reasons of the batches that failed, with how often. */
+    private Map<String, Integer> failures() {
+        registry.find('ledger.batch.failures').counters().findAll { it.count() > 0 }.collectEntries { [it.id.getTag('reason'), it.count() as int] }
+    }
+
+    /** The results of the saves, with how often. */
+    private Map<String, Integer> timedSaves() {
+        registry.find('ledger.save.duration').timers().findAll { it.count() > 0 }.collectEntries { [it.id.getTag('result'), it.count() as int] }
+    }
+
     private static RequestBatch batch(LedgerRequest... requests) {
-        new RequestBatch(requests.collect { new PendingRequest(it, new CompletableFuture<LedgerAnswer>(), Context.ROOT) })
+        new RequestBatch(requests.collect { new PendingRequest(it, new CompletableFuture<LedgerAnswer>(), Context.ROOT, Timer.start()) })
     }
 
     private LedgerRequest pay(String name, String sender, String receiver, BigDecimal fee = 0.0) {
