@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * How much one instance reads at a time.
+ * Limits how much one instance reads at a time.
  *
  * @param pageSize the most entries in one answer. The contract promises at most 500
  * @param postedReads the most reads of the posted balance at the same time

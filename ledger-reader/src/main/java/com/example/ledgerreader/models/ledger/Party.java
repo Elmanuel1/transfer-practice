@@ -2,5 +2,5 @@ package com.example.ledgerreader.models.ledger;
 
 import java.util.Optional;
 
-/** The other side of a payment. An account of our own has no details, and a customer has no bank. */
+/** Names the other side of a payment, with no details for an account of our own and no bank for a customer. */
 public record Party(Optional<String> name, Optional<String> bank, Optional<String> accountNumber) {}

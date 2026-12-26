@@ -1,6 +1,6 @@
 package com.example.ledgerreader.exception;
 
-/** Stops the start. The URL is left out, because it has a password. */
+/** Stops the start without showing the URL, because it has a password. */
 public final class DatabaseUrlException extends RuntimeException {
 
     public DatabaseUrlException() {

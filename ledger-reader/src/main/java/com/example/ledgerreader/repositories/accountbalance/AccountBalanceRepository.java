@@ -7,6 +7,6 @@ public interface AccountBalanceRepository {
 
     List<AccountBalance> findAll(String accountId);
 
-    /** Reads all entries of the account, so only a few of these run at a time. One more is refused. */
+    /** Reads all entries of the account, and is refused when too many of these run already. */
     List<AccountBalance> findAllWithPosted(String accountId);
 }
