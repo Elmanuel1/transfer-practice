@@ -44,12 +44,13 @@ public class Metrics {
     }
 
     /** Sends the time since a moment, which is read again each time. */
-    public void age(String name, String description, Supplier<Instant> since) {
+    public void age(String name, String description, Supplier<Instant> since, String... tags) {
         TimeGauge.builder(
                         name,
                         () -> Duration.between(since.get(), Instant.now()).toMillis(),
                         TimeUnit.MILLISECONDS)
                 .description(description)
+                .tags(tags)
                 .register(registry);
     }
 }

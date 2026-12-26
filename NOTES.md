@@ -240,6 +240,7 @@ currencies, store each one against the dollar and calculate the others: 150 curr
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
+`scheduler` and `transfer-consumer` send theirs every minute, in the third table.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 
@@ -261,10 +262,21 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
 | `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is normally 1. While the writer changes it can be 0 or 2 for a short time. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
+| Metric of the requests to the ledger | What it is |
+|---|---|
+| `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
+| `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
+| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request` |
+
+**Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
+carries out what it waits for at that moment, so an old message or a second one does no harm. The row lock lets only one instance
+do it. With too little money the transfer becomes `REJECTED` with `AM04`, in the same database transaction. A first request that is younger
+than 5 seconds is left to the call of the customer that made it.
+
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `create` and `sendScheduled` on `TransferService`, and `receive` on `BankEventService`, each
+**Transactions**: `create`, `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. The exchange rate is read before it opens. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one

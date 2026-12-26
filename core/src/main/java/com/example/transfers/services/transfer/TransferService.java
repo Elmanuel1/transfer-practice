@@ -1,10 +1,14 @@
 package com.example.transfers.services.transfer;
 
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferOutcome;
+import com.example.transfers.models.transfer.WaitingTransfer;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface TransferService {
 
@@ -23,6 +27,16 @@ public interface TransferService {
      * than its limit.
      */
     void sendScheduled(String id, Instant now);
+
+    /**
+     * Asks the ledger for what a transfer waits for, once: a second call finds that it is done. Returns the request that got
+     * its answer, or nothing when the transfer did not wait. A first request must be at least minAge old, so that the
+     * call that made it can carry it out itself.
+     */
+    Optional<WaitingTransfer> carryOut(String id, Duration minAge, Instant now);
+
+    /** Since when the transfer that waits longest for this request does so. */
+    Optional<Instant> findOldestWaitingSince(LedgerRequest request);
 
     Transfer find(String id);
 

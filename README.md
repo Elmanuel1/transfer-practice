@@ -12,6 +12,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 ```bash
 ./gradlew :transfer-service:bootRun   # the API
 ./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
+./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs a Kafka
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
 ./gradlew :ledger-reader:bootRun       # reads the ledger, on port 9091
@@ -38,10 +39,11 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `core` | The transfer rules, the ledger and the database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
 | `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
+| `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. No transfer waits yet. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
-| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. No app uses it yet |
+| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `load` | Only tests: the ledger under load, and what happens when its writer or its database fails. Not a Gradle module |
@@ -94,11 +96,15 @@ need a user that owns its tables, and no app may have its password. Each app nee
 |---|---|---|---|
 | `transfer-service` | `users`, `accounts`, `balances`, `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries`, `exchange_rates` | `quotes`, `transfers`, `bank_events`, `ledger_transactions`, `ledger_entries` | `balances` (`posted_balance`, `held_amount`), `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
 | `scheduler` | `balances`, `quotes`, `transfers`, `exchange_rates` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
+| `transfer-consumer` | `balances`, `quotes`, `transfers` | `ledger_transactions`, `ledger_entries` | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
+
+`transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic` and the ones for its retries, whose names
+begin with the same name and `-retry-`, and changes their settings.
 
 No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
 The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
