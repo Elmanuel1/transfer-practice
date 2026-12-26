@@ -9,9 +9,7 @@ import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.Outcome;
 import com.example.ledger.generated.Reason;
 import com.example.ledger.models.ledger.LedgerAnswer;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 final class AnswerMapper {
 
     private AnswerMapper() {}
@@ -24,14 +22,12 @@ final class AnswerMapper {
                     case INSUFFICIENT_FUNDS -> Reason.REASON_INSUFFICIENT_FUNDS;
                     case CLOSED -> Reason.REASON_CLOSED;
                 });
-            case LedgerAnswer.Wrong wrong -> {
-                log.warn("A request was not recorded, and a repeat cannot help", wrong.cause());
-                yield answer(Outcome.OUTCOME_ERROR, switch (wrong.cause()) {
+            case LedgerAnswer.Wrong wrong ->
+                answer(Outcome.OUTCOME_ERROR, switch (wrong.cause()) {
                     case DifferentAmountsException _ -> Reason.REASON_DIFFERENT_AMOUNTS;
                     case UnknownAccountException _ -> Reason.REASON_UNKNOWN_ACCOUNT;
                     case InvalidLedgerRequestException _, RequestFailedException _, RequestOutOfOrderException _ -> Reason.REASON_INVALID_REQUEST;
                 });
-            }
         };
     }
 

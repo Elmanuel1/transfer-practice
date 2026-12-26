@@ -8,7 +8,6 @@ import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerRecords;
 import com.example.ledger.models.ledger.LedgerRequest;
-import com.example.ledger.models.ledger.LedgerTransaction;
 import com.example.ledger.models.ledger.OutsideAccount;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.account.AccountService;
@@ -18,10 +17,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 class LedgerServiceImpl implements LedgerService {
@@ -72,12 +69,6 @@ class LedgerServiceImpl implements LedgerService {
             });
             balances.updateCache(
                     saved.balanceChanges().stream().map(BalanceChange::after).toList());
-            saved.newTransactions().stream()
-                    .collect(Collectors.groupingBy(
-                            LedgerTransaction::clientId,
-                            Collectors.mapping(LedgerTransaction::movement, Collectors.toList())))
-                    .forEach((clientId, movements) -> log.info("Recorded {} of {}", movements, clientId));
-            saved.refusedPayments().forEach(refusal -> log.info("Refused {}, because of {}", refusal.clientId(), refusal.reason()));
             return saved.answers();
         } catch (RuntimeException failed) {
             balances.clearCache();

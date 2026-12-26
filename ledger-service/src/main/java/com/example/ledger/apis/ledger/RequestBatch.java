@@ -57,6 +57,7 @@ record RequestBatch(List<PendingRequest> all) {
                     lock, requests.stream().map(PendingRequest::request).toList())).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             requests.forEach(request -> request.answer().complete(answers.next()));
+            log.debug("Answered {} requests together", requests.size());
             return true;
         } catch (RequestFailedException failed) {
             requests.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
@@ -73,11 +74,16 @@ record RequestBatch(List<PendingRequest> all) {
             onFailure.accept(BatchFailure.BALANCE_CHANGED);
             log.error("Something other than the writer changed a balance. Find out what it was", changed);
         } catch (RuntimeException failed) {
-            log.warn("{} requests were not saved. The first is {}", requests.size(), requests.getFirst().request().clientId(), failed);
             if (!lock.isHeld()) {
                 onFailure.accept(BatchFailure.CONNECTION_LOST);
+                // The writer logs it.
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
+            String first = requests.getFirst().request().clientId().id();
+            log.atWarn()
+                    .addKeyValue("transfer_id", first)
+                    .setCause(failed)
+                    .log("{} requests were not saved. The first is {}", requests.size(), first);
             onFailure.accept(BatchFailure.SAVE_FAILED);
         } catch (Error error) {
             onFailure.accept(BatchFailure.JAVA_ERROR);

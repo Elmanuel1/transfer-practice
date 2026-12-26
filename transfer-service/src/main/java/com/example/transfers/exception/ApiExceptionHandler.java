@@ -45,10 +45,10 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, exception);
     }
 
-    /** The bank and we disagree on what happened to real money, so a person must look at it. */
-    @ExceptionHandler({BankEventNotApplicableException.class, BankEventIdReusedException.class})
-    ProblemDetail bankDisagrees(RuntimeException exception) {
-        log.error("Refused a bank event: {}", exception.getMessage());
+    // A person must look at it.
+    @ExceptionHandler
+    ProblemDetail bankDisagrees(BankEventRefusedException exception) {
+        log.atError().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());
         return problem(HttpStatus.CONFLICT, exception);
     }
 

@@ -45,7 +45,7 @@ class TransferServiceImpl implements TransferService {
             TransferOutcome<?> outcome = Transfer.start(UUID.randomUUID().toString(), quote, now);
             transfers.insert(tx, outcome.transfer());
             moveMoney(tx, outcome);
-            log.info(
+            log.atInfo().addKeyValue("transfer_id", outcome.transfer().id()).log(
                     "Created transfer {} from quote {} as {}",
                     outcome.transfer().id(),
                     quoteId,
@@ -71,7 +71,7 @@ class TransferServiceImpl implements TransferService {
             if (transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled) {
                 TransferOutcome<?> outcome = scheduled.send(rate);
                 save(tx, outcome);
-                log.info(
+                log.atInfo().addKeyValue("transfer_id", id).log(
                         "Scheduled transfer {} is {}: quoted at {}, the rate is {}",
                         id,
                         outcome.transfer().status(),

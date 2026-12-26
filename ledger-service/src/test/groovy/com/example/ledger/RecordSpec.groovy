@@ -1,9 +1,7 @@
 package com.example.ledger
 
 import com.example.ledger.exception.InvalidLedgerRequestException
-import com.example.ledger.exception.UnknownAccountException
 import com.example.ledger.generated.*
-import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.currency.Currency
 import io.grpc.StatusRuntimeException
 
@@ -457,14 +455,6 @@ class RecordSpec extends LedgerSpecification {
         giveBack().reason == REASON_INVALID_REQUEST
         deliver(40, 'USD', '').reason == REASON_INVALID_REQUEST
         balance(alice) == 60
-    }
-
-    def "many unknown accounts do not fill the log"() {
-        when:
-        def ids = (1..1000).collect { new AccountBalanceId("account_$it", Currency.USD) } as Set
-
-        then:
-        new UnknownAccountException(ids).message.size() < 400
     }
 
     def "a wrong value cannot start a new log line or fill the log"() {
