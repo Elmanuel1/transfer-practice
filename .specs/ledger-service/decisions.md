@@ -151,7 +151,7 @@ A payment has a result, or a person has it, within about **1 hour**. Each reques
 
 | Request | Limit | At the limit |
 |---|---|---|
-| Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first request that the ledger does not have is closed: `REJECTED`. Otherwise a person |
+| Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first request that the ledger does not have is closed: `REJECTED`. A bank payment of today that the ledger has recorded is given back, and is then `REJECTED`. Otherwise a person |
 | Give it to the proxy: `SEND_TO_BANK` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the money is returned. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
 | Record the result: `DELIVER`, `RETURN` | 5 minutes | A person, at the next run of the job |
@@ -231,7 +231,7 @@ call with 5 seconds to answer. At an estimated 5 ms per request, a full call tak
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
   transfers whose first request never arrived are `REJECTED`, and their customers can send again. No money was taken.
 - **Money that was taken, and is confirmed too late:** the money and the fee go back, and no bank gets the payment. The ledger does a `RETURN` once, however often it is
-  asked. A payment to one of our accounts stays `COMPLETED`, because the receiver has the money. A scheduled one stays `SCHEDULED`, because it has time until its day.
+  asked. A payment to one of our accounts becomes `COMPLETED`, however late, because the receiver has the money. A scheduled one stays `SCHEDULED`, because it has time until its day.
 - **The person:** each run starts with counting the requests that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
   does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a request at 5 minutes for the first time, and closes a first request in
   the first run after 15. So a request that records a result counts from 11 minutes on, and one that takes money from 21. `transfer.requests.overdue` has the same count.
@@ -283,13 +283,13 @@ which can be in a repository of its own. It imports the library, and adds only t
 
 | Request on the row of the transfer | What the consumer does | Then |
 |---|---|---|
-| `SEND` | asks the ledger to take the money from the sender | `SEND_TO_BANK` |
-| `SEND_TO_BANK` | gives the payment to the proxy | `RESULT` |
+| `SEND` | asks the ledger to take the money from the sender | `SEND_TO_BANK`, or `RETURN` when it was confirmed too late |
+| `SEND_TO_BANK` | gives the payment to the proxy | `RESULT`, once the proxy says `IN_PROGRESS`. While it says `PENDING`, the transfer keeps waiting for `SEND_TO_BANK` |
 | `RESULT` | nothing. The job asks the proxy, in case the message with the result was lost | `DELIVER`, or `RETURN` |
 | `DELIVER`, `RETURN` | tells the ledger that it was paid, or that it was not | `SETTLED`, or `REJECTED` |
 
-`SEND_TO_BANK` follows whenever a bank transfer becomes `IN_PROGRESS`. That is after `SEND`,
-and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
+`SEND_TO_BANK` follows when a bank transfer becomes `IN_PROGRESS`: after `SEND`, and on the date of a scheduled transfer.
+When the money was confirmed too late, `RETURN` follows in its place, and no bank gets the payment. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
 ### The status of a payment
@@ -300,7 +300,9 @@ The transfer and the payment at the proxy each have a status of their own. The t
 |---|---|---|
 | `PENDING` | the ledger was asked, and has not confirmed that it took the money | `IN_PROGRESS` |
 | `IN_PROGRESS` | the ledger took the money for a bank payment, and there is no final result. It is saved once | `IN_PROGRESS` |
-| `COMPLETED`, `SETTLED`, `REJECTED` | final, except that a bank can send a settled payment back | the same |
+| `SCHEDULED` | it has a later payment date, whether or not the ledger has answered yet | `SCHEDULED` |
+| `SETTLED` | the bank paid it. It can still send the money back, and the transfer is then `RETURNED` | the same |
+| `COMPLETED`, `REJECTED`, `RETURNED`, `CANCELLED` | final | the same |
 
 - **A customer never sees `PENDING`,** because the balance can be lower already when the answer of the ledger is lost. `IN_PROGRESS` is true in both cases.
 - **A transfer to one of our accounts** goes from `PENDING` to `COMPLETED`. One with a later payment date is `SCHEDULED` first, also while the ledger has not answered yet.
@@ -313,7 +315,7 @@ The transfer and the payment at the proxy each have a status of their own. The t
 | `NOT_PAID` | final | nothing | `REJECTED` |
 | `CANCELLED` | final. The cancellation came first, so only the id is known. A payment with this id that comes later is refused | nothing | `REJECTED` |
 
-- **What the transfer waits for says where the payment is.** With `SEND_TO_BANK`, the proxy has not said that it has the payment. With `RESULT`, it has.
+- **What the transfer waits for says where the payment is.** With `SEND_TO_BANK`, the proxy has not said that it tried the bank, so the payment can still be cancelled at the limit. With `RESULT`, it has.
 - **A result can come first,** while `SEND_TO_BANK` still waits. The proxy had the payment, and only its reply was lost, so nobody asks to cancel it. The row changes once:
 
 | The result | The transfer waits for |
@@ -555,7 +557,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
   `waiting_since` says since when, and sending a request again keeps that time. At the end, `balances` and the ledger
   tables leave.
 - **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
-  request. Both are in the ISO 20022 list that the project already ships.
+  request, or for money that was confirmed too late. The second is saved together with `RETURN`. Both are in the ISO 20022 list that the project already ships.
 - **Reason of a bank:** saved together with the request `RETURN`. The reason constraint allows that, but not for a scheduled transfer, which was not at a
   bank yet. `failure` shows it once the transfer is `REJECTED`.
 - **An early return is not forgotten:** a transfer that is `SETTLED` with `return_received` must wait for `RETURN`. Otherwise nothing would give the money

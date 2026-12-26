@@ -447,7 +447,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Changes:** `TransferServiceImpl.create`. First transaction: lock the quote, find its transfer, insert it as waiting.
   Second: `carryOut`
 - **When the second transaction fails,** the customer gets the error as today. The transfer is saved, so the consumer carries it out, and the same quote again returns it
-- **Tests:** a crash between the two transactions, refused with `AM04`, the same quote after a refusal, 20 at once, of which some may see `IN_PROGRESS` while the first is carried out. The
+- **Tests:** a crash between the two transactions, refused with `AM04`, the same quote after a refusal, 20 at once, of which some may see `PENDING` while the first is carried out. The
   tests of `TASK.md` line 61 change to the new rule
 - **Removed:** sending a quote again after `422`, see [decisions.md](decisions.md#what-changes-for-the-api)
 
@@ -580,7 +580,7 @@ The rights at the end. Those of `ledger-service` and of today's transfer apps ar
 - **Migration:** the checks on the request and the route know the new status. The table is written again under a lock, so it gives up after 3 seconds of waiting for that
 - **What it means for customers** is in [decisions.md](decisions.md#what-changes-for-the-api)
 - **Tests:** each waiting request that is recorded in time and too late; exactly 15 minutes; money that is given back once when it is asked twice; a payment to one of our accounts that is found late; a row of the
-  version before; what the customer sees without an answer
+  version before; what the customer sees without an answer. The test of 9 with 20 requests at once then sees `IN_PROGRESS`
 
 ## After this plan: the account service
 
