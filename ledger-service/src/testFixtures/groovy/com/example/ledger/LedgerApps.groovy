@@ -13,7 +13,7 @@ class LedgerApps {
     private static final AppProcess READER = new AppProcess('ledger.reader.jar', LedgerDatabase.readerUrl())
 
     static {
-        // The same customers and money as in the database of the transfers.
+        // The same customers and money as in the test data of core.
         openAccount('acc_1', [USD: 1000, EUR: 200])
         openAccount('acc_2', [USD: 50])
         openAccount('acc_3', [CAD: 500])

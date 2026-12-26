@@ -1,5 +1,6 @@
 package com.example.ledger
 
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** An app that runs in a process of its own until the tests end. */
@@ -11,7 +12,8 @@ class AppProcess {
 
     private final String name
     private final Process process
-    private final List<String> log = [].asSynchronized()
+    private final List<String> log = new CopyOnWriteArrayList<>()
+    private volatile boolean ended
 
     /** The name of the system property with the path of its jar. */
     AppProcess(String jar, String databaseUrl) {
@@ -22,7 +24,7 @@ class AppProcess {
                 '--spring.grpc.server.port=0',
                 '--management.otlp.metrics.export.enabled=false')
                 .redirectErrorStream(true).start()
-        Thread.startVirtualThread { process.inputStream.eachLine { log << it } }
+        Thread.startVirtualThread { readLog() }
     }
 
     int port() {
@@ -33,12 +35,29 @@ class AppProcess {
     String waitFor(String words) {
         def start = System.nanoTime()
         while (System.nanoTime() - start < LONGEST_START) {
-            def line = new ArrayList<String>(log).find { it.contains(words) }
+            // Asked before the search, so the last lines are there too.
+            def last = ended
+            def line = log.find { it.contains(words) }
             if (line != null) {
                 return line
             }
+            if (last) {
+                break
+            }
             sleep(20)
         }
-        throw new IllegalStateException("$name did not say '$words'. Its log:\n${log.join('\n')}")
+        throw new IllegalStateException("$name${ended ? ' stopped, and' : ''} did not say '$words'. Its log:\n${log.join('\n')}")
+    }
+
+    // The log ends when the app does. Each line is also printed, so the report of the tests has it.
+    private void readLog() {
+        try {
+            process.inputStream.eachLine {
+                log << it
+                println("[$name] $it")
+            }
+        } finally {
+            ended = true
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.ledgerclient
 
+import com.example.ledger.AppProcess
 import com.example.ledger.LedgerApps
 import com.example.ledgerclient.models.accountbalance.AccountBalance
 import com.example.ledgerclient.models.ledger.LedgerAnswer
@@ -9,6 +10,8 @@ import com.example.transfers.models.bank.Bank
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
+
+import java.time.Duration
 
 import static com.example.transfers.models.currency.Currency.EUR
 import static com.example.transfers.models.currency.Currency.USD
@@ -64,15 +67,17 @@ class LedgerAppsSpec extends Specification {
         balances(alice).USD == [49.50, 49.50]
     }
 
-    def "a payment with too little money is refused, and leaves nothing"() {
+    def "a payment with too little money is refused, and moves no money"() {
         expect:
         ledger.record("tr_$alice", new LedgerRequest.Pay(alice, 100.00, 1.00, USD, ben, 92.00, EUR)) ==
                 new LedgerAnswer.Refused(LedgerAnswer.Reason.INSUFFICIENT_FUNDS)
         balances(alice).USD == [100.00, 100.00]
+        balances(ben).EUR == [5.00, 5.00]
         entries(alice) == []
+        entries(ben) == []
     }
 
-    def "the test customers have the money that they have in the transfers"() {
+    def "the test customers have an account, with money in #money.keySet()"() {
         expect:
         balances(id).collectEntries { currency, amounts -> [currency, amounts[0]] } == money
 
@@ -82,6 +87,20 @@ class LedgerAppsSpec extends Specification {
         'acc_2' | [USD: 50.00]
         'acc_3' | [CAD: 500.00]
         'acc_4' | [EUR: 200.00]
+    }
+
+    def "an app that cannot start says why at once"() {
+        given:
+        def start = System.nanoTime()
+
+        when:
+        new AppProcess('ledger.reader.jar', 'jdbc:postgresql://ledger@localhost/ledger').port()
+
+        then:
+        def failed = thrown(IllegalStateException)
+        failed.message.contains('ledger.reader.jar stopped')
+        failed.message.contains('spring.datasource.password')
+        Duration.ofNanos(System.nanoTime() - start) < Duration.ofSeconds(50)
     }
 
     /** Available and posted, by currency. */
