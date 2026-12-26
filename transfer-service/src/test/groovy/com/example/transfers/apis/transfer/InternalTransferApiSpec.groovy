@@ -95,7 +95,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         balances(from) == [101.01, 0.01]
     }
 
-    def "a quote that was refused for too little money can be used once the money is there"() {
+    def "a payment that was refused for too little money stays refused, and a new quote works once the money is there"() {
         given:
         def (from, to, other) = [newAccount(100), newAccount(0), newAccount(1000)]
         def quoted = quote(from, to, 200).body.id
@@ -103,7 +103,9 @@ class InternalTransferApiSpec extends ApiSpecification {
         expect:
         createTransfer(quoted).status == 422
         moveMoney(other, from, 200).status == 201
-        createTransfer(quoted).status == 201
+        createTransfer(quoted).with { [it.status, it.body.status, it.body.failure.code] } == [201, 'REJECTED', 'AM04']
+        [balances(from), balances(to)] == [[300, 300], [0, 0]]
+        moveMoney(from, to, 200).status == 201
         [balances(from), balances(to)] == [[98, 98], [200, 200]]
     }
 

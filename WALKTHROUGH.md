@@ -154,7 +154,7 @@ a payment may need to look in more than one row.
 
 **Two requests each ask for the last 300. What happens?**
 A quote reserves nothing, so both get one. For the transfer, both run `SELECT ... FOR UPDATE` on the balance. The
-first gets the row, the second waits. When the first commits, the second reads the new balance and gets `422`.
+first gets the row, the second waits. When the first commits, the second reads the new balance and gets `422`. Its transfer is `REJECTED`.
 
 **What is the idempotency key scoped to?**
 The sending account, on creating a quote. Callers choose their own references, so two of them can pick the same one,
@@ -176,7 +176,7 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At the `database.inTransaction` block in each of `create` and `sendScheduled` on `TransferService`, and in
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, and one for
 `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
@@ -198,7 +198,16 @@ does not compile until every case is written.
 A transfer that asked the ledger service to move its money and has no answer yet. Its records are
 `Pay`, `Send`, `DeliverInside`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
 have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
-refused, except a return while `Deliver` waits: it is kept, and follows. No app makes a transfer wait yet.
+refused, except a return while `Deliver` waits: it is kept, and follows.
+
+**Why is a new transfer saved before its money moves?**
+The ledger is going to be a service of its own, and no transaction covers both. So `create` first saves the transfer as
+waiting, and then moves the money in a second transaction. When the app stops in between, the row says what is still to do, and
+`transfer-consumer` does it. The customer gets an error then, and finds the transfer by sending the same quote again.
+
+**A customer has too little money. Why is that transfer saved?**
+The answer has to be the same however often it is asked. The transfer is `REJECTED` with `AM04`, the first request gets
+`422`, and the same quote returns that transfer from then on. A new try needs a new quote.
 
 **Can code still build a wrong state by hand?**
 Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` compiles anywhere. Only the moves in

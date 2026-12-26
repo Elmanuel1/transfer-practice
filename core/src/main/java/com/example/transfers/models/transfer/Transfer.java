@@ -5,7 +5,6 @@ import com.example.transfers.exception.TransferNotFoundException;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.bankevent.BankEventType;
-import com.example.transfers.models.ledger.TransferMovement;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
@@ -28,21 +27,18 @@ public sealed interface Transfer
     TransferStatus status();
 
     /**
-     * Picks the route: inside, the money moves at once. Through a bank, it is held until the bank reports. Before its
-     * payment date, it is held and waits.
+     * Picks the route, and what to ask the ledger first: inside, to move the money at once. Through a bank, to hold it
+     * until the bank reports. Before the payment date, to hold it until that day.
      */
-    static TransferOutcome<? extends Transfer> start(String id, Quote quote, Instant now) {
+    static FirstRequest start(String id, Quote quote, Instant now) {
         quote.requireNotExpired(now);
         if (quote.order().isForLater(now)) {
-            ScheduledTransfer scheduled = new ScheduledTransfer(id, quote);
-            return new TransferOutcome<>(scheduled, TransferMovement.hold(scheduled));
+            return new FirstRequest.Send(new ScheduledTransfer(id, quote), now);
         }
         if (quote.bank() == null) {
-            CompletedTransfer completed = new CompletedTransfer(id, quote, quote.price());
-            return new TransferOutcome<>(completed, TransferMovement.move(completed));
+            return new FirstRequest.Pay(new CompletedTransfer(id, quote, quote.price()), now);
         }
-        BankTransfer.Pending pending = new BankTransfer.Pending(id, quote, quote.price());
-        return new TransferOutcome<>(pending, TransferMovement.hold(pending));
+        return new FirstRequest.Send(new BankTransfer.Pending(id, quote, quote.price()), now);
     }
 
     default TransferOrder order() {

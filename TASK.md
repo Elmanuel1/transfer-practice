@@ -58,7 +58,10 @@ It says what the sender pays and what the receiver gets.
   whole hold is released, also the fee. Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never
   changes.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
-  and the fee. After a `422` the quote can be sent again until it expires.
+  and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
+  new try needs a new quote.
+- After an error of the server, also `503`, the transfer can exist. Sending the same `quoteId` again says so. It is `PENDING` or
+  `SCHEDULED` while its money has not moved yet. That follows without a new request, or the transfer becomes `REJECTED`.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When a bank rejected or returned it with a reason, it has
 `"failure": {"code","description"}`.

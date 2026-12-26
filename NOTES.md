@@ -52,7 +52,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 | R9 | Ledger lists changes to posted, newest first; starting balance plus entries equals posted | asked |
 | R10 | R1 to R9 and R15 to R17 hold when requests arrive at the same moment | asked |
 | R11 | Data survives a restart, also a killed process | asked, the kill is assumed |
-| R12 | A key whose request failed is free: a retry runs again | assumed |
+| R12 | A key whose quote request failed is free: a retry runs again. A transfer that was refused for too little money stays `REJECTED` with `AM04`, and a new try needs a new quote | assumed |
 | R13 | A new `eventId` that repeats a past step (a second `SETTLED`) can never apply: `409` | assumed |
 | R14 | After an early `RETURNED`, only `SETTLED` can follow; `REJECTED` is `409` | assumed |
 | R15 | `POST /quotes` gives the fee, the rate and the received amount, and moves no money | asked |
@@ -127,7 +127,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. No app makes a new transfer wait yet. `transfer-service` and `scheduler` can read a row that waits, and `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
