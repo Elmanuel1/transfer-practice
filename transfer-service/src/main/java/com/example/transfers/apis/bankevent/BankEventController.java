@@ -2,6 +2,7 @@ package com.example.transfers.apis.bankevent;
 
 import com.example.transfers.services.bankevent.BankEventService;
 import jakarta.validation.Valid;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,6 @@ class BankEventController {
     }
 
     private void receive(BankEventRequest request) {
-        request.toEvent().ifPresent(events::receive);
+        request.toEvent().ifPresent(event -> events.receive(event, Instant.now()));
     }
 }

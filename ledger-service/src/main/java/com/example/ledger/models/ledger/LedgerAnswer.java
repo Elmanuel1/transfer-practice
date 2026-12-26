@@ -10,6 +10,12 @@ public sealed interface LedgerAnswer {
     /** Final, also when the money arrives later. */
     record Refused(RefusalReason reason) implements LedgerAnswer {}
 
+    /** Says that the ledger does not have the request, which can still arrive. */
+    record Missing() implements LedgerAnswer {}
+
+    /** Says that nobody knows, so the caller asks again. */
+    record Unanswered(Throwable cause) implements LedgerAnswer {}
+
     /** Nothing changed, and nothing is cached. */
     record Wrong(WrongRequestException cause) implements LedgerAnswer {}
 }

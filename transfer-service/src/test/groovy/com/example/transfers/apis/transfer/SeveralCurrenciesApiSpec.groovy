@@ -28,7 +28,9 @@ class SeveralCurrenciesApiSpec extends ApiSpecification {
         balances(account, 'USD') == [899, 899]
         balances(account, 'EUR') == [92, 92]
         get("/accounts/$account/ledger").body == [
-                [transferId: transfer.id, amount: -101, currency: 'USD'], [transferId: transfer.id, amount: 92, currency: 'EUR']]
+                [transferId: transfer.id, description: 'Fee', amount: -1, currency: 'USD'],
+                [transferId: transfer.id, description: 'Received', amount: 92, currency: 'EUR'],
+                [transferId: transfer.id, description: 'Sent', amount: -100, currency: 'USD']]
     }
 
     def "sending #sent to an account with #held, asked for #asked: #status, received #received"() {

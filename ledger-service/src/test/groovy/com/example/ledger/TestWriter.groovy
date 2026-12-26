@@ -6,6 +6,7 @@ import com.example.ledger.database.WriterConnection
 import com.example.ledger.database.WriterLock
 import com.example.ledger.models.accountbalance.CachedBalances
 import com.example.ledger.models.ledger.LedgerAnswer
+import com.example.ledger.models.ledger.LedgerQuestion
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.accountbalance.AccountBalanceService
 import com.example.ledger.services.ledger.LedgerService
@@ -38,7 +39,7 @@ class TestWriter implements AutoCloseable {
     }
 
     List<LedgerAnswer> save(List<LedgerRequest> requests) {
-        context.getBean(LedgerService).recordAll(lock, requests)
+        context.getBean(LedgerService).answerAll(lock, requests.collect { new LedgerQuestion.ToRecord(it) })
     }
 
     CachedBalances getCached() {

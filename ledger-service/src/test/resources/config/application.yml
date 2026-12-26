@@ -1,1 +1,2 @@
 spring.grpc.server.port: 0
+management.otlp.metrics.export.enabled: false

@@ -3,9 +3,16 @@ package com.example.transfers.repositories.transfer;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.TransferNotFoundException;
 import com.example.transfers.models.quote.QuoteRow;
+import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferRow;
+import com.example.transfers.models.transfer.WaitingTransfer;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +29,8 @@ class TransferRepositoryImpl implements TransferRepository {
     private static final String SELECT =
             """
             SELECT q.*, t.id AS transfer_id, t.quote_id, t.status, t.return_received, t.reason_code,
-                   t.exchange_rate AS used_exchange_rate, t.received_amount AS paid_amount
+                   t.exchange_rate AS used_exchange_rate, t.received_amount AS paid_amount,
+                   t.waiting_for, t.waiting_since
             FROM transfers t
             JOIN quotes q ON q.id = t.quote_id
             """;
@@ -54,9 +62,9 @@ class TransferRepositoryImpl implements TransferRepository {
         jdbc.sql(
                         """
                         INSERT INTO transfers (id, quote_id, status, return_received, reason_code, exchange_rate,
-                                               received_amount)
+                                               received_amount, waiting_for, waiting_since)
                         VALUES (:transferId, :quoteId, :status, :returnReceived, :reasonCode, :usedExchangeRate,
-                                :paidAmount)
+                                :paidAmount, :waitingFor, :waitingSince)
                         """)
                 .paramSource(TransferRow.from(transfer))
                 .update();
@@ -68,7 +76,8 @@ class TransferRepositoryImpl implements TransferRepository {
                         """
                         UPDATE transfers
                         SET status = :status, return_received = :returnReceived, reason_code = :reasonCode,
-                            exchange_rate = :usedExchangeRate, received_amount = :paidAmount
+                            exchange_rate = :usedExchangeRate, received_amount = :paidAmount,
+                            waiting_for = :waitingFor, waiting_since = :waitingSince
                         WHERE id = :transferId
                         """)
                 .paramSource(TransferRow.from(transfer))
@@ -81,12 +90,54 @@ class TransferRepositoryImpl implements TransferRepository {
                         """
                         SELECT t.id FROM transfers t
                         JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'SCHEDULED' AND q.payment_date <= :day
+                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
                         ORDER BY q.payment_date, t.id
                         """)
                 .param("day", day)
                 .query((row, rowNumber) -> row.getString("id"))
                 .list();
+    }
+
+    @Override
+    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
+        return jdbc.sql(
+                        """
+                        SELECT waiting_since FROM transfers
+                        WHERE waiting_for = :request
+                        ORDER BY waiting_since
+                        LIMIT 1
+                        """)
+                .param("request", request.name())
+                .query((row, rowNumber) ->
+                        row.getObject("waiting_since", OffsetDateTime.class).toInstant())
+                .optional();
+    }
+
+    @Override
+    public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
+        return jdbc.sql(SELECT + "WHERE t.waiting_for IS NOT NULL AND t.waiting_since < :since AND t.id > :afterId ORDER BY t.id LIMIT :size")
+                .param("since", since.atOffset(ZoneOffset.UTC))
+                .param("afterId", afterId)
+                .param("size", size)
+                .query((row, rowNumber) -> (WaitingTransfer) toTransfer(row, rowNumber))
+                .list();
+    }
+
+    @Override
+    public int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore) {
+        // The money of a scheduled transfer inside reaches its receiver with DELIVER, so that one is not only a result.
+        return jdbc.sql(
+                        """
+                        SELECT count(*) FROM transfers
+                        WHERE waiting_for = :request
+                          AND waiting_since < CASE WHEN waiting_for IN ('PAY', 'SEND') OR (waiting_for = 'DELIVER' AND status = 'SCHEDULED')
+                                                   THEN :takesMoneyBefore ELSE :recordsResultBefore END
+                        """)
+                .param("request", request.name())
+                .param("takesMoneyBefore", takesMoneyBefore.atOffset(ZoneOffset.UTC))
+                .param("recordsResultBefore", recordsResultBefore.atOffset(ZoneOffset.UTC))
+                .query(Integer.class)
+                .single();
     }
 
     private Transfer findOne(String sql, String id) {
@@ -96,8 +147,11 @@ class TransferRepositoryImpl implements TransferRepository {
     private Optional<Transfer> findOptional(String sql, String id) {
         return jdbc.sql(sql)
                 .param("id", id)
-                .query((row, rowNumber) -> TRANSFER.mapRow(row, rowNumber)
-                        .toTransfer(QUOTE.mapRow(row, rowNumber).toQuote()))
+                .query(TransferRepositoryImpl::toTransfer)
                 .optional();
+    }
+
+    private static Transfer toTransfer(ResultSet row, int rowNumber) throws SQLException {
+        return TRANSFER.mapRow(row, rowNumber).toTransfer(QUOTE.mapRow(row, rowNumber).toQuote());
     }
 }
