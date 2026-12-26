@@ -8,6 +8,7 @@ import com.example.ledger.services.ledger.LedgerService;
 import io.grpc.Status;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 /** Requests that are saved together. */
 @Slf4j
@@ -23,6 +24,8 @@ record RequestBatch(List<PendingRequest> all) {
     /** Each caller gets its answer, or a failed call. */
     void save(LedgerService ledger, WriterLock lock) {
         try {
+            // A save can fail for a moment, such as when a balance or its row is changed by someone else. Each attempt reads again
+            // what is recorded, so no payment is recorded twice.
             for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
                 saveUnanswered(all, ledger, lock);
             }
@@ -60,10 +63,12 @@ record RequestBatch(List<PendingRequest> all) {
             if (failed.getCause() instanceof Error error && !(error instanceof StackOverflowError)) {
                 throw error;
             }
+        } catch (WriterLockLostException lost) {
+            throw lost;
         } catch (RuntimeException failed) {
             log.warn("{} requests were not saved. The first is {}", waiting.size(), waiting.getFirst().request().clientId(), failed);
             if (!lock.isHeld()) {
-                throw new WriterLockLostException(failed);
+                throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
         }
     }
