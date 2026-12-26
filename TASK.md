@@ -76,9 +76,11 @@ It says what the sender pays and what the receiver gets.
   accepted.
 - `200` when the event is accepted. The status and the balance change a moment later, both at once. A repeated event is `200` and changes nothing. The same `eventId` for another
   transfer or type is `409`.
-- A `RETURNED` that arrives before its `SETTLED` is accepted with `200` and takes effect once `SETTLED` arrives.
+- A `RETURNED` that arrives before its `SETTLED` is accepted with `200` and takes effect once `SETTLED` arrives:
+  the transfer is `SETTLED` for a moment, and then `RETURNED`.
 - `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. Also `409` for one that comes before the money
-  is held. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer.
+  of a payment of today is held. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer, and for a
+  scheduled one that was not sent to the bank yet.
 
 Each bank has its own format. `POST /bank-events` is the partner bank. `POST /bank-events/north` is North Bank, with
 body `{"notificationId","payment":{"reference","status","reasonCode"}}`, where the reference is our transfer id.

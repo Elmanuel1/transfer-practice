@@ -82,6 +82,7 @@ class BankTransferSpec extends Specification {
 
         then:
         after == next
+        (after instanceof WaitingTransfer ? after.request().name() : 'nothing') == request
         after.status() == before.status()
 
         where:

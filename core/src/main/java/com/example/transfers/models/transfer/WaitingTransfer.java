@@ -22,7 +22,8 @@ public sealed interface WaitingTransfer extends Transfer
 
     @Override
     default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-        throw new BankEventNotApplicableException(id(), status() + " and waits for " + request(), event.name());
+        String received = returnReceived() ? " with a return received" : "";
+        throw new BankEventNotApplicableException(id(), status() + received + " and waits for " + request(), event.name());
     }
 
     /** The payment date came, and the money stays with us. The price can be a new one of that day. */

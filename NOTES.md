@@ -48,7 +48,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 | R5 | `SETTLED` lowers posted, `REJECTED` releases the hold, `RETURNED` credits the money again | asked |
 | R6 | A repeated `eventId` is `200` and changes nothing | asked |
 | R7 | `RETURNED` before `SETTLED` is `200` and takes effect once `SETTLED` arrives | asked |
-| R8 | `409` for an event that can never apply, or that comes before the money is held, `404` for an unknown transfer | asked |
+| R8 | `409` for an event that can never apply, or that comes before the money of a payment of today is held, `404` for an unknown transfer | asked |
 | R9 | Ledger lists changes to posted, newest first; starting balance plus entries equals posted | asked |
 | R10 | R1 to R9 and R15 to R17 hold when requests arrive at the same moment | asked |
 | R11 | Data survives a restart, also a killed process | asked, the kill is assumed |
@@ -118,7 +118,8 @@ R10); the services pass its `tx` along.
 - `exception`: one class per failure, and the handler that maps them to HTTP.
 - Next likely requirement, a new event type: one enum value, a `switch` case the compiler demands for each state that
   accepts events, and one method on the state it is legal from. A new kind of movement also needs a
-  `LedgerTransactionKind`, a case in `AccountBalance.afterAll` and a migration.
+  `WaitingTransfer` that records it, a `LedgerRequest` with its case in `TransferRow.toTransfer`, a `LedgerTransactionKind`, a case in
+  `AccountBalance.afterAll`, and a migration for the checks on `waiting_for` and `kind`.
 
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `balances(account_id + currency primary key,
 starting_balance, posted_balance, held_amount)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
@@ -127,7 +128,7 @@ fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id uniqu
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
 `ledger_transactions(id, transfer_id, kind, resolves_id)`,
 `ledger_entries(id, ledger_transaction_id, account_id, amount, currency)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then moves its money. When that fails, `transfer-consumer` carries it out. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used. A customer's account has a user and no currency. An account
 of our own has a currency and no user. The rules that span two tables, such as that a settlement belongs to the hold of
@@ -183,7 +184,8 @@ most seven rows. All movements of one request go in one batch per table, with on
 | `Rejected`, `Returned` | the same name | refused | refused | refused |
 
 Until then the transfer keeps its status and waits: with `Deliver` after `SETTLED`, and with `Return` after `REJECTED`, or after `RETURNED` on a
-`Settled`. A `ReturnedEarly` that settles waits for both, one after the other. Only a `ReturnedEarly` waits for nothing at first, because its money stays held.
+`Settled`. A `ReturnedEarly` that settles waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second. A `Pending`
+that becomes `ReturnedEarly` waits for nothing, because its money stays held.
 
 **Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
 status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs

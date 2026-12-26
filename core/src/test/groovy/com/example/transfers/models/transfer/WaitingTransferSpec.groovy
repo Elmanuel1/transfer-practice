@@ -186,6 +186,15 @@ class WaitingTransferSpec extends Specification {
                 : name == 'PENDING SEND' ? BankEventTooEarlyException : BankEventNotApplicableException
     }
 
+    def "a refused event says that a return was received already"() {
+        when:
+        WAITING['PENDING DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
+
+        then:
+        def refused = thrown(BankEventNotApplicableException)
+        refused.message == 'Transfer tr is PENDING with a return received and waits for DELIVER, so RETURNED can never apply'
+    }
+
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {
         Samples.quote(Samples.order('acc', 100, receiver, EUR, LocalDate.of(2026, 1, 4), limit), QUOTED, bank)
     }

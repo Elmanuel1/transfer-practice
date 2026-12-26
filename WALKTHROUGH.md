@@ -229,7 +229,8 @@ Listening to banks is another job than making transfers. `BankEventService` deci
 `TransferService` saves the new state in the same transaction. It moves the money later, when `transfer-consumer` asks for it.
 
 **Why is the event id saved in the same transaction as its effect?**
-Its effect is what the transfer waits for. Saved before, a crash loses that, and the bank's retry is skipped. Saved after, the retry could come a second time.
+Its effect is what the transfer waits for. Saved before, a crash loses that, and the bank's retry is skipped. Saved after, a crash in between leaves the
+transfer waiting and the event unknown. The bank's retry then gets `409` and an error in the log, although nothing is wrong.
 
 **Why look for the event id first, when the constraint refuses it anyway?**
 A repeat must answer `200`, and after a failed insert PostgreSQL refuses every other statement of the transaction. The
@@ -238,7 +239,8 @@ transfers at one moment gets past it. The constraint then stops the second one, 
 
 **A `RETURNED` comes first. Where does it wait?**
 The transfer becomes `ReturnedEarly`, stored as `PENDING` with `return_received`. The hold stays. After `SETTLED`
-the transfer waits with `Deliver`, which records a `POST`, and then with `Return`, which records a `REVERSE`. So the ledger shows the money going out and coming back.
+the transfer waits with `Deliver`, which records a `POST`, and then with `Return`, which records a `REVERSE`. In between it is `SETTLED`.
+So the ledger shows the money going out and coming back.
 
 **Why is `REJECTED` refused after an early `RETURNED`?**
 Only settled money can come back, so the return proves the bank settled the transfer.
@@ -288,9 +290,10 @@ change.
 **A bank reports something new that no state handles. What changes?**
 If it means the same as an event we have, only that bank's `toEvent` changes. If not, add it to `BankEventType`. The
 `switch` in `BankTransfer.apply` stops compiling until each state that accepts events has a case for it. Write the
-method on the states it is legal from, and a new state if it needs one. If it only releases the hold, it returns
-a `WaitingTransfer.Return`, and the services, tables and controller stay as they are. If it moves money in a new way, it
-needs a new `LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a migration for the check on `kind`.
+method on the states it is legal from, and a new state if it needs one. If it releases the hold and the
+transfer may end as `REJECTED`, it returns a `WaitingTransfer.Return`, and the services, tables and controller stay as they are. If it moves money in a
+new way, it needs a `WaitingTransfer` whose `recorded` has the new movement, a `LedgerRequest` with its case in `TransferRow.toTransfer`, a new
+`LedgerTransactionKind`, a case in `AccountBalance.afterAll`, and a migration for the checks on `waiting_for` and `kind`.
 
 **Add a daily limit per account. Where?**
 The rule is a new method on `AccountBalance`, given the day's total and the new amount, with the limit as a column on
