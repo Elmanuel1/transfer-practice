@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Runs Debezium between PostgreSQL and Kafka, and breaks each of them. Fails when a transfer that waits is not told to Kafka,
+# or when the ledger does not have each payment once at the end. Needs Linux, Docker and Java 25.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+KAFKA=apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+FIRST=debezium-test-postgres
+SECOND=debezium-test-standby
+BROKER=debezium-test-kafka
+DEBEZIUM=debezium-test
+FIRST_PORT=55432
+SECOND_PORT=55433
+TOPIC=transfers.public.transfers
+HEARTBEATS=__debezium-heartbeat.transfers
+OUT=$PWD/build/debezium
+app=
+
+# The server that takes writes.
+SERVER=$FIRST
+PORT=$FIRST_PORT
+
+fail() { echo "FAILED: $*" >&2; exit 1; }
+sql_on() { docker exec -i "$1" psql -h 127.0.0.1 -p "$2" -U postgres -d transfers -v ON_ERROR_STOP=1 -qtA "${@:3}"; }
+sql() { sql_on "$SERVER" "$PORT" "$@"; }
+standby() { sql_on "$SECOND" "$SECOND_PORT" "$@"; }
+is_true() { [ "$(sql -c "$1")" = t ]; }
+is_true_on_standby() { [ "$(standby -c "$1")" = t ]; }
+until_true() { for _ in $(seq 300); do "$@" > /dev/null 2>&1 && return; sleep 0.3; done; fail "waited too long for: $*"; }
+set_on_server() { sql -c "ALTER SYSTEM SET $1" -c 'SELECT pg_reload_conf()' > /dev/null; }
+case_is() { echo "--- $*"; }
+
+stop_all() {
+    status=$?
+    [ "$status" = 0 ] || { docker logs "$DEBEZIUM" 2>&1 | tail -n 60; tail -n 60 "$OUT"/*.log; } || true
+    [ -z "$app" ] || kill "$app" 2> /dev/null || true
+    docker rm -fv "$DEBEZIUM" "$BROKER" "$FIRST" "$SECOND" > /dev/null 2>&1 || true
+    docker volume rm "$SECOND" > /dev/null 2>&1 || true
+}
+trap stop_all EXIT
+
+start_debezium() { # [setting=value of its own...]
+    docker rm -f "$DEBEZIUM" > /dev/null 2>&1 || true
+    docker run -d --name "$DEBEZIUM" --network host --memory 1g -e DATABASE_HOST=127.0.0.1 -e DATABASE_PORT="$PORT" \
+        -e DATABASE_USER=debezium -e DATABASE_PASSWORD=not-asked-for -e DATABASE_SSLMODE=disable \
+        -e KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 -e JAVA_OPTS="-Xmx512m ${*/#/-D}" debezium > /dev/null
+}
+run_debezium() { start_debezium "$@"; until_true slot_is_used; }
+slot_is_used() { is_true "SELECT active FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"; }
+until_debezium_fails() {
+    until_true is_stopped
+    [ "$(docker inspect -f '{{.State.ExitCode}}' "$DEBEZIUM")" = 1 ] || fail 'Debezium stopped without an error'
+}
+is_stopped() { [ "$(docker inspect -f '{{.State.Running}}' "$DEBEZIUM")" = false ]; }
+
+make_topic() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:59092 --create --topic "$1" --partitions 1 > /dev/null; }
+messages() { # <id>
+    docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic "$TOPIC" --from-beginning \
+        --timeout-ms 3000 2> /dev/null | grep "\"$1\"" || true
+}
+was_told() { [ -n "$(messages "$1")" ]; }
+
+save() { # <id of a payment that waits>
+    sql -v id="$1" > /dev/null <<'SQL'
+INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_account_id, received_currency,
+    payment_date, omitted_fields, fee, exchange_rate, received_amount, expires_at)
+VALUES (:'id', :'id', 'acc_1', 1, 'USD', 'acc_2', 'USD', CURRENT_DATE, '', 0, 1, 1, now());
+INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount, waiting_for, waiting_since)
+VALUES (:'id', :'id', 'PENDING', FALSE, 1, 1, 'PAY', now() - INTERVAL '1 minute');
+SQL
+}
+save_again() { sql -c "UPDATE transfers SET waiting_for = waiting_for WHERE id = '$1'"; }
+# About 60 MB of log, from a database that Debezium does not read.
+fill_the_log() {
+    docker exec "$SERVER" psql -h 127.0.0.1 -p "$PORT" -U postgres -d busy -v ON_ERROR_STOP=1 -qc \
+        "DROP TABLE IF EXISTS noise; CREATE TABLE noise AS SELECT repeat(md5(n::text), 10) FROM generate_series(1, 150000) n" -c CHECKPOINT
+}
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+./gradlew --quiet :transfer-consumer:bootJar
+docker build --quiet -t transfer-migrations -f flyway/Dockerfile flyway/transfers > /dev/null
+docker build --quiet -t debezium debezium > /dev/null
+
+docker run -d --name "$FIRST" --network host --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=transfers "$POSTGRES" \
+    -p "$FIRST_PORT" -c listen_addresses=127.0.0.1 -c wal_level=logical > /dev/null
+until_true sql -c 'SELECT 1'
+docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$FIRST_PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
+sql < core/src/testFixtures/resources/db/testdata/V1000__add_test_customers.sql
+sql -c 'CREATE DATABASE busy' -c 'CREATE ROLE debezium LOGIN REPLICATION' -c 'GRANT SELECT (id, waiting_for) ON transfers TO debezium'
+docker exec "$FIRST" sed -i '1i host replication debezium all reject' /var/lib/postgresql/data/pg_hba.conf
+sql -c 'SELECT pg_reload_conf()' > /dev/null
+
+docker run -d --name "$BROKER" --network host --memory 1g -e KAFKA_HEAP_OPTS=-Xmx512m -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+    -e KAFKA_LISTENERS=PLAINTEXT://127.0.0.1:59092,CONTROLLER://127.0.0.1:59093 -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:59092 \
+    -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+    -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:59093 -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+    -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false "$KAFKA" > /dev/null
+until_true make_topic "$HEARTBEATS"
+make_topic "$TOPIC"
+run_debezium
+curl -fsS --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/q/health/ready > /dev/null
+
+case_is 'the user of Debezium cannot copy the whole server'
+copied=$(docker exec "$FIRST" pg_basebackup -h 127.0.0.1 -p "$FIRST_PORT" -U debezium -D /tmp/copy 2>&1) && fail 'it copied the server'
+grep -q 'pg_hba.conf rejects' <<< "$copied" || fail "it was refused for another reason: $copied"
+
+case_is 'each saved row is a message with two columns'
+save columns
+save_again columns
+sql -c "UPDATE transfers SET reason_code = NULL WHERE id = 'columns'"
+until_true was_told columns
+sleep 2
+[ "$(messages columns)" = "$(printf '{"id":"columns","waiting_for":"PAY"}\n%.0s' 1 2 3)" ] || fail "the messages are: $(messages columns)"
+
+case_is 'a row that is saved while Debezium is dead'
+docker kill "$DEBEZIUM" > /dev/null
+save dead
+run_debezium
+until_true was_told dead
+
+case_is 'a row that is saved while Kafka is away for 25 seconds'
+docker stop "$BROKER" > /dev/null
+save short
+sleep 25
+docker start "$BROKER" > /dev/null
+until_true was_told short
+! is_stopped || fail 'Debezium needed a restart'
+
+case_is 'a row that is saved while Kafka is away for longer than the producer waits'
+run_debezium debezium.sink.kafka.producer.delivery.timeout.ms=6000 debezium.sink.kafka.producer.request.timeout.ms=3000
+docker stop "$BROKER" > /dev/null
+save long
+until_debezium_fails
+docker start "$BROKER" > /dev/null
+run_debezium
+until_true was_told long
+
+case_is 'the slot moves on while only another database is busy'
+fill_the_log
+busy_until=$(sql -c 'SELECT pg_current_wal_lsn()')
+moved_on="SELECT restart_lsn >= '$busy_until' FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
+until_true is_true "$moved_on"
+
+case_is 'without its setting the slot stays behind'
+run_debezium debezium.source.lsn.flush.mode=connector
+fill_the_log
+busy_until=$(sql -c 'SELECT pg_current_wal_lsn()')
+sleep 45
+! is_true "SELECT restart_lsn >= '$busy_until' FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'" || fail 'the setting changes nothing'
+
+case_is 'a slot that is lost, and made again'
+docker stop "$DEBEZIUM" > /dev/null
+set_on_server "max_slot_wal_keep_size = '32MB'"
+save lost
+fill_the_log
+fill_the_log
+until_true is_true "SELECT wal_status = 'lost' FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
+start_debezium
+until_debezium_fails
+docker logs "$DEBEZIUM" 2>&1 | grep -q 'has been invalidated' || fail 'Debezium does not say that its slot is lost'
+sql -c "SELECT pg_drop_replication_slot('waiting_transfers')" > /dev/null
+run_debezium
+save after_lost
+until_true was_told after_lost
+! was_told lost || fail 'the lost slot had the row after all'
+save_again lost
+until_true was_told lost
+set_on_server 'max_slot_wal_keep_size = -1'
+
+case_is 'a standby that takes over has the slot'
+sql -c "SELECT pg_create_physical_replication_slot('standby', true)" > /dev/null
+docker run --rm --user postgres --network host -v "$SECOND:/var/lib/postgresql/data" "$POSTGRES" \
+    pg_basebackup -d "host=127.0.0.1 port=$FIRST_PORT user=postgres dbname=transfers" -S standby -D /var/lib/postgresql/data --write-recovery-conf --checkpoint=fast
+docker run -d --name "$SECOND" --network host --memory 1g -v "$SECOND:/var/lib/postgresql/data" "$POSTGRES" -p "$SECOND_PORT" \
+    -c listen_addresses=127.0.0.1 -c wal_level=logical -c hot_standby_feedback=on -c sync_replication_slots=on > /dev/null
+set_on_server "synchronized_standby_slots = 'standby'"
+save before_takeover
+until_true was_told before_takeover
+until_true is_true_on_standby "SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
+docker stop "$DEBEZIUM" > /dev/null
+save during_takeover
+until_true is_true_on_standby "SELECT count(*) = 1 FROM transfers WHERE id = 'during_takeover'"
+docker kill "$FIRST" > /dev/null
+SERVER=$SECOND
+PORT=$SECOND_PORT
+sql -c 'SELECT pg_promote()' > /dev/null
+run_debezium
+until_true was_told during_takeover
+
+case_is 'each transfer that waits is paid once'
+SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" SPRING_DATASOURCE_USERNAME=postgres SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 \
+    java -Xmx512m -jar "$(ls transfer-consumer/build/libs/transfer-consumer-*[0-9].jar)" --retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 \
+    --management.otlp.metrics.export.enabled=false > "$OUT/transfer-consumer.log" 2>&1 &
+app=$!
+save paid_at_once
+until_true is_true "SELECT count(*) = 9 AND bool_and(status = 'COMPLETED' AND waiting_for IS NULL) FROM transfers"
+is_true 'SELECT count(*) = 9 AND count(DISTINCT transfer_id) = 9 FROM ledger_transactions' || fail 'the ledger does not have each payment once'
+is_true "SELECT posted_balance = 59 FROM balances WHERE account_id = 'acc_2' AND currency = 'USD'" || fail 'the receiver has another balance'
+echo 'All cases passed'
