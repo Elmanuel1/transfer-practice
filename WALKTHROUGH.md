@@ -201,7 +201,7 @@ waiting, then asks the ledger, and then saves the answer. When the app stops in 
 
 **The ledger does not answer. What does the customer get?**
 `201` with the transfer, `IN_PROGRESS` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. Our own row says `PENDING`, because nobody
-confirmed the money yet. `transfer-consumer` asks again, and the transfer then goes on, or
+confirmed the money yet, or `SCHEDULED` for a later day. `transfer-consumer` asks again, and the transfer then goes on, or
 becomes `REJECTED`. An account or a quote gets `503`, because it needs the balances to answer.
 
 **The ledger answers with an error. Why does Kafka not send the message again?**
@@ -211,7 +211,7 @@ person has solved the cause. Until then each try writes the `ERROR` again. A new
 
 **Nobody gets an answer from the ledger for a long time. What becomes of the transfer?**
 A job of `scheduler` asks every 5 minutes what the ledger has for each request that has waited for 5. When the ledger recorded the payment and only the answer got lost, the
-transfer moves on. After 15 minutes that is too late for a payment that a bank has to send: its money goes back, and the transfer is `REJECTED`. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
+transfer moves on. After 15 minutes that is too late for a payment that a bank has to send today: its money goes back, and the transfer is `REJECTED`. One for a later day stays `SCHEDULED`. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
 `REJECTED`. Only looking is not enough: the first call could still arrive after the look, and take money for a transfer that we reported as rejected.
 
 **A bank reports a return while the ledger is being asked. Is it lost?**
