@@ -11,7 +11,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 
 ```bash
 ./gradlew :transfer-service:bootRun   # the API
-./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
+./gradlew :scheduler:bootRun          # sends scheduled transfers on their day, and asks the ledger about late ones
 ./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs Kafka, see NOTES.md
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
@@ -192,7 +192,7 @@ transfer that is saved and what it waits for to the topic `transfers.public.tran
 Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. The
 money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
-not sent.
+not sent until the job below saves it again.
 
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. A job in
 `scheduler` then asks the ledger every 5 minutes what became of each request that has waited for 5, until there is a final answer. When the ledger does not
