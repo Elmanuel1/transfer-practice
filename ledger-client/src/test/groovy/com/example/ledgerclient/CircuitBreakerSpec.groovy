@@ -1,0 +1,299 @@
+package com.example.ledgerclient
+
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.example.ledger.generated.*
+import com.example.ledgerclient.config.LedgerClientConfig
+import com.example.ledgerclient.exception.LedgerReadFailedException
+import com.example.ledgerclient.exception.LedgerUnavailableException
+import com.example.ledgerclient.models.ledger.LedgerAnswer
+import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.google.common.base.Throwables
+import com.google.protobuf.Timestamp
+import io.grpc.Status
+import org.slf4j.LoggerFactory
+import org.springframework.boot.context.properties.bind.validation.BindValidationException
+import spock.lang.AutoCleanup
+import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+
+class CircuitBreakerSpec extends Specification {
+
+    // A little longer than the wait of the writer's breaker.
+    static final int WAIT = 2100
+    static final LedgerRequest BACK = new LedgerRequest.Return(false)
+    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
+    static final LedgerAnswer DOWN = new LedgerAnswer.NoAnswer('UNAVAILABLE')
+    static final LedgerAnswer NOT_CALLED = new LedgerAnswer.NoAnswer('BREAKER_OPEN')
+
+    @AutoCleanup
+    FakeLedger instance = new FakeLedger()
+    @AutoCleanup
+    TestCaller ledger = TestCaller.patient(instance.port, '--ledger.client.breaker.writer-wait=2s')
+    ListAppender<ILoggingEvent> log = new ListAppender<>()
+
+    def setup() {
+        log.start()
+        logger().addAppender(log)
+    }
+
+    def cleanup() {
+        logger().detachAppender(log)
+    }
+
+    def "a ledger that is down is called no more, is tested with 3 calls, and is called again when it is back"() {
+        given: "10 of the last 20 calls get an answer"
+        assert (1..10).every { record() == RECORDED }
+
+        when:
+        instance.failure = Status.UNAVAILABLE
+
+        then: "the 20th call opens it, and the next ones are not made"
+        (1..10).every { record() == DOWN }
+        (1..5).every { record() == NOT_CALLED }
+        instance.received.size() == 20
+        isOpen('writer')
+
+        when: "the wait is over, and the ledger is still down"
+        sleep(WAIT)
+
+        then:
+        [record(), record(), record(), record()] == [DOWN, DOWN, DOWN, NOT_CALLED]
+        instance.received.size() == 23
+        isOpen('writer')
+
+        when: "it is back"
+        sleep(WAIT)
+        instance.failure = null
+
+        then:
+        (1..30).every { record() == RECORDED }
+        !isOpen('writer')
+
+        and: "the first opening and the closing have one line each, and each call is counted"
+        log.list.collect { [it.level.toString(), it.formattedMessage] } == [
+                ['WARN', 'This app stops calling the ledger (writer): at least 50% of the last 20 calls got no answer'],
+                ['INFO', 'This app calls the ledger again (writer)']]
+        calls('Record') == [recorded: 40, refused: 0, error: 0, no_answer: 13, breaker_open: 6]
+    }
+
+    def "only 3 of many calls at the same time test the ledger"() {
+        given:
+        instance.failure = Status.UNAVAILABLE
+        20.times { record() }
+        sleep(WAIT)
+        instance.failure = null
+        instance.received.clear()
+        instance.gate = new CountDownLatch(1)
+
+        when: "the 3 get their answer only after the other 9"
+        def answers = (1..12).collect { CompletableFuture.supplyAsync({ record() }, { Thread.startVirtualThread(it) }) }
+        new PollingConditions(timeout: 8).eventually { assert answers.count { it.done } == 9 }
+        instance.gate.countDown()
+
+        then:
+        answers*.get().count(RECORDED) == 3
+        answers*.get().count(NOT_CALLED) == 9
+        instance.received.size() == 3
+    }
+
+    def "a test call that ends with an Error of Java does not count, and the next call is the test in its place"() {
+        given:
+        instance.failure = Status.UNAVAILABLE
+        20.times { record() }
+        instance.failure = null
+        sleep(WAIT)
+        ledger.crashes(true)
+
+        when:
+        def failures = (1..5).collect { failure { record() } }
+
+        then:
+        failures.every { it instanceof StackOverflowError }
+        isOpen('writer')
+
+        when:
+        ledger.crashes(false)
+
+        then:
+        (1..5).every { record() == RECORDED }
+        !isOpen('writer')
+    }
+
+    def "a failure from before the call says nothing about the ledger"() {
+        given:
+        instance.failure = Status.UNAVAILABLE
+        20.times { failure { ledger.findBalances('acc_a') } }
+
+        expect:
+        (1..30).every { failure { ledger.findBalancesWithPosted(null) } instanceof NullPointerException }
+        (1..20).every { failure { ledger.findBalancesWithPosted('acc_a') } instanceof LedgerUnavailableException }
+        isOpen('posted_balance')
+        instance.received.size() == 40
+    }
+
+    def "a read with #unknown is an answer that this app cannot read"() {
+        given:
+        instance.answer = answer
+
+        expect:
+        (1..20).every { failure { ledger."$read"('acc_a', *more) } instanceof LedgerReadFailedException }
+        !isOpen('reader')
+        calls(call) == [answered: 0, error: 20, no_answer: 0, breaker_open: 0]
+
+        where:
+        unknown              | read           | more | call           | answer
+        'an unknown currency' | 'findBalances' | []   | 'FindBalances' | FindBalancesResponse.newBuilder().addBalances(Balance.newBuilder().setCurrency('XXX').setAmount('1.00')).build()
+        'a time out of range' | 'findEntries'  | [0]  | 'FindEntries'  | FindEntriesResponse.newBuilder().addEntries(Entry.newBuilder().setTime(Timestamp.newBuilder().setSeconds(Long.MAX_VALUE)).setCredit('1.00').setCurrency('USD')).build()
+    }
+
+    def "a server at the address that speaks only HTTP/1 is no answer"() {
+        given:
+        def web = new ServerSocket(0)
+        Thread.startVirtualThread {
+            while (!web.closed) {
+                web.accept().withCloseable { it.outputStream << 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n' }
+            }
+        }
+        def caller = TestCaller.patient(web.localPort)
+
+        expect:
+        (1..20).every { failure { caller.findBalances('acc_a') } instanceof LedgerUnavailableException }
+
+        cleanup:
+        caller.close()
+        web.close()
+    }
+
+    def "the app does not start with a #limit of #value"() {
+        when:
+        TestCaller.patient(instance.port, "--ledger.client.breaker.$limit=$value")
+
+        then:
+        def refused = thrown(Exception)
+        Throwables.getRootCause(refused) instanceof BindValidationException
+
+        where:
+        limit             | value
+        'calls'           | '0'
+        'failure-percent' | '0'
+        'failure-percent' | '101'
+        'test-calls'      | '0'
+        'writer-wait'     | '10ms'
+        'writer-wait'     | '1h'
+        'reader-wait'     | '10'
+        'reader-wait'     | '1h'
+        'reader-wait'     | ''
+    }
+
+    def "a #outcome is an answer, so it does not open the breaker"() {
+        given:
+        instance.answer = RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(outcome).setReason(reason)).build()
+
+        expect:
+        (1..40).every { record() == expected }
+        instance.received.size() == 40
+        !isOpen('writer')
+        calls('Record')[result] == 40
+
+        where:
+        outcome                 | reason                           | expected                                                            | result
+        Outcome.OUTCOME_REFUSED | Reason.REASON_INSUFFICIENT_FUNDS | new LedgerAnswer.Refused(LedgerAnswer.Reason.INSUFFICIENT_FUNDS) | 'refused'
+        Outcome.OUTCOME_ERROR   | Reason.REASON_INVALID_REQUEST    | new LedgerAnswer.Error('REASON_INVALID_REQUEST')                    | 'error'
+    }
+
+    def "an open breaker of #open leaves the others closed"() {
+        given:
+        instance.failure = Status.RESOURCE_EXHAUSTED
+        20.times { failure { ledger."$read"('acc_a') } }
+        instance.received.clear()
+
+        when:
+        instance.failure = null
+
+        then:
+        record() == RECORDED
+        isOpen(open)
+        !isOpen(closed)
+
+        when:
+        instance.answer = FindBalancesResponse.defaultInstance
+
+        then:
+        ledger."$otherRead"('acc_a') == []
+        failure { ledger."$read"('acc_a') } instanceof LedgerUnavailableException
+        instance.received.size() == 2
+        calls(call) == [answered: 0, error: 0, no_answer: 20, breaker_open: 1]
+        calls(otherCall) == [answered: 1, error: 0, no_answer: 0, breaker_open: 0]
+
+        where:
+        open             | read                     | call                 | closed           | otherRead                | otherCall
+        'reader'         | 'findBalances'           | 'FindBalances'       | 'posted_balance' | 'findBalancesWithPosted' | 'FindPostedBalances'
+        'posted_balance' | 'findBalancesWithPosted' | 'FindPostedBalances' | 'reader'         | 'findBalances'           | 'FindBalances'
+    }
+
+    def "the breaker of the reader waits longer than that of the writer"() {
+        given:
+        instance.failure = Status.UNAVAILABLE
+        20.times {
+            record()
+            failure { ledger.findEntries('acc_a', 0) }
+        }
+        instance.failure = null
+
+        when:
+        sleep(WAIT)
+
+        then:
+        record() == RECORDED
+
+        when:
+        ledger.findEntries('acc_a', 0)
+
+        then:
+        thrown(LedgerUnavailableException)
+        calls('FindEntries') == [answered: 0, error: 0, no_answer: 20, breaker_open: 1]
+    }
+
+    def "a read that the ledger answers with #status does not open the breaker"() {
+        given:
+        instance.failure = status
+
+        expect:
+        (1..40).every { failure { ledger.findBalances('wrong') } instanceof LedgerReadFailedException }
+        !isOpen('reader')
+        calls('FindBalances') == [answered: 0, error: 40, no_answer: 0, breaker_open: 0]
+
+        where:
+        status << [Status.INVALID_ARGUMENT, Status.INTERNAL]
+    }
+
+    private LedgerAnswer record() {
+        ledger.record('tr_1', BACK)
+    }
+
+    private boolean isOpen(String target) {
+        ledger.metrics.get('ledger.breaker.open').tag('target', target).gauge().value() == 1
+    }
+
+    private Map<String, Integer> calls(String call) {
+        ledger.metrics.get('ledger.calls').tag('call', call).counters().collectEntries { [it.id.getTag('result'), it.count() as int] }
+    }
+
+    private static Throwable failure(Closure call) {
+        try {
+            call()
+            null
+        } catch (Throwable thrown) {
+            thrown
+        }
+    }
+
+    private static Logger logger() {
+        LoggerFactory.getLogger(LedgerClientConfig) as Logger
+    }
+}

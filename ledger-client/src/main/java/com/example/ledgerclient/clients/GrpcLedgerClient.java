@@ -5,12 +5,16 @@ import com.example.ledger.generated.FindEntriesRequest;
 import com.example.ledger.generated.LedgerGrpc.LedgerBlockingStub;
 import com.example.ledger.generated.LedgerReaderGrpc.LedgerReaderBlockingStub;
 import com.example.ledger.generated.RecordRequest;
+import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
+import io.grpc.Status;
+import io.grpc.Status.Code;
 import io.grpc.StatusRuntimeException;
+import java.time.DateTimeException;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -61,7 +65,16 @@ public class GrpcLedgerClient implements LedgerClient {
         try {
             return call.get();
         } catch (StatusRuntimeException failed) {
+            Status status = failed.getStatus();
+            // The ledger's own INTERNAL has no cause. One with a cause comes from gRPC, such as for a server that speaks HTTP/1.
+            boolean brokenLedger = status.getCode() == Code.INTERNAL && status.getCause() == null;
+            if (brokenLedger || status.getCode() == Code.INVALID_ARGUMENT) {
+                throw new LedgerReadFailedException(failed);
+            }
             throw new LedgerUnavailableException(failed);
+        } catch (IllegalArgumentException | DateTimeException unreadable) {
+            // Such as a currency that only a newer ledger knows.
+            throw new LedgerReadFailedException(unreadable);
         }
     }
 }
