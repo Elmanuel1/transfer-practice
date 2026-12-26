@@ -62,8 +62,8 @@ It says what the sender pays and what the receiver gets.
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
 - `201` also when the ledger does not answer in time. The transfer is then `PENDING` or `SCHEDULED`, and its money may not have moved yet. The
-  service asks again by itself for up to 4 minutes, and the transfer can still become `REJECTED`, with `failure` code `AM04`, or `AB03` when
-  it was given up. After that a person has to act.
+  service keeps asking by itself until there is a final answer. The transfer can still become `REJECTED`: with `failure` code `AM04` when the
+  balance was too small, or `AB03` when its money had not moved after about 15 minutes.
 - After an error of the server the transfer can exist too. Sending the same `quoteId` again says so.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has

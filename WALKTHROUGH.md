@@ -203,9 +203,10 @@ waiting, then asks the ledger, and then saves the answer. When the app stops in 
 `201` with the transfer, `PENDING` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. `transfer-consumer` asks again, and the transfer then goes on, or
 becomes `REJECTED`. An account or a quote gets `503`, because it needs the balances to answer.
 
-**The ledger answers with an error. Why does its message not come again?**
-The ledger gives a repeat the same answer. Only a new transfer is asked for twice: once by the call of the customer, and once by `transfer-consumer`. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
-is lost, and the `ERROR` in the log calls a person.
+**The ledger answers with an error. Why does Kafka not send the message again?**
+The ledger gives a repeat the same answer. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
+is lost, and the `ERROR` in the log calls a person. The job below sends the request again every 5 minutes while the ledger does not have it, so the transfer goes on once a
+person has solved the cause. Until then each try writes the `ERROR` again. A new transfer does not wait that long: the job closes it after 15 minutes.
 
 **Nobody gets an answer from the ledger for a long time. What becomes of the transfer?**
 A job of `scheduler` asks every 5 minutes what the ledger has for each request that has waited for 5. When the ledger recorded the payment and only the answer got lost, the
