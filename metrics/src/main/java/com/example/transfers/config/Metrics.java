@@ -1,8 +1,11 @@
 package com.example.transfers.config;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.TimeGauge;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
@@ -25,13 +28,29 @@ public class Metrics {
         return Counter.builder(name).description(description).tags(tags).register(registry);
     }
 
-    /** Sends the time since that moment, in milliseconds. The moment is read again each time. */
-    public void age(String name, String description, Supplier<Instant> since) {
+    /** Times something, with a histogram whose limits are settings of the app. */
+    public Timer timer(String name, String description, String... tags) {
+        return Timer.builder(name).description(description).tags(tags).register(registry);
+    }
+
+    /** Collects sizes, with a histogram whose limits are settings of the app. */
+    public DistributionSummary distribution(String name, String description) {
+        return DistributionSummary.builder(name).description(description).register(registry);
+    }
+
+    /** Sends a value that goes up and down, which is read again each time. */
+    public void value(String name, String description, Supplier<Number> value, String... tags) {
+        Gauge.builder(name, value).description(description).tags(tags).register(registry);
+    }
+
+    /** Sends the time since a moment, which is read again each time. A moment in the future, by the clock of another app, is 0. */
+    public void age(String name, String description, Supplier<Instant> since, String... tags) {
         TimeGauge.builder(
                         name,
-                        () -> Duration.between(since.get(), Instant.now()).toMillis(),
+                        () -> Math.max(0, Duration.between(since.get(), Instant.now()).toMillis()),
                         TimeUnit.MILLISECONDS)
                 .description(description)
+                .tags(tags)
                 .register(registry);
     }
 }

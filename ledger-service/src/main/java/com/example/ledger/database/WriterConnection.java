@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,7 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
 
 /** The one connection that all repositories of this app use. The lock belongs to it, so only the writer can save. */
+@Slf4j
 @Component
 public class WriterConnection extends AbstractDataSource {
 
@@ -108,7 +110,12 @@ public class WriterConnection extends AbstractDataSource {
             long idle = limits.idleTimeout().toMillis();
             jdbc.execute(SETTINGS.formatted(
                     limits.lockTimeout().toMillis(), limits.statementTimeout().toMillis(), limits.transactionTimeout().toMillis(), idle, idle));
+            boolean isSpare = false;
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
+                if (!isSpare) {
+                    isSpare = true;
+                    log.info("This instance is the spare: another connection has the writer lock");
+                }
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;

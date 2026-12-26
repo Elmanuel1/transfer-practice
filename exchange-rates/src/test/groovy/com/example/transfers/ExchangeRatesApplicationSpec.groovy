@@ -1,9 +1,14 @@
 package com.example.transfers
 
+import com.example.ledgerclient.clients.LedgerClient
+import com.example.transfers.services.account.AccountService
 import com.example.transfers.services.exchangerate.ExchangeRateService
+import com.example.transfers.services.quote.QuoteService
+import com.example.transfers.services.transfer.TransferService
 import com.sun.net.httpserver.HttpServer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.ApplicationContext
 import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -52,6 +57,9 @@ class ExchangeRatesApplicationSpec extends Specification {
     @Autowired
     ExchangeRateService rates
 
+    @Autowired
+    ApplicationContext context
+
     def "the running app saves the rates, and the newest one counts, also without Redis"() {
         expect:
         eventually { rates.find(USD, EUR, Instant.now()) == 0.92 }
@@ -61,6 +69,11 @@ class ExchangeRatesApplicationSpec extends Specification {
 
         then:
         eventually { rates.find(USD, EUR, Instant.now()) == 0.95 }
+    }
+
+    def "it starts no service for transfers, quotes or accounts, and no client of the ledger"() {
+        expect:
+        [TransferService, QuoteService, AccountService, LedgerClient].every { context.getBeanNamesForType(it).length == 0 }
     }
 
     def "it sends the metrics that the alarms need"() {

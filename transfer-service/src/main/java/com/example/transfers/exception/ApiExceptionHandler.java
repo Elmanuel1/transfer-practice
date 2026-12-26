@@ -1,5 +1,6 @@
 package com.example.transfers.exception;
 
+import com.example.ledgerclient.exception.LedgerUnavailableException;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -45,10 +46,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, exception);
     }
 
-    /** The bank and we disagree on what happened to real money, so a person must look at it. */
-    @ExceptionHandler({BankEventNotApplicableException.class, BankEventIdReusedException.class})
-    ProblemDetail bankDisagrees(RuntimeException exception) {
-        log.error("Refused a bank event: {}", exception.getMessage());
+    // A person must look at it.
+    @ExceptionHandler
+    ProblemDetail bankDisagrees(BankEventRefusedException exception) {
+        log.atError().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());
+        return problem(HttpStatus.CONFLICT, exception);
+    }
+
+    // The bank sends the event again, and then it counts.
+    @ExceptionHandler
+    ProblemDetail bankIsTooEarly(BankEventTooEarlyException exception) {
+        log.atWarn().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());
         return problem(HttpStatus.CONFLICT, exception);
     }
 
@@ -62,6 +70,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         log.error("No exchange rate for a quote", exception);
         return ProblemDetail.forStatusAndDetail(
                 HttpStatus.SERVICE_UNAVAILABLE, "Exchange rates are not available now, try again later");
+    }
+
+    @ExceptionHandler
+    ProblemDetail unavailable(LedgerUnavailableException exception) {
+        log.warn("The ledger did not answer a customer", exception);
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, "The account cannot be read now, try again later");
     }
 
     @Override

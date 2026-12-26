@@ -1,4 +1,4 @@
-// The transfer rules, the ledger and the database code. It never runs alone: each app is built from it.
+// The transfer rules and their database code. It never runs alone: each app is built from it.
 
 plugins {
     id 'java-test-fixtures'
@@ -7,6 +7,7 @@ plugins {
 dependencies {
     api project(':cache')
     api project(':ledger-model')
+    api project(':ledger-client')
     api project(':database')
     implementation libs.spring.boot.starter.jdbc
     implementation libs.spring.boot.starter.validation
@@ -19,7 +20,7 @@ dependencies {
     // Only the tests create the tables themselves. For a deployment, the image of flyway/transfers does.
     testFixturesApi libs.spring.boot.starter.flyway
     testFixturesRuntimeOnly libs.flyway.database.postgresql
-    testFixturesImplementation testFixtures(project(':database'))
+    testFixturesApi testFixtures(project(':database'))
 }
 
 processTestFixturesResources {
