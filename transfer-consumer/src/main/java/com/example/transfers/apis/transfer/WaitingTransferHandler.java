@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
-/** Carries out what a transfer waits for. Several instances can get the same message: the row lock lets only one of them do it. */
+/** Carries out what a transfer waits for. Several instances can get the same message: the ledger does each request once, and gives a repeat the same answer. */
 @Component
 class WaitingTransferHandler implements RequestHandler {
 

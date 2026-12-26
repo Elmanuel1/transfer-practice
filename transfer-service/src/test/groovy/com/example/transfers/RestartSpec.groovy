@@ -1,17 +1,18 @@
 package com.example.transfers
 
-import com.example.transfers.models.currency.Currency
+import com.example.ledger.LedgerApps
+import com.example.transfers.database.PostgresServer
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.bankevent.BankEvent
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.transfer.TransferStatus
-import com.example.transfers.services.accountbalance.AccountBalanceService
-import com.example.transfers.services.ledger.LedgerService
+import com.example.transfers.services.account.AccountService
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.bankevent.BankEventService
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.jdbc.core.simple.JdbcClient
 import spock.lang.Specification
 
 import java.time.Duration
@@ -19,11 +20,14 @@ import java.time.Instant
 
 class RestartSpec extends Specification {
 
-    def "a waiting return, the balances and the key survive a restart"() {
+    def "a waiting return and the key survive a restart"() {
         given:
-        def order = Samples.order('acc_1', 300)
-        def sameDatabase = DatabaseOfItsOwn.create('restarted').collect { name, value -> "--$name=$value".toString() }
+        def order = Samples.order('restarted', 300)
+        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses()).collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
+        JdbcClient.create(PostgresServer.dataSource('restarted'))
+                .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()
+        LedgerApps.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), Instant.now())
         before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'), Instant.now())
@@ -37,8 +41,8 @@ class RestartSpec extends Specification {
         then:
         after.getBean(QuoteService).create('key', order, Instant.now()).id() == quote.id()
         after.getBean(TransferService).create(quote.id(), Instant.now()).with { [it.status(), it.reasonCode()] } == [TransferStatus.RETURNED, 'AC04']
-        after.getBean(AccountBalanceService).findAll('acc_1').find { it.currency() == Currency.USD }.posted() == 997
-        after.getBean(LedgerService).findPosted('acc_1')*.amount() == [300, -303]
+        after.getBean(AccountService).findWithPosted('restarted').balances()*.posted()*.get() == [997]
+        after.getBean(AccountService).findEntries('restarted')*.amount() == [300, -3, -300]
 
         cleanup:
         after?.close()

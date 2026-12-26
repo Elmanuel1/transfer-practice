@@ -64,7 +64,7 @@ class TestCaller implements AutoCloseable {
         context.close()
     }
 
-    // By name, because the class path of the tests also has the ledger itself.
+    // By name, so nothing else starts.
     @ImportAutoConfiguration([GrpcClientAutoConfiguration, SslAutoConfiguration, ConfigurationPropertiesAutoConfiguration, ValidationAutoConfiguration])
     @Import([LedgerClientConfig, Metrics])
     static class App {

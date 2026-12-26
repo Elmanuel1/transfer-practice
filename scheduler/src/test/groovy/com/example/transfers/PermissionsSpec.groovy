@@ -15,15 +15,14 @@ import java.util.concurrent.TimeUnit
 
 // The permissions that README.md lists for this app are enough, and allow nothing else.
 @DirtiesContext
-@SpringBootTest(properties = 'transfers.send-due-every=100ms')
+// It never asks the ledger.
+@SpringBootTest(properties = ['transfers.send-due-every=100ms', 'ledger.client.writer-target=static://127.0.0.1:1', 'ledger.client.reader-target=static://127.0.0.1:1'])
 class PermissionsSpec extends Specification {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
         PostgresDatabase.useAs('scheduler', settings, [
-                'SELECT ON balances, quotes, transfers, exchange_rates',
-                'INSERT ON ledger_transactions, ledger_entries',
-                'UPDATE (posted_balance, held_amount) ON balances',
+                'SELECT ON quotes, transfers, exchange_rates',
                 'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
                 // PostgreSQL asks for this to lock a quote. The app never changes one.
                 'UPDATE (id) ON quotes'])
@@ -37,7 +36,6 @@ class PermissionsSpec extends Specification {
 
     def "on the payment date, a bank gets a transfer, and one inside waits for its money to move"() {
         given: "10 USD that someone gets in EUR, at the rate of the day, held until today"
-        // One statement string is one transaction, so the app sees the transfer only with its hold.
         PostgresDatabase.OWNER.sql('''
                 INSERT INTO exchange_rates (from_currency, to_currency, rate, published_at, fetched_at)
                 VALUES ('USD', 'EUR', 0.92, now(), now());
@@ -46,20 +44,13 @@ class PermissionsSpec extends Specification {
                 VALUES ('inside', 'inside', 'acc_1', 10, 'USD', 'acc_4', NULL, NULL, 'EUR', CURRENT_DATE - 1, 5, '', 0, 0.9, 9, now()),
                        ('bank', 'bank', 'acc_1', 10, 'USD', NULL, 'Ada', 'PARTNER', 'EUR', CURRENT_DATE - 1, 5, '', 0, 0.9, 9, now());
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount)
-                VALUES ('inside', 'inside', 'SCHEDULED', FALSE, 0.9, 9), ('bank', 'bank', 'SCHEDULED', FALSE, 0.9, 9);
-                INSERT INTO ledger_transactions (id, transfer_id, kind) VALUES ('inside:HOLD', 'inside', 'HOLD'), ('bank:HOLD', 'bank', 'HOLD');
-                INSERT INTO ledger_entries (ledger_transaction_id, account_id, amount, currency)
-                VALUES ('inside:HOLD', 'acc_1', -10, 'USD'), ('inside:HOLD', 'in_transit_USD', 10, 'USD'),
-                       ('bank:HOLD', 'acc_1', -10, 'USD'), ('bank:HOLD', 'exchange_USD', 10, 'USD');
-                UPDATE balances SET held_amount = 20 WHERE account_id = 'acc_1' AND currency = 'USD'''').update()
+                VALUES ('inside', 'inside', 'SCHEDULED', FALSE, 0.9, 9), ('bank', 'bank', 'SCHEDULED', FALSE, 0.9, 9)''').update()
 
         expect:
         new PollingConditions(timeout: 20).eventually {
             assert state('inside') == [status: 'SCHEDULED', waiting_for: 'DELIVER', received_amount: 9.2]
             assert state('bank') == [status: 'PENDING', waiting_for: null, received_amount: 9.2]
         }
-        PostgresDatabase.OWNER.sql("""SELECT SUM(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                WHERE t.transfer_id = 'bank' AND e.account_id = 'bank_clearing_PARTNER_EUR'""").query(BigDecimal).single() == 9.2
     }
 
     def "it reports how long the oldest request waits, and 0 when none does"() {
@@ -96,6 +87,6 @@ class PermissionsSpec extends Specification {
 
         where:
         statement << ['CREATE TABLE copies (id INT)', 'DROP TABLE transfers', 'DELETE FROM transfers',
-                      'UPDATE quotes SET amount = 1', 'UPDATE ledger_entries SET amount = 0', 'TABLE users']
+                      'UPDATE quotes SET amount = 1', 'TABLE balances', 'TABLE ledger_entries', 'TABLE users']
     }
 }

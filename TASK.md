@@ -34,8 +34,8 @@ It says what the sender pays and what the receiver gets.
 - `400` for a missing key, an invalid body, a currency we do not have, or too many decimals for the currency. `404`
   when an account is unknown, so a mistyped account id never goes to a bank. `422` for a currency the account does not
   hold, the same account and currency twice, a currency pair without a rate, a payment date that has passed or is too
-  far ahead, or an amount that converts to less than the smallest unit of its currency. `503` when the rates cannot be
-  read.
+  far ahead, or an amount that converts to less than the smallest unit of its currency. `503` when the rates or the
+  accounts cannot be read.
 
 `GET /quotes/{id}` returns the quote, also when it has expired, or `404`.
 
@@ -45,41 +45,42 @@ It says what the sender pays and what the receiver gets.
 - The transfer id is a version 4 UUID. The bank gets it as the reference of the payment.
 - A quote gives one transfer. Sending the same `quoteId` again returns that transfer as it is now, also when the quote
   has expired since. So this request needs no `Idempotency-Key`.
-- To a person outside, the money is held: the amount and the fee lower the available balance, not the posted balance.
+- To a person outside, the amount and the fee lower the available balance at once, and the posted balance later.
   Status `PENDING`, until the bank reports.
-- To one of our accounts, the money moves at once. Status `COMPLETED`. A copy of the request at the same moment can get
-  `PENDING`, while the first one still moves the money.
+- To one of our accounts, the money moves at once. Status `COMPLETED`. When the ledger does not answer in time, the status
+  is `PENDING`, and the money moves later. A copy of the request at the same moment can get `PENDING` too.
 - A payment of today is sent at exactly the price of the quote, also with a limit on the rate change. So is one for the
   next day whose quote is used just after midnight, while it is still valid.
-- With a later payment date, the money is held on both routes. Status `SCHEDULED`. On the day it goes to the bank
+- With a later payment date, the money leaves the available balance at once on both routes. Status `SCHEDULED`. On the day it goes to the bank
   (`PENDING`), or moves to our account a moment later (`COMPLETED`), at the price of the quote.
 - With a limit on the rate change, a scheduled transfer uses the rate at the moment of sending instead, also when it is
   better. That is on the payment date, or later when the scheduler or the rates were down that day. When the rate fell by
-  more than the limit, or the receiver would get less than the smallest unit of the currency, nothing is sent and the
-  whole hold is released, also the fee. Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never
+  more than the limit, or the receiver would get less than the smallest unit of the currency, nothing is sent and
+  all the money comes back, also the fee. Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never
   changes. The rate is decided once. Until the money has moved, the transfer is still `SCHEDULED`, and shows the new price already when it goes to our account.
 - `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
   and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
-- After an error of the server, also `503`, the transfer can exist. Sending the same `quoteId` again says so. It is `PENDING` or
-  `SCHEDULED` while its money has not moved yet. The service tries that again by itself for up to 4 minutes, and the transfer can still
-  become `REJECTED`. After that a person has to act.
+- `201` also when the ledger does not answer in time. The transfer is then `PENDING` or `SCHEDULED`, and its money may not have moved yet. The
+  service asks again by itself for up to 4 minutes, and the transfer can still become `REJECTED`, with `failure` code `AM04`, or `AB03` when
+  it was given up. After that a person has to act.
+- After an error of the server the transfer can exist too. Sending the same `quoteId` again says so.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has
 `"failure": {"code","description"}`.
 
 `POST /bank-events` with body `{"eventId","transferId","type","reasonCode"}`, where type is one of:
 - `SETTLED`: the money left. The posted balance goes down. Status `SETTLED`.
-- `REJECTED`: the bank refused a pending transfer. The whole hold is released, also the fee. Status `REJECTED`.
+- `REJECTED`: the bank refused a pending transfer. All the money comes back, also the fee. Status `REJECTED`.
 - `RETURNED`: a settled transfer came back. The amount is credited again, and the fee stays with us. Status `RETURNED`.
 - `reasonCode` can be left out. It is an ISO 20022 code that says why, such as `AC01`. A code we do not know is
   accepted.
-- `200` when the event is accepted. The status and the balance change a moment later, both at once. A repeated event is `200` and changes nothing. The same `eventId` for another
+- `200` when the event is accepted. The balance changes a moment later, and the status right after it. A repeated event is `200` and changes nothing. The same `eventId` for another
   transfer or type is `409`.
 - A `RETURNED` that arrives before its `SETTLED` is accepted with `200` and takes effect once `SETTLED` arrives:
   the transfer is `SETTLED` for a moment, and then `RETURNED`.
-- `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. Also `409` for one that comes before the money
-  of a payment of today is held. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer, and for a
+- `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. Also `409` for one that comes before the ledger
+  has taken the money of a payment of today. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer, and for a
   scheduled one that was not sent to the bank yet.
 
 Each bank has its own format. `POST /bank-events` is the partner bank. `POST /bank-events/north` is North Bank, with
@@ -90,11 +91,13 @@ An account sends all its transfers through one bank, the partner bank or North B
 The other rules are the same for every bank, and an event id is unique only within its bank.
 
 `GET /accounts/{id}` returns `{"id","holder","balances"}`, with one `{"currency","postedBalance","availableBalance"}`
-for each currency the account holds, or `404`. `holder` is `{"name","street","postcode","town","country"}`.
+for each currency the account holds, or `404`. `holder` is `{"name","street","postcode","town","country"}`. `503` when the ledger does not answer.
 
-`GET /accounts/{id}/ledger` returns the changes to the posted balance, newest first, as an array of
-`{"transferId","amount","currency"}`. Money out is negative. For each currency, the entries plus the starting balance
-always equal the posted balance.
+`GET /accounts/{id}/ledger` returns the statement, newest first, as an array of
+`{"transferId","description","amount","currency"}`. Money out is negative. A payment and its fee are two entries, `Sent` and `Fee`, as soon as the
+money leaves the available balance. When the payment does not happen, two more give both back, `Returned` and `Fee returned`. When a bank sends
+the money back later, only `Returned` does. The receiver sees `Received`. An entry never changes or disappears. For each currency, the starting
+balance plus the entries always equals the available balance. `404` for an unknown account, and `503` when the ledger does not answer.
 
 ## What matters
 

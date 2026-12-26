@@ -44,8 +44,11 @@ class InternalTransferApiSpec extends ApiSpecification {
         get("/transfers/${reply.body.id}").body == reply.body
         balances(from) == [9.88, 9.88]
         balances(to) == [10.51, 10.51]
-        get("/accounts/$from/ledger").body == [[transferId: reply.body.id, amount: -10.12, currency: 'USD']]
-        ledger(reply.body.id) == [[(from): -10.12, (to): 10.01, fee_income_USD: 0.11]]
+        get("/accounts/$from/ledger").body == [
+                [transferId: reply.body.id, description: 'Fee', amount: -0.11, currency: 'USD'],
+                [transferId: reply.body.id, description: 'Sent', amount: -10.01, currency: 'USD']]
+        get("/accounts/$to/ledger").body == [[transferId: reply.body.id, description: 'Received', amount: 10.01, currency: 'USD']]
+        movements(reply.body.id) == [[from, to, 10.01, 'USD'], [from, 'fee_income', 0.11, 'USD']]
     }
 
     def "a transfer between currencies uses the quoted rate, also when the rate has changed since"() {
@@ -64,7 +67,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         balances(from) == [6.63, 6.63]
         balances(to) == [3.06, 3.06]
         [transfer.exchangeRate, transfer.receivedAmount] == [0.92, 3.06]
-        ledger(transfer.id) == [[(from): -3.37, exchange_USD: 3.33, fee_income_USD: 0.04], [exchange_EUR: -3.06, (to): 3.06]]
+        movements(transfer.id) == [[from, 'exchange', 3.33, 'USD'], ['exchange', to, 3.06, 'EUR'], [from, 'fee_income', 0.04, 'USD']]
         quote(from, to, 100).body.exchangeRate == 0.5
     }
 
@@ -201,13 +204,5 @@ class InternalTransferApiSpec extends ApiSpecification {
     def "an unknown transfer is 404"() {
         expect:
         get('/transfers/tr_unknown').status == 404
-    }
-
-    private List<Map<String, BigDecimal>> ledger(String transfer) {
-        jdbc.sql('''SELECT t.id, e.account_id, e.amount FROM ledger_transactions t
-                    JOIN ledger_entries e ON e.ledger_transaction_id = t.id
-                    WHERE t.transfer_id = ? ORDER BY t.id''')
-                .params(transfer).query().listOfRows()
-                .groupBy { it.ID }.values()*.collectEntries { [it.ACCOUNT_ID, it.AMOUNT] }
     }
 }

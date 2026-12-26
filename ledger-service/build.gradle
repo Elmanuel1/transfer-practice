@@ -26,6 +26,7 @@ dependencies {
     testFixturesImplementation platform(libs.spring.boot.dependencies)
     testFixturesImplementation libs.groovy
     testFixturesImplementation libs.spring.boot.starter.jdbc
+    testFixturesImplementation libs.spring.boot.starter.test
     testFixturesImplementation testFixtures(project(':database'))
     // Only the tests create the tables themselves. For a deployment, the image of flyway/ledger does.
     testFixturesImplementation libs.flyway.database.postgresql

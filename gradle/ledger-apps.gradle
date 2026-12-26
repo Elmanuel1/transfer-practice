@@ -14,7 +14,10 @@ configurations {
 dependencies {
     ledgerService project(path: ':ledger-service', configuration: 'bootArchives')
     ledgerReader project(path: ':ledger-reader', configuration: 'bootArchives')
-    testImplementation testFixtures(project(':ledger-service'))
+    testImplementation(testFixtures(project(':ledger-service'))) {
+        // The app itself runs from its jar. Here, the app under test would start its server too.
+        exclude module: 'ledger-service'
+    }
 }
 
 test {

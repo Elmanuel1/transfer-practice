@@ -1,5 +1,6 @@
 package com.example.transfers.exception;
 
+import com.example.ledgerclient.exception.LedgerUnavailableException;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -69,6 +70,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         log.error("No exchange rate for a quote", exception);
         return ProblemDetail.forStatusAndDetail(
                 HttpStatus.SERVICE_UNAVAILABLE, "Exchange rates are not available now, try again later");
+    }
+
+    @ExceptionHandler
+    ProblemDetail unavailable(LedgerUnavailableException exception) {
+        log.warn("The ledger did not answer a customer", exception);
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, "The account cannot be read now, try again later");
     }
 
     @Override
