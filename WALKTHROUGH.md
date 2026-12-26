@@ -221,7 +221,7 @@ Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` com
 **What is checked before a bank event changes anything?**
 In `BankEventService.receive`, in this order: the transfer exists (`404`), this bank sends it (`404`), the event id is
 new or repeats the same event (`409` otherwise), and the state allows the change (`409`). Each of these `409` is logged as an
-error, because the bank and we then disagree about real money. An event that comes before the money is held is `409` too, with a warning:
+error, because the bank and we then disagree about real money. An event that comes before the money of a payment of today is held is `409` too, with a warning:
 nothing is wrong, the bank was only too early. Nothing is saved, so the same event counts when it is sent again.
 
 **Why has a bank event a service of its own?**
@@ -247,7 +247,8 @@ Only settled money can come back, so the return proves the bank settled the tran
 
 **Can two transactions deadlock?**
 No. A new transfer is saved in a transaction that locks only its quote. Whatever moves money locks the transfer with its quote first, and
-then the balances in order of account and then currency. A quote only inserts its own row. Nothing locks our own accounts,
+then the balances in order of account and then currency. A bank event locks only its transfer with the quote, and then inserts one event id. When
+another event has the same id at that moment, it waits for that one, which needs no more locks. A quote only inserts its own row. Nothing locks our own accounts,
 such as clearing.
 
 **What does it cost?**
