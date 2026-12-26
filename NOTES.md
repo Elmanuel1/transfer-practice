@@ -190,7 +190,7 @@ that becomes `ReturnedEarly` waits for nothing, because its money stays held.
 **Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
 status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs
 the job: the row lock and the state let one of them send. The hold makes sure that the money is there on the day.
-A bank gets the transfer at once. Inside, it waits with `DELIVER`, and `transfer-consumer` cancels the hold and moves the money in one transaction. The job
+When the rate fell too far, the transfer waits with `RETURN` on both routes. Otherwise a bank gets it at once. Inside, it waits with `DELIVER`, and `transfer-consumer` cancels the hold and moves the money in one transaction. The job
 leaves out transfers that wait, so it decides only once.
 
 **Limit on the rate change**: a quote that is used at once keeps its price, because it is valid for only 30 seconds.

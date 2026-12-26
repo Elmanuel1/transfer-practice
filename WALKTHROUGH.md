@@ -59,8 +59,8 @@ To one of our accounts, yes: it moves when the transfer is created. To someone o
 
 **What happens with a payment date next week?**
 The money is held and the transfer is `SCHEDULED`. A job looks every minute for transfers whose date has
-come, locks each one, and decides what happens if it is still `SCHEDULED` and waits for nothing. A bank gets it then. Inside, it waits with `DeliverInside`, or with `Return`
-when the rate fell too far, and `transfer-consumer` moves the money. Two copies of the scheduler can run the job at the same
+come, locks each one, and decides what happens if it is still `SCHEDULED` and waits for nothing. When the rate fell too far, it waits with `Return` on both routes. Otherwise a bank gets it then,
+and inside it waits with `DeliverInside`. `transfer-consumer` moves the money of those that wait. Two copies of the scheduler can run the job at the same
 moment: the second waits for the lock and then finds that it is decided.
 
 **The rate changes again before the money has moved. Which one counts?**

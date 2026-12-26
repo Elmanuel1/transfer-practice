@@ -156,6 +156,10 @@ class TransferServiceImpl implements TransferService {
     }
 
     private LedgerAnswer record(DbTransaction tx, TransferOutcome<?> outcome) {
+        // Without this, a change that moves nothing would wait for balances that others use.
+        if (outcome.ledgerTransactions().isEmpty()) {
+            return new LedgerAnswer.Recorded();
+        }
         List<AccountBalance> locked = balances.findAllForUpdate(tx, outcome.transfer().accountBalances());
         return ledger.record(tx, locked, outcome.ledgerTransactions());
     }

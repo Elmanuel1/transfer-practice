@@ -182,9 +182,9 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         get("/transfers/$id").body.with { [it.status, it.exchangeRate, it.failure] } == ['SCHEDULED', used, null]
         [balances(from), balances(to)] == [[1000, 899], [0, 0]]
 
-        when: "another rate, and another run"
+        when: "another rate, and a scheduler that read its list before the first one decided"
         setRates('USD.EUR': later)
-        sendDue(3)
+        transfers.sendScheduled(id, Instant.now())
 
         then:
         transfers.findDue(today.plusDays(3).atTime(12, 0).toInstant(ZoneOffset.UTC)).every { it != id }
