@@ -68,7 +68,7 @@ class RecordSpec extends LedgerSpecification {
         giveBack()
 
         then:
-        statement(alice).drop(2).toSet() == [['Returned', 'Bob', 40, 'USD'], ['Fee returned', null, 1, 'USD']] as Set
+        statement(alice).drop(2) == [['Returned', 'Bob', 40, 'USD'], ['Fee returned', null, 1, 'USD']]
     }
 
     def "between two currencies, our exchange account stands between the transactions"() {
