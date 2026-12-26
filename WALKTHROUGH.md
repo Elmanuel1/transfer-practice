@@ -9,7 +9,8 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 and `ExchangeRateJob` is in `exchange-rates`. `Currency`, `AccountBalance`, `LedgerTransaction` and `LedgerEntry` are in
 `ledger-model`. `Database` and `DbTransaction` are in `database`.
 
-1. `flyway/transfers/V1` to `V21`: the nine tables, and the constraints that hold when code is wrong.
+1. `flyway/transfers/V1` to `V21`: the nine tables, the constraints that hold when code is wrong, and the
+   publication that says which transfers wait.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.

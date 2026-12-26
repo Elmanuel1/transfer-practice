@@ -21,7 +21,7 @@ class RestartSpec extends Specification {
     def "a waiting return, the balances and the key survive a restart"() {
         given:
         def order = Samples.order('acc_1', 300)
-        def sameDatabase = DatabaseOfItsOwn.settings('restarted').collect { name, value -> "--$name=$value".toString() }
+        def sameDatabase = DatabaseOfItsOwn.create('restarted').collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), Instant.now())
