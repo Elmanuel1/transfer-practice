@@ -16,8 +16,9 @@ class DatabaseSettingsCheck {
         String url = database.getJdbcUrl();
         Properties wanted = database.getDataSourceProperties();
         Properties used = Driver.parseURL(url, wanted);
-        // The driver takes a user and a password before an @ for the name of the server or the database, and such a name is in its errors.
-        if (used == null || url.matches("jdbc:postgresql:[^?]*@.*")) {
+        // The driver takes a user and a password before an @, or before %40, which is an @ too, for the name of the server or the
+        // database, and such a name is in its errors.
+        if (used == null || url.matches("jdbc:postgresql:[^?]*(@|%40).*")) {
             throw new DatabaseSettingsException(Problem.UNREADABLE_URL);
         }
         // The driver prefers what the URL says.
