@@ -1,6 +1,6 @@
 package com.example.ledger.models.ledger;
 
-/** What a caller wants to know about a request, and what the ledger may do to find out. */
+/** What a caller asks the ledger about one request, and what the ledger may change to answer. */
 public sealed interface LedgerQuestion {
 
     LedgerRequest request();
