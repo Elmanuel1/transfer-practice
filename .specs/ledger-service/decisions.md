@@ -483,8 +483,9 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
   request. Both are in the ISO 20022 list that the project already ships.
 - **Reason of a bank:** saved together with the request `RETURN`. The reason constraint allows that. `failure` shows it once
   the transfer is `REJECTED`.
-- **Route constraint:** `PENDING` and `REJECTED` are for bank transfers only today. A row that waits, or that we
-  refused, can have either route.
+- **Route constraint:** what a row waits for says its route, as in the table of [requests](#requests): `PAY` is inside, a scheduled `DELIVER` too, and
+  the other requests of a `PENDING` or `SETTLED` transfer are for a bank. A scheduled `SEND` or `RETURN` can have either route, and so can a payment that
+  we refused, with `AM04` or `AB03`.
 - **Accounts:** the transfer database keeps them with their holder. The ledger has the id, the kind and the name for a statement. No code creates
   the accounts of customers today, so the migrations and the test data fill both.
 - **No data is copied**, because nothing is deployed. The switch must not go to an environment that has transfers.
