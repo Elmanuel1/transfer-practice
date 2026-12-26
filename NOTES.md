@@ -235,7 +235,9 @@ history does not slow a lookup down. That is why there is no second table for cu
 currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
-An app that needs metrics adds the `metrics` module. A class then asks `Metrics` for a counter, or for an age with a
+`ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
+each instance has an id of its own, `service.instance.id`.
+An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, or for an age with a
 lambda, so no metric needs a class of its own.
 
 | Metric | What it is | Alarm when |
@@ -244,7 +246,7 @@ lambda, so no metric needs a class of its own.
 | `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` | it grew in the last 5 minutes |
 | `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | it grew by 3 or more in the last 5 minutes, over all copies |
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in milliseconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
