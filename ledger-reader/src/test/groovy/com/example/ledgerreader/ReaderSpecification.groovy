@@ -37,7 +37,7 @@ abstract class ReaderSpecification extends Specification {
     @AutoCleanup
     TestLedger ledger = new TestLedger()
 
-    // The owner of the tables, and not the user of the app.
+    // A superuser, and not the user of the app.
     JdbcClient jdbc = JdbcClient.create(LedgerDatabase.dataSource())
     ManagedChannel channel
     LedgerReaderGrpc.LedgerReaderBlockingStub reader

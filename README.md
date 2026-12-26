@@ -126,6 +126,67 @@ The tests of each app check that these permissions are enough, and `PermissionsS
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the
 table is deployed after that.
 
+### The limits of each user
+
+By default every user of PostgreSQL may connect to every database, use all connections, and take the lock that says which `ledger-service` is the writer. So one
+wrong app could stop all payments. An administrator with superuser rights takes that away, once, before the apps start. `PermissionsSpec` of `ledger-service` runs
+these same commands and checks what they allow. Change the names to your own.
+
+How many connections each user can have:
+
+```sql
+ALTER ROLE ledger_service CONNECTION LIMIT 6;
+ALTER ROLE ledger_reader CONNECTION LIMIT 50;
+ALTER ROLE ledger_migrations CONNECTION LIMIT 3;
+ALTER ROLE transfer_service CONNECTION LIMIT 12;
+ALTER ROLE transfer_consumer CONNECTION LIMIT 9;
+ALTER ROLE scheduler CONNECTION LIMIT 6;
+ALTER ROLE exchange_rates CONNECTION LIMIT 3;
+ALTER ROLE transfer_migrations CONNECTION LIMIT 3;
+ALTER ROLE debezium CONNECTION LIMIT 4;
+```
+
+Together that is 96. PostgreSQL has 100 by default, and keeps 3 of them for superusers, so both databases fit on one server and none of these users can take the
+connections of another. A user without a limit still can, so give one to every other user too, such as that of a monitoring tool, and raise `max_connections` for it.
+
+| App | Connections of one instance | The limit is enough for |
+|---|---|---|
+| `ledger-service` | 1 | two instances, two more during a rollout, and connections of a stopped instance that still wait for the standby |
+| `ledger-reader` | 5 | 10 instances |
+| `transfer-service` | 4 | two instances, and one more during a rollout |
+| `transfer-consumer` | 3 | the same |
+| `scheduler` | 2 | the same |
+| `exchange-rates` | 1 | the same |
+
+For more instances, raise the limit first, and `max_connections` when the sum no longer fits. Otherwise the new instance gets no connection. When a whole machine
+is lost, PostgreSQL can keep its connections for 2 hours, and they count. With `tcp_keepalives_idle = 60` it is about 12 minutes. Another size for an
+app is `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`; `ledger-service` always has one.
+
+Which database each user may connect to:
+
+```sql
+REVOKE CONNECT ON DATABASE ledger, transfers FROM PUBLIC;
+GRANT CONNECT ON DATABASE ledger TO ledger_service, ledger_reader, ledger_migrations;
+GRANT CONNECT ON DATABASE transfers TO transfer_service, transfer_consumer, scheduler, exchange_rates, transfer_migrations, debezium;
+```
+
+Who may take a lock like that of the writer. Run this in the database `ledger`. Only the writer and the migrations need one:
+
+```sql
+DO $$
+DECLARE
+    lock_function regprocedure;
+BEGIN
+    FOR lock_function IN SELECT oid FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace AND proname LIKE '%advisory%' LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', lock_function);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO ledger_service, ledger_migrations', lock_function);
+    END LOOP;
+END $$;
+```
+
+It is one statement, so the writer never loses the right in between. As any other user than a superuser, PostgreSQL only warns and changes nothing. A new database
+starts without it.
+
 ## Debezium
 
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each

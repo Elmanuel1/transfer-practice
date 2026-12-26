@@ -13,6 +13,7 @@ class LedgerDatabase {
     static final String NAME = 'ledger'
     static final String APP = 'ledger_service'
     static final String READER = 'ledger_reader'
+    static final String MIGRATIONS = 'ledger_migrations'
 
     private static final List<String> PERMISSIONS = [
             'SELECT ON accounts, balances, ledger_transactions, ledger_entries, refused_payments',
@@ -25,20 +26,27 @@ class LedgerDatabase {
 
     static {
         def server = JdbcClient.create(PostgresServer.dataSource())
-        [APP, READER].each { server.sql("CREATE ROLE $it LOGIN".toString()).update() }
+        [APP, READER, MIGRATIONS].each { server.sql("CREATE ROLE $it LOGIN".toString()).update() }
         server.sql("CREATE DATABASE $NAME".toString()).update()
         createTables(NAME)
     }
 
     static void createTables(String database) {
-        def dataSource = PostgresServer.dataSource(database)
-        Flyway.configure().dataSource(dataSource).locations('classpath:db/ledger').load().migrate()
-        def owner = JdbcClient.create(dataSource)
-        PERMISSIONS.each { owner.sql("GRANT $it TO $APP".toString()).update() }
-        owner.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
+        def admin = JdbcClient.create(PostgresServer.dataSource(database))
+        admin.sql("ALTER DATABASE $database OWNER TO $MIGRATIONS".toString()).update()
+        admin.sql(readme('DO $$')).update()
+        Flyway.configure().dataSource(PostgresServer.url(MIGRATIONS, database), MIGRATIONS, '').locations('classpath:db/ledger').load().migrate()
+        PERMISSIONS.each { admin.sql("GRANT $it TO $APP".toString()).update() }
+        admin.sql("GRANT $READER_PERMISSION TO $READER".toString()).update()
     }
 
-    /** Logs in as the owner of the tables, and not as an app. */
+    /** The commands for the administrator in README.md that begin with this. */
+    static String readme(String start) {
+        def blocks = LedgerDatabase.getResource('/README.md').text.split('```sql\n').tail()*.split('```')*.first()
+        blocks.find { it.startsWith(start) }
+    }
+
+    /** Logs in as a superuser, and not as an app. */
     static DataSource dataSource() {
         PostgresServer.dataSource(NAME)
     }
