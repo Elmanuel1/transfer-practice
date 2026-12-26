@@ -435,7 +435,7 @@ Points are an estimate, with 4 as the most for one pull request.
 - **Its image** is the official one without the connectors and libraries for other systems that have known vulnerabilities
 - **CI:** a job with PostgreSQL set to `wal_level=logical`, Kafka and Debezium that repeats the four cases of the
   [probe](dependencies.md#probe), and carries one waiting request from the row to the ledger. Its images are fixed by digest and have a limit on their memory, and the daily security scan checks the one of Debezium
-- **To run it:** Debezium's user needs `REPLICATION` and may read the two columns. That right would also allow a copy of the whole server, so `pg_hba.conf` refuses it that kind of connection. The process is restarted when it exits.
+- **To run it:** Debezium's user needs `REPLICATION` and may read the two columns. That right would also allow a copy of the whole server, and reading the log of the other databases, so `pg_hba.conf` refuses it both. The process is restarted when it exits.
   `README.md` says how to replace a lost slot
 - **Tests:** a slot that is lost and made again; a slot that moves on while only the other database is busy; a slot that is ready on a standby, and is used after the standby takes over
 
@@ -627,7 +627,7 @@ of manual confirm. It works on a timer, so it does not fit a consumer.
 | The lock of the writer | only the user of `ledger-service` can save, so an app with another user cannot. No other user is made for this database yet | the same, no other app can take the lock, see [16](#16-limits-of-the-database-users), and no pooler such as PgBouncer between them |
 | Input of the ledger | required fields, currency and decimals are checked where the call arrives | the same |
 | New libraries and images | fixed versions and checksums, and the daily scan. The images of Debezium and Kafka join it in 8b | the same |
-| Debezium's user | `REPLICATION`, which can also copy the whole server | `pg_hba.conf` lets it read only the log of the transfer database |
+| Debezium's user | `REPLICATION`, which can also copy the whole server and read the log of each database | `pg_hba.conf` lets it into the transfer database only. There it can read every change, so its password is kept like the one of the owner |
 
 ## Audit of this plan
 
