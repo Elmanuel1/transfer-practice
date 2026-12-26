@@ -1,5 +1,5 @@
 -- Each row is a problem: a caller without the answer that it must get, or a payment that was recorded for a caller and is
--- not in the ledger exactly as asked: each movement once, and no other.
+-- not in the ledger exactly as asked: each movement once, no other, and to the receiver outside that callers.js has.
 WITH expected AS (
     SELECT told.asked, told.client_id, movement.amount, movement.currency,
            CASE movement.from_account WHEN 'SENDER' THEN told.sender ELSE movement.from_account END AS from_account_id,
@@ -27,4 +27,13 @@ SELECT 'more or less than asked', 'payment', payments.client_id
 FROM payments
 LEFT JOIN ledger_transactions recorded ON recorded.product = 'TRANSFER' AND recorded.client_id = payments.client_id
 GROUP BY payments.client_id, payments.movements
-HAVING count(recorded.id) <> payments.movements;
+HAVING count(recorded.id) <> payments.movements
+UNION ALL
+SELECT 'another receiver', told.asked, told.client_id
+FROM told
+LEFT JOIN ledger_transactions sent
+  ON sent.product = 'TRANSFER' AND sent.client_id = told.client_id AND sent.from_account_id = told.sender AND sent.to_account_id = 'in_transit'
+LEFT JOIN ledger_entries entry ON entry.ledger_transaction_id = sent.id AND entry.account_id = told.sender
+LEFT JOIN accounts receiver
+  ON receiver.id = entry.other_account_id AND (receiver.name, receiver.bank, receiver.account_number) = ('Bob', 'Bobs bank', '0123456789')
+WHERE told.asked = 'send' AND told.outcome = 'OUTCOME_RECORDED' AND receiver.id IS NULL;
