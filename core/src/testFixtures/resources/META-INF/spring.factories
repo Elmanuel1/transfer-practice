@@ -1,1 +1,1 @@
-org.springframework.context.ApplicationContextInitializer=com.example.transfers.SchemaOfItsOwn
+org.springframework.context.ApplicationContextInitializer=com.example.transfers.DatabaseOfItsOwn

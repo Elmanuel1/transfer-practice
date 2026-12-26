@@ -19,7 +19,7 @@ dependencies {
     // Only the tests create the tables themselves. For a deployment, the image of flyway/transfers does.
     testFixturesApi libs.spring.boot.starter.flyway
     testFixturesRuntimeOnly libs.flyway.database.postgresql
-    testFixturesImplementation testFixtures(project(':database'))
+    testFixturesApi testFixtures(project(':database'))
 }
 
 processTestFixturesResources {

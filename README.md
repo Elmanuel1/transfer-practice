@@ -90,7 +90,8 @@ flyway -locations=filesystem:flyway/ledger migrate
 ```
 
 The users, their passwords and their permissions are created outside this repository. The migrations of each database
-need a user that owns its tables, and no app may have its password. Each app needs a user of its own with only this:
+need a user that owns its tables, and no app may have its password. For the publication of the table `transfers`, that user also needs `CREATE` on the
+database. PostgreSQL warns there while `wal_level` is not `logical`. Nothing reads the publication yet, so that does no harm. Each app needs a user of its own with only this:
 
 | App | Read | Insert | Update |
 |---|---|---|---|
