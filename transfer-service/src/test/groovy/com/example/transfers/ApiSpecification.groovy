@@ -1,9 +1,13 @@
 package com.example.transfers
 
+import com.example.ledger.LedgerApps
+import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.json.JsonMapper
@@ -11,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
@@ -25,11 +30,19 @@ abstract class ApiSpecification extends Specification {
     private static final JsonMapper JSON = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
     private static final HttpClient HTTP = HttpClient.newHttpClient()
 
+    @DynamicPropertySource
+    static void ledger(DynamicPropertyRegistry settings) {
+        LedgerApps.useIn(settings)
+    }
+
     @LocalServerPort
     int port
 
     @Autowired
     JdbcClient jdbc
+
+    @Autowired
+    TransferService transfers
 
     def setup() {
         jdbc = testDataJdbc()
@@ -41,34 +54,10 @@ abstract class ApiSpecification extends Specification {
         jdbc
     }
 
-    // Every API test, whatever it did, must leave a ledger that adds up.
+    // Every API test, whatever it did, must leave books that add up, and a ledger that has what the transfers say.
     def cleanup() {
-        assert sumOfAllEntries() == 0
-        assert unbalancedTransactions() == []
-        assert balancesThatAreNotExplained() == []
-    }
-
-    BigDecimal sumOfAllEntries() {
-        jdbc.sql('SELECT COALESCE(SUM(amount), 0) FROM ledger_entries').query(BigDecimal).single()
-    }
-
-    List<String> unbalancedTransactions() {
-        jdbc.sql('''SELECT t.id FROM ledger_transactions t LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id
-                    GROUP BY t.id
-                    HAVING COUNT(e.id) < 2 OR SUM(e.amount) <> 0 OR COUNT(DISTINCT e.currency) <> 1''')
-                .query(String).list()
-    }
-
-    List<String> balancesThatAreNotExplained() {
-        jdbc.sql('''SELECT b.account_id || ' ' || b.currency FROM balances b
-                    LEFT JOIN ledger_entries e ON e.account_id = b.account_id AND e.currency = b.currency
-                    LEFT JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                    LEFT JOIN ledger_transactions r ON r.resolves_id = t.id AND t.kind = 'HOLD'
-                    GROUP BY b.account_id, b.currency, b.starting_balance, b.posted_balance, b.held_amount
-                    HAVING b.posted_balance <> b.starting_balance
-                               + SUM(CASE WHEN t.kind IN ('POST', 'REVERSE', 'MOVE') THEN e.amount ELSE 0 END)
-                        OR b.held_amount <> -SUM(CASE WHEN t.kind = 'HOLD' AND r.id IS NULL THEN e.amount ELSE 0 END)''')
-                .query(String).list()
+        LedgerApps.booksAreRight()
+        BothSides.agree(testDataJdbc(), LedgerApps.JDBC)
     }
 
     static class Reply {
@@ -79,7 +68,7 @@ abstract class ApiSpecification extends Specification {
     String newAccount(BigDecimal balance, String currency = 'USD', String bank = 'PARTNER') {
         def id = "acc_${UUID.randomUUID()}".toString()
         jdbc.sql("INSERT INTO accounts (id, bank, user_id) VALUES (?, ?, 'user_1')").params(id, bank).update()
-        addBalance(id, balance, currency)
+        LedgerApps.openAccount(id, [(currency): balance])
         id
     }
 
@@ -94,8 +83,7 @@ abstract class ApiSpecification extends Specification {
     }
 
     void addBalance(String accountId, BigDecimal balance, String currency) {
-        jdbc.sql('INSERT INTO balances (account_id, currency, starting_balance, posted_balance) VALUES (?, ?, ?, ?)')
-                .params(accountId, currency, balance, balance).update()
+        LedgerApps.addBalance(accountId, currency, balance)
     }
 
     static Map order(String accountId, BigDecimal amount) {
@@ -106,7 +94,7 @@ abstract class ApiSpecification extends Specification {
         post('/quotes', order, ['Idempotency-Key': key])
     }
 
-    // Through the bank of the account: the money is held.
+    // Through the bank of the account: the money is in transit.
     Reply sendOut(String accountId, BigDecimal amount) {
         createTransfer(createQuote(order(accountId, amount)).body.id)
     }
@@ -127,8 +115,34 @@ abstract class ApiSpecification extends Specification {
         createTransfer(quote(from, to, amount).body.id)
     }
 
+    // The bank reports, and transfer-consumer moves the money. It is another app, so its work is done here.
     Reply bankEvent(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
+        def reply = bankEventOnly(transferId, type, eventId, reasonCode)
+        if (reply.status == 200) {
+            carryOut(transferId)
+        }
+        reply
+    }
+
+    Reply bankEventOnly(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
         post('/bank-events', [eventId: eventId, transferId: transferId, type: type, reasonCode: reasonCode])
+    }
+
+    // An early return waits for two requests, one after the other.
+    void carryOut(String transferId) {
+        while (transfers.carryOut(transferId, Duration.ZERO, Duration.ofDays(1), Instant.now()).present) { }
+    }
+
+    /** What the transfer moved in the ledger, in order: from, to, the amount and its currency. */
+    static List<List<Object>> movements(String transferId) {
+        LedgerApps.JDBC.sql('SELECT from_account_id, to_account_id, amount, currency FROM ledger_transactions WHERE client_id = ? ORDER BY id')
+                .param(transferId).query().listOfRows()*.values()*.toList()
+    }
+
+    /** What the bank of the transfer got from us, in euros. */
+    static BigDecimal sentToTheBank(String transferId) {
+        LedgerApps.JDBC.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
+                               WHERE t.client_id = ? AND e.account_id = 'bank_clearing_PARTNER' AND e.currency = 'EUR\'''').param(transferId).query(BigDecimal).single()
     }
 
     // Posted and available. An account with several currencies needs the currency too.

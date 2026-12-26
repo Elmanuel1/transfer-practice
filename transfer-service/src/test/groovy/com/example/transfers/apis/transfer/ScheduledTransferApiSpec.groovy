@@ -3,7 +3,7 @@ package com.example.transfers.apis.transfer
 import com.example.transfers.ApiSpecification
 import com.example.transfers.Samples
 import com.example.transfers.exception.MissingExchangeRateException
-import com.example.transfers.services.transfer.TransferService
+import com.example.transfers.models.transfer.WaitingTransfer
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Instant
@@ -11,9 +11,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 class ScheduledTransferApiSpec extends ApiSpecification {
-
-    @Autowired
-    TransferService transfers
 
     LocalDate today = LocalDate.now(ZoneOffset.UTC)
 
@@ -51,15 +48,15 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         expect:
         [balances(from), balances(to)] == [[1000, 899], [0, 0]]
-        get("/accounts/$from/ledger").body == []
+        get("/accounts/$from/ledger").body*.amount == [-1, -100]
 
         when:
-        2.times { sendDue(3) }
+        2.times { sendAndCarryOut(id) }
 
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
         [balances(from), balances(to)] == [[899, 899], [received, received]]
-        get("/accounts/$from/ledger").body*.amount == [-101]
+        get("/accounts/$from/ledger").body*.amount == [-1, -100]
 
         where:
         currency | received
@@ -73,7 +70,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def id = scheduled(from, [accountId: to])
 
         when:
-        atTheSameMoment(4) { sendDue(3) }
+        atTheSameMoment(4) { sendAndCarryOut(id) }
 
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
@@ -112,7 +109,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': rate)
-        2.times { sendDue(3) }
+        2.times { sendAndCarryOut(id) }
 
         then:
         def transfer = get("/transfers/$id").body
@@ -146,7 +143,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         then:
         balances(account) == [balance, balance]
-        clearing(id) == cleared
+        sentToTheBank(id) == cleared
 
         where:
         event      | balance | cleared
@@ -161,12 +158,65 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': 0.50)
-        sendDue(3)
+        sendAndCarryOut(id)
 
         then:
         get("/transfers/$id").body.status == 'CANCELLED'
         balances(account) == [1000, 1000]
         bankEvent(id, 'SETTLED').status == 404
+    }
+
+    def "a rate of #rate on the day is decided once: it waits for #request, and no later rate changes that"() {
+        given:
+        def from = newAccount(1000)
+        def to = newAccount(0, 'EUR')
+        def id = scheduled(from, [accountId: to], [maxRateChangePercent: 5])
+
+        when: "the ledger did nothing yet"
+        setRates('USD.EUR': rate)
+        sendDue(3)
+        def waiting = transfers.find(id) as WaitingTransfer
+
+        then:
+        waiting.request().name() == request
+        get("/transfers/$id").body.with { [it.status, it.exchangeRate, it.failure] } == ['SCHEDULED', used, null]
+        [balances(from), balances(to)] == [[1000, 899], [0, 0]]
+
+        when: "another rate, and a scheduler that read its list before the first one decided"
+        setRates('USD.EUR': later)
+        transfers.sendScheduled(id, Instant.now())
+
+        then:
+        transfers.findDue(today.plusDays(3).atTime(12, 0).toInstant(ZoneOffset.UTC)).every { it != id }
+        transfers.find(id) == waiting
+
+        when:
+        carryOut(id)
+
+        then:
+        get("/transfers/$id").body.with { [it.status, it.exchangeRate] } == [status, used]
+        [balances(from), balances(to)] == [[left, left], [received, received]]
+
+        where:
+        rate | later | request   | used | status      | left | received
+        0.90 | 0.95  | 'DELIVER' | 0.90 | 'COMPLETED' | 899  | 90
+        0.90 | 0.50  | 'DELIVER' | 0.90 | 'COMPLETED' | 899  | 90
+        0.50 | 0.92  | 'RETURN'  | 0.92 | 'CANCELLED' | 1000 | 0
+    }
+
+    def "a rate within the limit that leaves the receiver nothing gives the money back"() {
+        given:
+        setRates('USD.EUR': 1)
+        def from = newAccount(1000)
+        def id = scheduled(from, [accountId: newAccount(0, 'EUR')], [amount: 0.01, maxRateChangePercent: 5])
+
+        when:
+        setRates('USD.EUR': 0.99)
+        sendAndCarryOut(id)
+
+        then:
+        get("/transfers/$id").body.with { [it.status, it.receivedAmount] } == ['CANCELLED', 0.01]
+        balances(from) == [1000, 1000]
     }
 
     def "without a limit, the price of the quote stays, also when there is no rate on the day"() {
@@ -176,7 +226,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates([:])
-        sendDue(3)
+        sendAndCarryOut(id)
 
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
@@ -199,7 +249,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': 0.92)
-        sendDue(3)
+        sendAndCarryOut(id)
 
         then:
         get("/transfers/$id").body.status == 'COMPLETED'
@@ -264,11 +314,6 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         createQuote(body + [maxRateChangePercent: 6], 'limit').status == 422
     }
 
-    private BigDecimal clearing(String id) {
-        jdbc.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                    WHERE t.transfer_id = ? AND t.kind = 'POST' AND e.account_id = 'bank_clearing_PARTNER_EUR\'''').param(id).query(BigDecimal).single()
-    }
-
     private String scheduled(String from, Map to, Map more = [:]) {
         def quoted = createQuote(order(from, 100) + [counterparty: to, paymentDate: today.plusDays(3).toString()] + more)
         def reply = createTransfer(quoted.body.id)
@@ -278,5 +323,11 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
     private void sendDue(int daysFromNow) {
         transfers.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it, Instant.now()) }
+    }
+
+    // On the day, and then transfer-consumer moves the money. It is another app, so its work is done here.
+    private void sendAndCarryOut(String id) {
+        sendDue(3)
+        carryOut(id)
     }
 }

@@ -1,0 +1,27 @@
+// The app that reads the ledger: the balances and the entries of a customer. Any number of instances can run.
+
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation libs.postgresql
+    implementation project(':ledger-model')
+    implementation project(':ledger-api')
+    implementation project(':metrics')
+    implementation libs.spring.boot.starter.grpc.server
+    implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.validation
+
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.grpc.server.test
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testImplementation testFixtures(project(':database'))
+    // The tests read what the writer has recorded.
+    testImplementation project(':ledger-service')
+    testImplementation testFixtures(project(':ledger-service'))
+}
+
+bootRun {
+    workingDir = rootDir
+}

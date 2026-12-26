@@ -52,6 +52,12 @@ class MetricsSpec extends Specification {
 
         then:
         age() < 10
+
+        when: "a moment by a clock that is ahead"
+        since = Instant.now().plusSeconds(60)
+
+        then:
+        age() == 0
     }
 
     private double age() {

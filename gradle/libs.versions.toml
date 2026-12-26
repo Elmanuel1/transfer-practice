@@ -14,6 +14,10 @@ protobuf-plugin = "0.10.1"
 protoc = "4.36.2"
 grpc = "1.84.1"
 guava = "33.7.2-android"
+opentelemetry-proto = "1.5.0-alpha"
+lz4 = "1.11.4"
+snappy = "1.1.10.9"
+resilience4j = "2.4.0"
 
 # A library without a version takes the one its BOM manages.
 [libraries]
@@ -21,18 +25,21 @@ spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-depe
 spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
 spring-tx = { module = "org.springframework:spring-tx" }
 spring-boot-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
+spring-boot-starter-jackson = { module = "org.springframework.boot:spring-boot-starter-jackson" }
+spring-boot-starter-kafka = { module = "org.springframework.boot:spring-boot-starter-kafka" }
 spring-boot-starter-micrometer-metrics = { module = "org.springframework.boot:spring-boot-starter-micrometer-metrics" }
 spring-boot-opentelemetry = { module = "org.springframework.boot:spring-boot-opentelemetry" }
 micrometer-registry-otlp = { module = "io.micrometer:micrometer-registry-otlp" }
+opentelemetry-proto = { module = "io.opentelemetry.proto:opentelemetry-proto", version.ref = "opentelemetry-proto" }
 spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
 spring-boot-starter-jdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-starter-grpc-server = { module = "org.springframework.boot:spring-boot-starter-grpc-server" }
+spring-boot-starter-grpc-client = { module = "org.springframework.boot:spring-boot-starter-grpc-client" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 lombok = { module = "org.projectlombok:lombok" }
 flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 postgresql = { module = "org.postgresql:postgresql" }
-h2 = { module = "com.h2database:h2" }
 spring-boot-starter-jdbc-test = { module = "org.springframework.boot:spring-boot-starter-jdbc-test" }
 spring-boot-starter-grpc-server-test = { module = "org.springframework.boot:spring-boot-starter-grpc-server-test" }
 spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
@@ -43,12 +50,18 @@ groovy = { module = "org.apache.groovy:groovy" }
 spock-core = { module = "org.spockframework:spock-core", version.ref = "spock" }
 spock-spring = { module = "org.spockframework:spock-spring", version.ref = "spock" }
 testcontainers = { module = "org.testcontainers:testcontainers" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone-core" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
+lz4 = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
+snappy = { module = "org.xerial.snappy:snappy-java", version.ref = "snappy" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
+grpc-netty = { module = "io.grpc:grpc-netty" }
+resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
+grpc-services = { module = "io.grpc:grpc-services" }
 grpc-stub = { module = "io.grpc:grpc-stub" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
 grpc-generator = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }
