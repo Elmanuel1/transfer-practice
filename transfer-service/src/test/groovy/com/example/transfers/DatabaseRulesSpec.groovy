@@ -2,10 +2,21 @@ package com.example.transfers
 
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
+import com.example.transfers.models.transfer.TransferStatus
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+
+import java.time.OffsetDateTime
 
 // What the tables refuse, whatever the code above them does.
 class DatabaseRulesSpec extends ApiSpecification {
+
+    static final OffsetDateTime NOW = OffsetDateTime.now()
+
+    @Autowired
+    PlatformTransactionManager transactions
 
     def "every bank and currency has the accounts that a transfer needs"() {
         expect:
@@ -123,6 +134,72 @@ class DatabaseRulesSpec extends ApiSpecification {
         side       | column
         'sender'   | 'account_id'
         'receiver' | 'receiver_account_id'
+    }
+
+    def "a transfer that stays inside, #inside, can wait only for what fits its status"() {
+        given:
+        def from = newAccount(1000)
+        def transfer = (inside ? moveMoney(from, newAccount(0), 10) : sendOut(from, 10)).body.id
+
+        expect:
+        def accepted = [TransferStatus.values()*.name(), ['PAY', 'SEND', 'DELIVER', 'RETURN']].combinations()
+                .findAll { status, request -> accepts(transfer, [status: status, waiting_for: request, waiting_since: NOW]) }
+        accepted as Set == allowed as Set
+
+        where:
+        inside | allowed
+        true   | [['PENDING', 'PAY'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'DELIVER'], ['SCHEDULED', 'RETURN']]
+        false  | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
+    }
+
+    def "a transfer is not accepted with #columns"() {
+        given:
+        def transfer = pendingTransfer(newAccount(1000), 10)
+
+        expect:
+        !accepts(transfer, columns)
+
+        where:
+        columns << [
+                [waiting_for: 'SEND'],
+                [waiting_since: NOW],
+                [waiting_for: 'REFUND', waiting_since: NOW],
+                [waiting_for: '', waiting_since: NOW],
+                [reason_code: 'AC04'],
+                [reason_code: 'AC04', waiting_for: 'DELIVER', waiting_since: NOW]]
+    }
+
+    def "the reason of a bank is saved while the money waits to go back"() {
+        expect:
+        accepts(pendingTransfer(newAccount(1000), 10), [reason_code: 'AC04', waiting_for: 'RETURN', waiting_since: NOW])
+    }
+
+    def "a payment inside can be rejected by us, and not by a bank: #reason"() {
+        given:
+        def transfer = moveMoney(newAccount(1000), newAccount(0), 10).body.id
+
+        expect:
+        accepts(transfer, [status: 'REJECTED', reason_code: reason]) == accepted
+
+        where:
+        reason | accepted
+        'AM04' | true
+        'AB03' | true
+        'AC04' | false
+        null   | false
+    }
+
+    // Other tests send the scheduled transfers of this database, so nothing stays changed.
+    private boolean accepts(String transfer, Map<String, Object> columns) {
+        def changes = columns.keySet().collect { "$it = :$it" }.join(', ')
+        try {
+            new TransactionTemplate(transactions).execute { transaction ->
+                transaction.setRollbackOnly()
+                jdbc.sql("UPDATE transfers SET $changes WHERE id = :id".toString()).params(columns + [id: transfer]).update() == 1
+            }
+        } catch (DataIntegrityViolationException ignored) {
+            false
+        }
     }
 
     private void addToLedger(String id, String transfer, String kind, String resolves) {
