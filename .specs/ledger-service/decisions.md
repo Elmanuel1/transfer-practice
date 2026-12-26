@@ -316,6 +316,8 @@ The transfer and the payment at the proxy each have a status of their own. The t
 | `CANCELLED` | final. The cancellation came first, so only the id is known. A payment with this id that comes later is refused | nothing | `REJECTED` |
 
 - **What the transfer waits for says where the payment is.** With `SEND_TO_BANK`, the proxy has not said that it tried the bank, so the payment can still be cancelled at the limit. With `RESULT`, it has.
+- **How the transfer hears of it:** the proxy saves `IN_PROGRESS` before it calls the bank, and Debezium and Kafka bring that to the transfer, as they bring the result. When that message is
+  lost, a result moves the transfer on, or the `RJCR` that answers a cancellation.
 - **A result can come first,** while `SEND_TO_BANK` still waits. The proxy had the payment, and only its reply was lost, so nobody asks to cancel it. The row changes once:
 
 | The result | The transfer waits for |
