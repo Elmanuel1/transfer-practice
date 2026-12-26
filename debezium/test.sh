@@ -53,7 +53,7 @@ start_debezium() { # [setting=value of its own...]
         -e KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 -e JAVA_OPTS="-Xmx512m ${*/#/-D}" debezium > /dev/null
 }
 run_debezium() { start_debezium "$@"; until_true slot_is_used; }
-slot_is_used() { is_true "SELECT active FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"; }
+slot_is_used() { is_true "SELECT active AND confirmed_flush_lsn IS NOT NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"; }
 standby_has_slot() {
     is_true_on_standby "SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
 }

@@ -173,7 +173,12 @@ The order of these steps matters:
    SELECT pg_drop_replication_slot('waiting_transfers');
    ```
 
-2. Start Debezium, and wait until the new slot is `active`.
+2. Start Debezium, and wait until this is true. A new slot is `active` before it is ready, and what is saved until then is not sent:
+
+   ```sql
+   SELECT active AND confirmed_flush_lsn IS NOT NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers';
+   ```
+
 3. Save the transfers that wait again, so that they are sent. The user that owns the tables can do that:
 
    ```sql
@@ -201,7 +206,7 @@ After a takeover:
 
 - `synchronized_standby_slots` on the new main server is empty, or names a slot that this server has. With any other name Debezium gets nothing, and only the log of
   PostgreSQL says so.
-- If nobody ran the query before it, do step 3 of a lost slot as soon as Debezium reads from the new main server. When the slot is missing there, Debezium makes
+- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, Debezium makes
   a new one and gives no error.
 
 `debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
