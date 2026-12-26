@@ -9,7 +9,7 @@ import java.util.List;
 public final class DatabaseUrlException extends RuntimeException {
 
     public DatabaseUrlException() {
-        super("The driver cannot read the URL of the database");
+        super("The driver cannot read the URL of the database, or finds an @ in a name in it. A password belongs in spring.datasource.password");
     }
 
     public DatabaseUrlException(List<String> settings) {
