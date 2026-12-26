@@ -147,27 +147,8 @@ abstract class LedgerSpecification extends Specification {
         jdbc.sql('SELECT count(*) FROM refused_payments WHERE client_id = ?').param(clientId).query(Integer).single()
     }
 
-    /** Each transaction has two sides that add up to zero, each balance is what its entries say, and no payment uses money of another. */
     void booksAreRight() {
-        assert jdbc.sql('''
-                SELECT t.id FROM ledger_transactions t
-                LEFT JOIN ledger_entries e ON e.ledger_transaction_id = t.id
-                GROUP BY t.id
-                HAVING count(e.id) <> 2
-                    OR count(e.id) FILTER (WHERE e.currency = t.currency AND (e.account_id, e.amount)
-                                           IN ((t.from_account_id, -t.amount), (t.to_account_id, t.amount))) <> 2''')
-                .query(Long).list() == []
-        assert jdbc.sql('''
-                SELECT b.account_id FROM balances b
-                LEFT JOIN ledger_entries e ON e.account_id = b.account_id AND e.currency = b.currency
-                GROUP BY b.account_id, b.currency
-                HAVING b.balance <> b.starting_balance + COALESCE(SUM(e.amount), 0)''')
-                .query(String).list() == []
-        assert jdbc.sql('''
-                SELECT t.client_id FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
-                WHERE e.account_id = 'in_transit' OR e.account_id LIKE 'bank_clearing%'
-                GROUP BY t.product, t.client_id, e.account_id, e.currency HAVING SUM(e.amount) < 0''')
-                .query(String).list() == []
+        LedgerDatabase.booksAreRight(jdbc)
     }
 
     static void waitingForARow(JdbcClient database = JDBC) {

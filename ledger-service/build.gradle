@@ -2,6 +2,7 @@
 
 plugins {
     id 'org.springframework.boot'
+    id 'java-test-fixtures'
 }
 
 dependencies {
@@ -21,11 +22,16 @@ dependencies {
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
     testImplementation testFixtures(project(':database'))
+
+    testFixturesImplementation platform(libs.spring.boot.dependencies)
+    testFixturesImplementation libs.groovy
+    testFixturesImplementation libs.spring.boot.starter.jdbc
+    testFixturesImplementation testFixtures(project(':database'))
     // Only the tests create the tables themselves. For a deployment, the image of flyway/ledger does.
-    testImplementation libs.flyway.database.postgresql
+    testFixturesImplementation libs.flyway.database.postgresql
 }
 
-processTestResources {
+processTestFixturesResources {
     from(rootProject.file('flyway/ledger')) {
         into 'db/ledger'
     }
