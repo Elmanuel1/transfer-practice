@@ -24,12 +24,12 @@ class FindEntriesSpec extends ReaderSpecification {
 
         then:
         def lines = entries(alice).collect { [it.clientId, it.description, it.debit, it.credit, it.currency, it.other.name] }
-        lines.size() == 5
-        lines[0] == [paid, 'Sent', '20.00', '', 'USD', 'Carol']
-
-        and: 'what is saved at the same moment has no order'
-        lines[1..2] as Set == [[transfer, 'Returned', '', '40.00', 'USD', 'Bob'], [transfer, 'Fee returned', '', '1.00', 'USD', '']] as Set
-        lines[3..4] as Set == [[transfer, 'Fee', '1.00', '', 'USD', ''], [transfer, 'Sent', '40.00', '', 'USD', 'Bob']] as Set
+        lines == [
+                [paid, 'Sent', '20.00', '', 'USD', 'Carol'],
+                [transfer, 'Fee returned', '', '1.00', 'USD', ''],
+                [transfer, 'Returned', '', '40.00', 'USD', 'Bob'],
+                [transfer, 'Fee', '1.00', '', 'USD', ''],
+                [transfer, 'Sent', '40.00', '', 'USD', 'Bob']]
 
         and:
         with(entries(alice).find { it.clientId == transfer && it.description == 'Sent' }) {
