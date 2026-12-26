@@ -165,8 +165,8 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does, and one for
-`receive` on `BankEventService`. An exception inside the block rolls everything back.
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
+one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one for `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
 It is one insert, and one statement is already saved whole or not at all. A block is for several writes that belong
@@ -203,9 +203,15 @@ waiting, then asks the ledger, and then saves the answer. When the app stops in 
 `201` with the transfer, `PENDING` or `SCHEDULED`. The money may have moved or not, so the app must not say that it failed. `transfer-consumer` asks again, and the transfer then goes on, or
 becomes `REJECTED`. An account or a quote gets `503`, because it needs the balances to answer.
 
-**The ledger answers with an error. Why does its message not come again?**
-The ledger gives a repeat the same answer. Only a new transfer is asked for twice: once by the call of the customer, and once by `transfer-consumer`. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
-is lost, and the `ERROR` in the log calls a person.
+**The ledger answers with an error. Why does Kafka not send the message again?**
+The ledger gives a repeat the same answer. An error means that our two sides disagree, such as a delivery of money that was never sent. The transfer keeps waiting, so no money
+is lost, and the `ERROR` in the log calls a person. The job below sends the request again every 5 minutes while the ledger does not have it, so the transfer goes on once a
+person has solved the cause. Until then each try writes the `ERROR` again. A new transfer does not wait that long: the job closes it after 15 minutes.
+
+**Nobody gets an answer from the ledger for a long time. What becomes of the transfer?**
+A job of `scheduler` asks every 5 minutes what the ledger has for each request that has waited for 5. When the ledger recorded the payment and only the answer got lost, the
+transfer moves on. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
+`REJECTED`. Only looking is not enough: the first call could still arrive after the look, and take money for a transfer that we reported as rejected.
 
 **A bank reports a return while the ledger is being asked. Is it lost?**
 No. The answer is saved into the row as it is then, under its lock, and not into the copy from before the call. So the transfer becomes `SETTLED` and waits for the return.

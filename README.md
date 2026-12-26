@@ -11,7 +11,7 @@ Spring Boot, built with Gradle. Tests are Spock.
 
 ```bash
 ./gradlew :transfer-service:bootRun   # the API
-./gradlew :scheduler:bootRun          # sends scheduled transfers on their day
+./gradlew :scheduler:bootRun          # sends scheduled transfers on their day, and asks the ledger about late ones
 ./gradlew :transfer-consumer:bootRun  # carries out what transfers wait for, and needs Kafka, see NOTES.md
 ./gradlew :exchange-rates:bootRun     # fetches the exchange rates
 ./gradlew :ledger-service:bootRun      # records money, on port 9090
@@ -44,17 +44,17 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-model` | The currencies with their decimals, the banks, and the id of a balance: an account and a currency |
 | `database` | The block that opens a database transaction, and the proof that one is open |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
-| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service` and `transfer-consumer` call it |
+| `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service`, `transfer-consumer` and `scheduler` call it |
 | `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
-| `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do, although `scheduler` never calls the ledger |
+| `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do |
 | `core` | The transfer rules and their database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
-| `scheduler` | The app that sends scheduled transfers on their payment date. It has no web server |
+| `scheduler` | The app that sends scheduled transfers on their payment date, and asks the ledger about transfers that wait for long. It has no web server |
 | `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
-| `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis |
-| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays |
+| `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
+| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
@@ -133,13 +133,13 @@ transfer that is saved and what it waits for to the topic `transfers.public.tran
 Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. The
 money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
-not sent.
+not sent until the job below saves it again.
 
-`transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. After that nothing asks for it again by itself, so this must not have real customers yet. Act when
-`transfer.requests.exhausted` grew, or when `transfer.requests.oldest.age` is above 5 minutes: solve what stopped it, and then save the transfers that wait again, with
-[the statement for a lost slot](#when-the-slot-is-lost). Only its step 3 is needed. A request that the ledger answers with an error is not tried
-again: it waits, and the log has an `ERROR` with the reason. When that was the call of a customer, `transfer-consumer` still asks once itself, gets the same answer,
-and writes a second `ERROR`.
+`transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. A job in
+`scheduler` then asks the ledger every 5 minutes what became of each request that has waited for 5, until there is a final answer. When the ledger does not
+have the request, the job sends it again, or rejects a new transfer that is older than 15 minutes. So a lost message solves itself. A person has to look when
+`transfer.requests.overdue` is above 0: a request waited for longer than its limit, because an app is down or the ledger answers with an error. The log then has
+an `ERROR` with the reason.
 
 ```bash
 docker build -t debezium debezium

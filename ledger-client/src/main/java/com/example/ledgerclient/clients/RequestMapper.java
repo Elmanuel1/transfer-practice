@@ -1,5 +1,6 @@
 package com.example.ledgerclient.clients;
 
+import com.example.ledger.generated.ConfirmRequest;
 import com.example.ledger.generated.Deliver;
 import com.example.ledger.generated.OutsideAccount;
 import com.example.ledger.generated.Pay;
@@ -8,7 +9,9 @@ import com.example.ledger.generated.Return;
 import com.example.ledger.generated.Send;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
 import com.example.ledgerclient.models.ledger.Receiver;
+import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.models.bank.Bank;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 final class RequestMapper {
@@ -16,6 +19,17 @@ final class RequestMapper {
     private static final String PRODUCT = "TRANSFER";
 
     private RequestMapper() {}
+
+    static ConfirmRequest toConfirm(List<RequestToConfirm> requests) {
+        return ConfirmRequest.newBuilder()
+                .addAllRequests(requests.stream()
+                        .map(asked -> com.example.ledger.generated.RequestToConfirm.newBuilder()
+                                .setRequest(toRecord(asked.transferId(), asked.request()))
+                                .setCloseIfMissing(asked.closeIfMissing())
+                                .build())
+                        .toList())
+                .build();
+    }
 
     static RecordRequest toRecord(String transferId, LedgerRequest request) {
         RecordRequest.Builder message = RecordRequest.newBuilder().setProduct(PRODUCT).setClientId(transferId);

@@ -7,7 +7,7 @@ export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/transfers
 export SPRING_DATASOURCE_USERNAME=... SPRING_DATASOURCE_PASSWORD=...
 ./gradlew :transfer-service:bootRun                    # http://localhost:8080
 SERVER_PORT=8081 ./gradlew :transfer-service:bootRun   # another port
-./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day
+./gradlew :scheduler:bootRun                           # sends scheduled transfers on their day, and asks the ledger about late ones
 RETRIES_TOPICS_COPIES=1 RETRIES_TOPICS_MINCOPIESINSYNC=1 \
   ./gradlew :transfer-consumer:bootRun                 # carries out what transfers wait for, here with one Kafka broker
 ./gradlew :exchange-rates:bootRun                      # fetches the exchange rates every minute
@@ -202,7 +202,7 @@ fetches do no harm and none would stop the quotes.
 
 The `jobs` module does this for every class that implements `Job`: such a class has a name, the time between two runs, what to do
 without Redis, and the work. The module schedules it, takes the lease, and logs and counts a failed run. A job whose rows are locked one
-by one, such as the one for scheduled transfers, does not use it: its copies share the work.
+by one, such as the one for scheduled transfers, does not need it: its copies share the work.
 
 The `retries` module does the same for requests that arrive over Kafka: an app writes a `RequestHandler` with its topic, the delays
 before each retry, and the work. An exception means that there is no answer yet. The message then goes to the topic of the next delay, so it
@@ -210,6 +210,10 @@ holds up no other request. After the last try the module counts it in `transfer.
 database still waits. The app imports `retries.properties`, and makes its topics when it starts. So it starts before anything sends to them:
 a broker that makes a topic by itself can give it one copy, and the app cannot change that. `./gradlew :retries:kafkaTest` tests it with a real
 Kafka of at most 1 GB. It is not part of the build, and runs in CI.
+
+An app that writes a `ConfirmHandler` instead gets the job `manual-confirm`, which runs through the `jobs` module. It counts the requests that a person has to look
+at, and then lets the handler ask for every request that waits for long. The app imports `manual-confirm.properties`. `scheduler` has the handler and does not
+listen to Kafka, and `transfer-consumer` listens and does not ask.
 
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
 between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged
@@ -232,11 +236,11 @@ PostgreSQL 17 found the newest rate in about 0.1 ms, after reading 5 pages. The 
 history does not slow a lookup down. That is why there is no second table for current rates and no partial index. For many
 currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
-**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute. The app sets no alarm; the monitoring does.
+**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does.
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
-`transfer-service`, `scheduler` and `transfer-consumer` send theirs every minute, in the last two tables.
+What else `transfer-service`, `scheduler` and `transfer-consumer` send every minute is in the last two tables.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 
@@ -244,7 +248,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 |---|---|---|
 | `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` | `redis-down` grew in the last 5 minutes |
 | `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` | it grew in the last 5 minutes |
-| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | it grew by 3 or more in the last 5 minutes, over all copies |
+| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | over all copies, it grew by 3 or more in the last 5 minutes, or in the last 20 for `manual-confirm`, which runs every 5 |
 | `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
 | `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
 
@@ -262,11 +266,12 @@ distribution, a value or an age. The settings of the app give the limits of the 
 |---|---|
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
-| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request` |
+| `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
+| `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 
 | Metric of an app that calls the ledger | What it is |
 |---|---|
-| `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
+| `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. `Confirm` counts for each request that it asks for, and has `recorded`, `refused`, `missing`, `error` and `no_answer`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 
 **The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
@@ -277,8 +282,8 @@ The apps stop when the tests end, also when these are killed. A test opens accou
 down. After 1 second for the writer, or 10 for the reader, it lets 3 calls through. When fewer than half of them fail, it calls the ledger again.
 A refusal or an error is an answer, so it does not count. A ledger with too much to do counts as one without an answer: when the queue of the writer is
 full, or too many reads of the posted balance run at once. The writer, the reader and the reads of the posted balance have a breaker each. A
-payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The settings
-are `ledger.client.breaker.*`.
+payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The job
+that asks what became of a request has none: it calls seldom, and has to see when the ledger is back. The settings are `ledger.client.breaker.*`.
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
 asks the ledger for what it waits for at that moment, so an old message or a second one does no harm. Two instances can ask at the same time: the ledger
@@ -289,16 +294,33 @@ call, the return is kept, and follows. What each answer means:
 |---|---|---|
 | recorded | goes to its next state | done |
 | refused, only for `PAY` and `SEND` | is `REJECTED`, with `AM04` for too little money, or `AB03` when it was given up | done |
-| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer. When the call of a customer got the error, the message of the new transfer still leads to one more try |
+| an error, such as a wrong order, or a later request that is refused | keeps waiting, with an `ERROR` in the log | done, because a repeat gets the same answer. The job below sends the request again while the ledger does not have it, and closes a first one after 15 minutes |
 | none in time | keeps waiting | tried again later |
 
 A customer who creates a transfer gets `201` with the waiting transfer in the last two cases. A first request that is younger
-than 5 seconds is left to the call of the customer that made it.
+than 5 seconds is left to the call of the customer that made it. One that is older than 15 minutes is left to the job below.
+
+**Manual confirm**: a transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`. A job of
+`scheduler` runs every 5 minutes, and asks the ledger what it has for these requests, up to 100 in one call. No transaction is open during the call, and an answer is
+saved only if the transfer still waits for that request. Two instances at once do no harm, so the job also runs without Redis.
+
+| The ledger | What the job does |
+|---|---|
+| recorded or refused it | saves the answer, as `transfer-consumer` does |
+| does not have it | saves the transfer again as it is, so Debezium sends it and it gets 3 new tries |
+| does not have it, and it is the first request of the transfer and older than 15 minutes | the ledger closes the request in the same transaction, so a call that is still on its way is refused. The transfer is `REJECTED` with `AB03`, and no money was taken |
+| answers with an error | keeps it waiting, with an `ERROR` in the log |
+| does not answer for one request | goes on with the others |
+| does not answer the call | ends the run. The next one asks again |
+
+A person has to look at a request that takes money after 21 minutes, and at one that records a result after 11: its limit of 15 or 5 minutes, and 6 more so that the job
+had its turn. Each run starts with counting them and writes the number in one `ERROR`, so a ledger that is down does not hold up the report. The settings are
+`manual-confirm.*`.
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `sendScheduled` and `carryOut` on `TransferService`, and `receive` on `BankEventService`, each
+**Transactions**: `sendScheduled`, `carryOut` and `saveAnswer` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `receive` saves the event together with what the transfer waits for. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
 transaction opens, and the ledger is never called inside one. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so

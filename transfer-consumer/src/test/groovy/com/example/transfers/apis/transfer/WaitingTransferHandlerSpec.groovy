@@ -180,6 +180,19 @@ class WaitingTransferHandlerSpec extends Specification {
         age << [0, 3]
     }
 
+    def "a first request that waits for more than 15 minutes is left to the job that can close it"() {
+        given:
+        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(901)) }
+        def before = usd('acc_1')
+
+        when:
+        handler.handle(id)
+
+        then:
+        transfers.find(id) instanceof WaitingTransfer
+        usd('acc_1') == before
+    }
+
     def "with too little money the transfer is rejected, and nothing moves"() {
         given:
         def id = waiting(BEN, 5000) { transferId, quote -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), ago(6)) }
