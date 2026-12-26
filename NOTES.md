@@ -208,6 +208,13 @@ The `jobs` module does this for every class that implements `Job`: such a class 
 without Redis, and the work. The module schedules it, takes the lease, and logs and counts a failed run. A job whose rows are locked one
 by one, such as the one for scheduled transfers, does not use it: its copies share the work.
 
+The `retries` module does the same for requests that arrive over Kafka: an app writes a `RequestHandler` with its topic, the delays
+before each retry, and the work. An exception means that there is no answer yet. The message then goes to the topic of the next delay, so it
+holds up no other request. After the last try the module counts it in `transfer.requests.exhausted` and lets it go: the row in the
+database still waits. The app imports `retries.properties`, and makes its topics when it starts. So it starts before anything sends to them:
+a broker that makes a topic by itself can give it one copy, and the app cannot change that. `./gradlew :retries:kafkaTest` tests it with a real
+Kafka of at most 1 GB. It is not part of the build, and runs in CI.
+
 After each save, the copies of all fetched rates are deleted from Redis, in one call. The other way around, a lookup in
 between would put the old rate back. The job does not look for the rates that changed: deleting an unchanged
 one costs a single read of the database every minute. A delete is tried 4 times. When all fail, the old

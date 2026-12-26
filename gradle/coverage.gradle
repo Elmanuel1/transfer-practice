@@ -1,8 +1,8 @@
 // Line coverage of all modules together stays at or above 80%: the tests of an app also cover core. Start-up and
-// configuration classes do not count. In metrics and jobs the config package has the work itself, so there it counts.
+// configuration classes do not count. In metrics, jobs and retries the config package has the work itself, so there it counts.
 
 def catalog = rootProject.extensions.getByType(VersionCatalogsExtension).named('libs')
-def modules = [':ledger-model', ':database', ':ledger-api', ':ledger-service', ':ledger-reader', ':core', ':transfer-service', ':scheduler', ':exchange-rates', ':metrics', ':jobs', ':cache']
+def modules = [':ledger-model', ':database', ':ledger-api', ':ledger-service', ':ledger-reader', ':core', ':transfer-service', ':scheduler', ':exchange-rates', ':metrics', ':jobs', ':retries', ':cache']
 modules.each { evaluationDependsOn(it) }
 
 def tests = modules.collect { project(it).tasks.named('test') }
@@ -11,7 +11,7 @@ def sources = files(modules.collect { project(it).sourceSets.main.java.srcDirs }
 def counted = files(modules.collect { module ->
     project(module).sourceSets.main.output.classesDirs.asFileTree.matching {
         exclude '**/generated/**', '**/*Application.class', '**/*Config.class'
-        if (!(module in [':metrics', ':jobs'])) {
+        if (!(module in [':metrics', ':jobs', ':retries'])) {
             exclude '**/config/**'
         }
     }

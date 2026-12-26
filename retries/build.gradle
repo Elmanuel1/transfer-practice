@@ -1,0 +1,36 @@
+// Carries out the requests of an app that wait for an answer, and tries again. The app only writes a RequestHandler.
+
+dependencies {
+    api project(':metrics')
+    api libs.spring.boot.starter.kafka
+    implementation libs.spring.boot.starter.jackson
+    implementation libs.spring.boot.starter.validation
+
+    constraints {
+        runtimeOnly(libs.lz4) {
+            because 'Kafka brings 1.11.2, which has CVE-2026-106451'
+        }
+        runtimeOnly(libs.snappy) {
+            because 'Kafka brings 1.1.10.7, which has CVE-2026-93451, CVE-2026-93452 and CVE-2026-108106'
+        }
+    }
+
+    testImplementation libs.testcontainers.kafka
+}
+
+// Needs more memory than a developer's machine should give, so it is not part of the build. CI runs it.
+test {
+    exclude '**/*KafkaSpec.class'
+}
+tasks.register('kafkaTest', Test) {
+    group = 'verification'
+    description = 'Runs the retries with a real Kafka.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    include '**/*KafkaSpec.class'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}

@@ -82,8 +82,10 @@ class ArchitecturePredicates {
         annotated(it, 'org.springframework.stereotype.Controller')
     }
 
-    static final DescribedPredicate<JavaClass> EVENT_CONSUMER = javaClass('classes with @EventListener methods') {
-        it.methods.any { annotated(it, 'org.springframework.context.event.EventListener') }
+    static final DescribedPredicate<JavaClass> EVENT_CONSUMER = javaClass('classes with @EventListener or @KafkaListener methods') {
+        it.methods.any {
+            annotated(it, 'org.springframework.context.event.EventListener') || annotated(it, 'org.springframework.kafka.annotation.KafkaListener')
+        }
     }
 
     static final DescribedPredicate<JavaClass> MODEL = javaClass('model classes') {
