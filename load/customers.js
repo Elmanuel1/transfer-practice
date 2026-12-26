@@ -69,8 +69,9 @@ export default function () {
   // Some customers press the button twice.
   const answers = ask('/transfers', { quoteId: quote.json('id') }, number % 5 === 0 ? 2 : 1, ({ status }) => status >= 200 && status < 500);
   if (answers.length === 0) tell(quote.json('id'), '', 'NO_ANSWER');
+  const refusals = { 409: 'EXPIRED', 422: 'TOO_EXPENSIVE' };
   for (const answer of answers) {
     if (answer.status === 201) tell(quote.json('id'), answer.json('id'), answer.json('status'));
-    else tell(quote.json('id'), '', answer.status === 409 ? 'EXPIRED' : `TRANSFER_${answer.status}`);
+    else tell(quote.json('id'), '', refusals[answer.status] || `TRANSFER_${answer.status}`);
   }
 }

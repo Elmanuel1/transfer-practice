@@ -204,7 +204,7 @@ transfers -c 'COPY in_ledger FROM STDIN' < "$OUT/ledger.tsv"
 is_true_of_transfers "SELECT count(*) FILTER (WHERE asked_at < $started) > 50 AND count(*) FILTER (WHERE asked_at > $repaired) > 50 FROM told" \
     || fail 'too few customers paid before the fault or after it'
 problems=$(wrong_transfers < load/wrong_transfers.sql) || fail 'the check of the transfers did not run'
-[ -z "$problems" ] || fail "$(wc -l <<< "$problems") problems, the first ones are:"$'\n'"$(head -n 20 <<< "$problems")"
+[ -z "$problems" ] || fail "wrong transfers:"$'\n'"$(cut -d'|' -f1,2 <<< "$problems" | sort | uniq -c)"$'\n'"$(sort -u -t'|' -k1,2 <<< "$problems" | head -n 20)"
 problems=$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql) || fail 'the check of the books did not run'
 [ -z "$problems" ] || fail "the books are wrong: $(head -n 20 <<< "$problems")"
 check_who_asked_again
@@ -239,6 +239,7 @@ if [ "$FAULT" = none ]; then
     finds 'a transfer that nobody was told of' "DELETE FROM told WHERE transfer_id = $(one inside)"
     finds 'another end than the customer was told' "UPDATE told SET status = 'REJECTED' WHERE transfer_id = $(one inside)"
     finds 'a transfer whose customer was told that the quote has expired' "UPDATE told SET status = 'EXPIRED' WHERE transfer_id = $(one inside)"
+    finds 'a refusal of a payment that was made' "UPDATE told SET status = 'TOO_EXPENSIVE' WHERE transfer_id = $(one inside)"
     finds 'a customer without an answer' "INSERT INTO told VALUES ('inside', 'none', '', 'NO_ANSWER', 0, 0, 1)"
     finds 'a payment that was rejected too late without a reason to' \
         "UPDATE transfers SET status = 'REJECTED', reason_code = 'AB03' WHERE id = $(one settled)"

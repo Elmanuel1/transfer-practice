@@ -1,7 +1,7 @@
 -- Each row is a problem: a transfer without its right end, money that the ledger moved for it and should not have, or the other way
 -- round, and a customer who was told something else. With too_late, a payment that was confirmed too late may be rejected.
 WITH transfer AS (
-    SELECT transfers.id, transfers.status, transfers.reason_code, transfers.waiting_for, quotes.message AS kind,
+    SELECT transfers.id, quote_id, transfers.status, transfers.reason_code, transfers.waiting_for, quotes.message AS kind,
            quotes.account_id AS sender, quotes.receiver_account_id AS receiver,
            :too_late AND transfers.status = 'REJECTED' AND transfers.reason_code IS NOT DISTINCT FROM 'AB03' AS rejected_too_late
     FROM transfers
@@ -29,18 +29,16 @@ SELECT 'should not be in the ledger', NULL, client_id, to_account_id, amount::TE
 FROM (SELECT * FROM in_ledger EXCEPT ALL SELECT * FROM expected) AS extra
 UNION ALL
 -- A transfer that was still in progress can end in any way. A settled one can come back.
-SELECT 'the customer was told something else', told.kind, transfer_id, told.status, transfer.status
+SELECT 'the customer was told something else', told.kind, told.quote_id, told.status, transfer.status
 FROM told
-LEFT JOIN transfer ON transfer.id = told.transfer_id
-WHERE told.status <> 'EXPIRED'
-  AND (told.status = 'IN_PROGRESS' OR told.status = transfer.status OR (told.status, transfer.status) = ('SETTLED', 'RETURNED')) IS NOT TRUE
-   OR (told.status = 'IN_PROGRESS' AND transfer.id IS NULL)
-UNION ALL
-SELECT 'the customer was told that the quote has expired', told.kind, transfers.id, transfers.status, NULL
-FROM told
-JOIN transfers USING (quote_id)
-WHERE told.status = 'EXPIRED'
+LEFT JOIN transfer USING (quote_id)
+WHERE (CASE told.status
+           WHEN 'EXPIRED' THEN transfer.id IS NULL
+           WHEN 'TOO_EXPENSIVE' THEN transfer.reason_code = 'AM04'
+           ELSE told.transfer_id = transfer.id
+                AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED'))
+       END) IS NOT TRUE
 UNION ALL
 SELECT 'nobody was told of it', kind, transfer.id, transfer.status, NULL
 FROM transfer
-WHERE NOT EXISTS (SELECT FROM told WHERE told.transfer_id = transfer.id);
+WHERE NOT EXISTS (SELECT FROM told WHERE told.quote_id = transfer.quote_id);
