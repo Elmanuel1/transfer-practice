@@ -290,6 +290,16 @@ which can be in a repository of its own. It imports the library, and adds only t
 and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
+**Status `IN_PROGRESS`:** a customer sees `PENDING` until the proxy has taken the payment, and `IN_PROGRESS` from then until the money is
+`SETTLED` or `REJECTED`. So `PENDING` means that nobody works on the payment outside yet.
+
+- **A type of its own.** `InProgress` is a record of the sealed `BankTransfer`, next to `Pending`. The moves `settle`, `reject` and `returnEarly` are only on
+  `InProgress`. `Pending` has one move, to `InProgress`. A `Pending` that is settled does not compile, and neither does a `switch` that forgets the new state.
+- **A result that comes while `SEND_TO_BANK` still waits** makes the transfer `InProgress` first, in the same row change, because the result shows
+  that the proxy had the payment. So no result is lost.
+- **It never goes back** to `PENDING`, also when the proxy sends the payment a second time.
+- **It comes with the bank proxy,** because nothing is given to a bank before that. The checks on `status` and `waiting_for` need a migration, which is deployed before the apps.
+
 1. The next request is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
    nothing writes to Kafka itself. When Kafka is down, the row is saved and the message comes later.
 2. The consumer reads the payment from the row and calls the proxy. So names and account numbers do not go through Kafka.

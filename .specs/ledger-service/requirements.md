@@ -103,6 +103,8 @@ Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-t
 | B22 | The `bank-proxy` library shall have no code of a certain bank. The project of a bank shall add only its `BankTranslator` and its settings. |
 | B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
 | B28 | When a bank sends money back, the proxy shall give the return to the transfer service, and repeat it with the retry rule until the transfer service has saved it. |
+| B29 | When the proxy has taken a payment, the transfer service shall save the transfer as `IN_PROGRESS`, and keep that status until the transfer is `SETTLED` or `REJECTED`. |
+| B30 | If a result arrives while `SEND_TO_BANK` still waits, then the transfer service shall accept it as for a transfer that is `IN_PROGRESS`. |
 
 ## Service levels
 
