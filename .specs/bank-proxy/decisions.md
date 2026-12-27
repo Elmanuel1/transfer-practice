@@ -34,7 +34,7 @@ Example: Alice sends 100 USD to Bob at another bank.
 | D3 | From the proxy back | Debezium and Kafka carry the id. The receiver of the message asks the proxy over gRPC for the rest. A job asks too |
 | D4 | When the proxy replies | Once the payment is saved, before the bank is called |
 | D5 | Sending again | Ask first, and send only on "not found". 3 minutes after each send at the earliest, 3 sends at most, always with the same id |
-| D6 | A payment that never reached the bank | `NOT_SENT` at the proxy. `CANCELLED` is a word of the transfer only |
+| D6 | A payment that will not be made | `NOT_PAID` when the bank says that it failed. `CANCELLED` when the proxy stopped it before it was sent, or the bank confirmed a cancellation |
 | D7 | Cancelling a payment that was not sent | The proxy stops it by itself. The bank never hears of it |
 | D8 | Cancelling a payment that was sent | A new request to the bank, with an id of its own, in the table `cancellation_requests`. Refused when the bank has none |
 | D9 | Who can cancel | The customer, every transfer that is `SCHEDULED` or `IN_PROGRESS`. The proxy itself, when the bank does not have a payment after 3 sends |
@@ -66,19 +66,22 @@ Example: Alice sends 100 USD to Bob at another bank.
 - **Each app has its own database,** with the same tables, and its own keys. When one bank or its app is down, the others go on.
 - **The transfer side** finds the app by the bank of the transfer, from a setting.
 - **The library brings its tests.** Each app runs them with its own translator and examples of the messages of its bank.
-- **`PARTNER` and `NORTH`** are the first two apps. They are modules of this build. An app in a repository of its own needs the library as a published version, which nothing here needs yet.
+- **The first bank is a fictional one.** The app `fictional-bank-proxy` imports the library, as the app of a real bank would. It has a translator, a way to sign, and settings, and nothing else.
+- **`fictional-bank` is the bank itself,** a small server that the tests call. It can be slow, fail, or answer wrongly.
+- **`PARTNER` and `NORTH` are both fictional.** The same app runs once for each, with its own settings and its own database.
+- **The build keeps the library reusable:** the library cannot use a class of an app, and has no name of a bank.
 
 ## The status of a payment
 
-The transfer says what happened to the money, and the proxy what happened at the bank.
+The transfer says what happened to the money, and the proxy what happened to the payment. So `CANCELLED` at the proxy does not always mean that the customer cancelled: the proxy also stops a payment that it could not send in time.
 
 | Proxy | Means | Can become | Transfer |
 |---|---|---|---|
-| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS` or `NOT_SENT` | `IN_PROGRESS`, waits for `SEND_TO_BANK` |
-| `IN_PROGRESS` | a send was saved, and may have reached the bank | `PAID` or `NOT_PAID`. A second send keeps the status | `IN_PROGRESS`, waits for `RESULT` |
+| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS` or `CANCELLED` | `IN_PROGRESS`, waits for `SEND_TO_BANK` |
+| `IN_PROGRESS` | a send was saved, and may have reached the bank | `PAID`, `NOT_PAID` or `CANCELLED`. A second send keeps the status | `IN_PROGRESS`, waits for `RESULT` |
 | `PAID` | final | nothing. Money that comes back is a return of its own | `SETTLED`, and `RETURNED` once money came back |
-| `NOT_PAID` | final. The bank had it, or may have had it, and confirmed that it does not pay | nothing | `REJECTED`, or `CANCELLED` after a cancellation of the customer |
-| `NOT_SENT` | final. The bank never got it, and never will | nothing | the same as `NOT_PAID` |
+| `NOT_PAID` | final. The bank said that the payment failed, and a status check confirmed it | nothing | `REJECTED` |
+| `CANCELLED` | final. The proxy stopped it before it was sent, or the bank cancelled it, and a status check confirmed that | nothing | `CANCELLED` when the customer asked, and `REJECTED` otherwise |
 
 - **What the transfer waits for says where the payment is.** With `SEND_TO_BANK`, the proxy has not said that it tried the bank. With `RESULT`, it has.
 - **`SEND_TO_BANK` follows** once the ledger has recorded `SEND` of a payment for today, and on the date of a scheduled transfer. After money that was confirmed too late, `RETURN` follows in its place.
@@ -90,10 +93,10 @@ The transfer says what happened to the money, and the proxy what happened at the
 | `IN_PROGRESS` | `RESULT` |
 | `PAID` | `DELIVER` |
 | `PAID`, and money came back | `DELIVER`, with an early return. `RETURN` follows it |
-| `NOT_PAID`, `NOT_SENT` | `RETURN` |
+| `NOT_PAID`, `CANCELLED` | `RETURN` |
 
 - **A return shows that the bank paid.** When one reaches the proxy before "paid", the proxy saves `PAID` and the return in one transaction. A later "not found" or "failed" changes nothing.
-- **A return after `NOT_PAID` or `NOT_SENT`** disagrees with a final result, and the customer has the money already. So it is saved as such an answer, and a person is told.
+- **A return after `NOT_PAID` or `CANCELLED`** disagrees with a final result, and the customer has the money already. So it is saved as such an answer, and a person is told.
 
 ### What the customer sees
 
@@ -148,7 +151,7 @@ No status of the proxy is shown.
 - **The first final result wins.** A later answer that disagrees changes nothing. It is saved, with an `ERROR` log and a metric, and a person checks it with the bank.
 - **Why "failed" is confirmed:** if we give the money back and the bank paid after all, the money is lost.
 - **When nothing is final** 30 minutes after the first send, a person is told, and again after 12 hours. The polling goes on, and a late answer is accepted.
-- **When a bank is down,** its circuit breaker opens. The proxy asks the breaker before it saves a send, so it knows which payments never left. After 3 tries within 5 minutes those are `NOT_SENT`, and the money goes back.
+- **When a bank is down,** its circuit breaker opens. The proxy asks the breaker before it saves a send, so it knows which payments never left. After 3 tries within 5 minutes those are `CANCELLED`, and the money goes back.
 - **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. Both alerts come well before that. See [the ledger's dependencies](../ledger-service/dependencies.md#instant-payments).
 
 ### When "not found" is trusted
@@ -187,7 +190,7 @@ A customer asks with `POST /transfers/{id}/cancellation-requests`. The answer is
 | anything else: `PAY`, `DELIVER`, or `RETURN` after a failure | nothing can stop it any more. `cancellation` is `REJECTED` at once, no proxy is called, and the transfer ends as it would have |
 
 - **`transfer-service` decides this alone,** from its own row, under the lock of that row. It calls no other app.
-- **No answer is not a yes.** The money goes back only once the proxy says `NOT_SENT` or `NOT_PAID`. When the proxy does not answer, the consumer and the job ask again.
+- **No answer is not a yes.** The money goes back only once the proxy says `CANCELLED` or `NOT_PAID`. When the proxy does not answer, the consumer and the job ask again.
 - **The wish is saved on the transfer,** in the new column `cancellation`. That row change makes the message for the consumer.
 - **Only the owner may cancel.** Until there are logins, no endpoint checks that, and `transfer-service` must not be reachable from the internet. A transfer that does not exist is `404`.
 
@@ -197,8 +200,8 @@ There are two calls, because only a customer may take back a payment that was se
 
 | Call | Used by | `PENDING`, or an unknown id | `IN_PROGRESS` | Final |
 |---|---|---|---|---|
-| `Cancel` | the job, 10 minutes after `SEND_TO_BANK` began to wait | `NOT_SENT` | nothing changes | nothing changes |
-| `RequestCancellation` | a customer | `NOT_SENT` | saves a cancellation request, or answers that the bank takes none | nothing changes |
+| `Cancel` | the job, 10 minutes after `SEND_TO_BANK` began to wait | `CANCELLED` | nothing changes | nothing changes |
+| `RequestCancellation` | a customer | `CANCELLED` | saves a cancellation request, or answers that the bank takes none | nothing changes |
 
 A send, a result and a cancellation all lock the row of the payment first. So a payment is sent or stopped, and never both.
 
@@ -220,7 +223,7 @@ A cancellation request is a new message with its own id. It also has the id of t
 
 | The bank answers | The request | The payment |
 |---|---|---|
-| `CNCL` | `ACCEPTED` | the proxy asks for the status every 5 minutes, until one of these. "Failed", or a "not found" that is [trusted](#when-not-found-is-trusted): `NOT_PAID`. "Paid": `PAID`, and the money comes only as a return. "In progress", an early "not found" or no answer: it asks again |
+| `CNCL` | `ACCEPTED` | the proxy asks for the status every 5 minutes, until one of these. "Failed", or a "not found" that is [trusted](#when-not-found-is-trusted): `CANCELLED`. "Paid": `PAID`, and the money comes only as a return. "In progress", an early "not found" or no answer: it asks again |
 | `RJCR` | `REJECTED` | goes on as if nobody had asked: the proxy asks for the status, and sends again only on a trusted "not found" |
 | `PDCR` | stays `PENDING`, and is not sent again. The proxy asks for the status every 5 minutes | stays `IN_PROGRESS` |
 | nothing | stays `PENDING`, and is sent again every 5 minutes with the same id | stays `IN_PROGRESS` |
@@ -242,9 +245,9 @@ Each status is a record of a sealed type, and has only its own moves:
 
 | Side | Type | Moves |
 |---|---|---|
-| Proxy | `Payment.Pending` | `send`, `stop` |
-| Proxy | `Payment.InProgress` | `sendAgain`, `paid`, `notPaid`, `requestCancellation` |
-| Proxy | `Payment.Paid`, `Payment.NotPaid`, `Payment.NotSent` | none |
+| Proxy | `Payment.Pending` | `send`, `cancel` |
+| Proxy | `Payment.InProgress` | `sendAgain`, `paid`, `notPaid`, `requestCancellation`, `cancelled` |
+| Proxy | `Payment.Paid`, `Payment.NotPaid`, `Payment.Cancelled` | none |
 | Transfer | `BankTransfer.InProgress` that waits for `SEND_TO_BANK` | `sent`, and each result |
 | Transfer | `BankTransfer.InProgress` that waits for `RESULT` | each result |
 | Transfer | `ScheduledTransfer` | `send`, `cancel` |
@@ -253,7 +256,7 @@ Each status is a record of a sealed type, and has only its own moves:
 |---|---|---|
 | Proof of a commit | `Database` gives a `Committed<T>` after the commit, and nothing else can make one. The call that sends takes a `SavedSend`, which needs a `Committed<Payment.InProgress>` | calling the bank before the send is saved |
 | Proof of a lock | only the repository makes a `LockedPayment`, by locking the row. Each move that is saved needs one | changing a payment without its lock |
-| Proof from the bank | `sendAgain` needs a `StatusCheck.NotFound`. `notPaid` needs a `StatusCheck.Failed`, or a `ConfirmedCancellation`, which is made only from an accepted request and a status check after it. A reply to a send is another type | giving money back, or sending again, on a guess |
+| Proof from the bank | `sendAgain` needs a `StatusCheck.NotFound`. `notPaid` needs a `StatusCheck.Failed`, and `cancelled` a `ConfirmedCancellation`, which is made only from an accepted request and a status check after it. A reply to a send is another type | giving money back, or sending again, on a guess |
 | A type for each id | `PaymentId`, `CancellationRequestId`, `BankMessageId` | two ids in the wrong order |
 | Answers as values | a timeout is the answer `Unknown`, and not an exception. `@CheckReturnValue` on the clients | an answer that nobody handles, or "we do not know" taken as "failed" |
 | Secrets | names, account numbers and keys have types whose text is `***` | personal data in a log |
@@ -304,7 +307,7 @@ long it does, and whether a repeat has a new time. Signal: a return in its settl
 |---|---|---|
 | P1 | The waits between the proxy and the bank are a time on the row, and not retry topics of the module `retries` | A bank gets "wait, check, then send". Each step needs the row and its lock, and the proxy then needs neither Kafka nor Redis. From the transfer side to the proxy, `retries` does it as for the ledger |
 | P2 | A message from the proxy has only an id, and its receiver asks for the rest | A message can be old, and the answer to a question is not. The job then does exactly the same |
-| P3 | The apps for `PARTNER` and `NORTH` are modules of this build | No bank has a repository of its own, and publishing a library adds a release process |
+| P3 | The library and `fictional-bank-proxy` are two modules of this build | The app imports the library as a dependency. An app in a repository of its own needs a published version, which nothing here needs yet |
 | P4 | Each proxy database is on a server of its own | The users of the present server already have 96 of its 100 connections |
 | P5 | `CNCL` is confirmed with a status check | The same caution as for "failed", because both give money back |
 | P6 | The scheduled part of cancelling comes first | It needs no proxy |
@@ -312,7 +315,7 @@ long it does, and whether a repeat has a new time. Signal: a return in its settl
 
 ## Out of scope
 
-- A real bank, its keys and its contract. The tests use a pretend bank
+- A real bank, its keys and its contract. The tests use the fictional one
 - Logins, the check of the owner, and encryption between our apps. All three are required before a deployment
 - A tool with which a person settles a payment, and the comparison with the settlement reports of a bank. So a payment that a bank never had, and never cancels, stays `IN_PROGRESS`, with its money in transit
 - Asking for money back after `PAID`
