@@ -25,7 +25,7 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
 | 1 | Let a customer cancel a scheduled transfer | 8 | C1 to C5, C15, C20, C21, C23 |
 | 2 | Add the library of the proxy: accept, save and stop a payment | 10 | B19, B20, B26, B35, B37, B46, B49, and B29 for `PENDING` |
 | 3 | Send a payment to a fictional bank, ask for the status, and send again | 10 | B2 to B5, B7 to B9, B16 to B18, B22 to B24, B27, B29, B33, B36, B38 to B40 |
-| 4 | Take the messages, returns and cancellations of a bank | 10 | B2 for a request, B6, B15, B21, B25, B28, B33 for a cancellation, B34, B41, B47, B48, B49 for a request, and C7 to C13, C17, C18, C22, C24 at the proxy |
+| 4 | Take the messages, returns and cancellations of a bank | 10 | B2 for a request, B6, B15, B21, B25, B28, B33 for a cancellation, B34, B41, B47, B48, B49 for a request, and C7 to C13, C16, C17, C18, C22, C24 at the proxy |
 | 5 | Make the proxy ready to run: breaker, metrics, logs, Debezium and the fault test | 9 | B12, B44, B45, B49 for the breaker and the metric |
 | 6 | Get the transfer side ready to wait for a bank | 10 | none, not used yet |
 | 7 | Let the consumer and the job talk to the proxy | 10 | B1, B10, B11, B13, B14, B30 to B32, B42, B43, and C6, C9, C14 to C16, C19, C22, C24 |
@@ -68,7 +68,7 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
 - `returns`, `FindReturns` and `ConfirmReturn`. A return also changes a time on `payments`, so that its message is sent.
   **Tests:** a return before "paid", after it, twice, and for a payment whose money went back already.
 - `CancellationRequest.Pending`, `Accepted` and `Rejected`, and `ConfirmedCancellation`. **Statements:** 1 `SELECT ... FOR UPDATE` of the payment, 1 `INSERT`, and 1 `UPDATE` of each with the answer.
-  **Tests:** a bank that has the payment gets the request at once, and one that does not answer gets it after 3 minutes. A cancellation and a send at the same moment, many times. A worker that stops between saving a send and calling the bank, while a customer cancels. A send that is lost, and a cancellation that the bank refuses:
+  **Tests:** a payment that becomes paid, and one that fails, while the request is saved and not sent. A bank that has the payment gets the request at once, and one that does not answer gets it after 3 minutes. A cancellation and a send at the same moment, many times. A worker that stops between saving a send and calling the bank, while a customer cancels. A send that is lost, and a cancellation that the bank refuses:
   the payment is sent again. No payment that the fictional bank paid has its money given back.
 
 ### 5. The proxy is ready to run

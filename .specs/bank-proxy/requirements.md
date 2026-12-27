@@ -32,7 +32,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B21 | When a bank repeats a webhook message, the proxy shall change nothing, and give the same reply. |
 | B22 | The `bank-proxy` library shall have no code of a certain bank. The app of a bank shall add only its `BankTranslator` and its settings, and the library shall use no class of it. |
 | B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
-| B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |
+| B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks, except after "failed" (B16) and while a cancellation request waits to be sent (C18). Within it, the proxy shall treat "not found" as in progress. |
 | B25 | If the bank does not have the payment after the last send, and no cancellation request can be sent, because of its setting or because one was refused, then the proxy shall go on polling, and call a person. |
 | B26 | When the transfer service cancels a payment that was not sent yet, the proxy shall save `CANCELLED` without asking the bank, and refuse a payment with that id from then on. |
 | B27 | If the transfer service calls `Cancel` for a payment that was sent already, then the proxy shall change nothing, and answer with the status it has. |
@@ -78,7 +78,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | C13 | When the bank answers `RJCR`, the proxy shall save the request as `REJECTED`, and go on as without a request. With the reason `NOOR`, and no send left, it shall call a person. |
 | C14 | While the proxy has not said `CANCELLED` or `NOT_PAID`, the transfer service shall not give the money of a payment in progress back. |
 | C15 | When a payment did not happen because the customer cancelled it, the transfer service shall show `CANCELLED` with the reason `CUST`. |
-| C16 | If the bank paid although the customer cancelled, then the transfer service shall show `SETTLED`, with `cancellation` as `REJECTED`. |
+| C16 | If the bank paid, or the payment failed, although the customer cancelled, then the proxy shall save an open cancellation request as `REJECTED` together with the result, and the transfer service shall show `SETTLED` or `REJECTED`, with `cancellation` as `REJECTED`. |
 | C17 | If an answer of the bank names an unknown payment, or another amount, then the proxy shall change nothing, and call a person. |
 | C18 | When a cancellation request is saved, the proxy shall ask the bank for the status as soon as no call for that payment is open, and then every 10 seconds until the request is sent or the payment is final. The proxy shall send a cancellation request only when the bank has said that it has the payment, or when the time in which "not found" is not trusted has passed since the last send. |
 | C19 | When the proxy says that the bank refused a cancellation that the customer asked for, the transfer service shall show `cancellation` as `REJECTED`, and leave the transfer `IN_PROGRESS`. |

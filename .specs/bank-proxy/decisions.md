@@ -254,8 +254,9 @@ A cancellation request is a new message with its own id. It also has the id of t
 |---|---|
 | it has the payment | goes out at once |
 | it does not have it, or nothing | waits for the next check. It goes out 3 minutes after the last send at the latest, the time after which its ["not found" is trusted](#when-not-found-is-trusted) |
-| paid or failed | is not sent. The payment ends as it would have |
+| paid or failed | is not sent. The payment ends as it would have, and the request becomes `REJECTED` in the same transaction |
 
+- **A request that was sent, and has no answer yet,** becomes `REJECTED` in the same way when the payment becomes `PAID` or `NOT_PAID`. So no request stays open for a payment that is final.
 - **Why not at once in every case:** a bank refuses a request for a payment that it does not have yet, and there is only one request for each payment. The money is safe either way, because it goes back only on proof.
   The 10 seconds are a setting of the bank. Our own time limit is no proof that a send stopped, because a call that we gave up on can still arrive. A bank that gets a payment even later is the accepted risk that is named there.
 - **While the request is `PENDING` or `ACCEPTED`, the payment is not sent again.** After `RJCR` it can be, or a payment that got lost on the way would never end.
