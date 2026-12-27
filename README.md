@@ -196,6 +196,7 @@ Which database each user may connect to:
 REVOKE CONNECT ON DATABASE ledger, transfers FROM PUBLIC;
 GRANT CONNECT ON DATABASE ledger TO ledger_service, ledger_reader, ledger_migrations;
 GRANT CONNECT ON DATABASE transfers TO transfer_service, transfer_consumer, scheduler, exchange_rates, transfer_migrations, debezium;
+GRANT CREATE ON DATABASE transfers TO transfer_migrations;
 ```
 
 Who may take a lock like that of the writer. Run this in the database `ledger`. Only the writer and the migrations need one:
