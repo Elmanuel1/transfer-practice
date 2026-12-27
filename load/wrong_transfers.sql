@@ -29,7 +29,8 @@ UNION ALL
 SELECT 'should not be in the ledger', NULL, client_id, to_account_id, amount::TEXT
 FROM (SELECT * FROM in_ledger EXCEPT ALL SELECT * FROM expected) AS extra
 UNION ALL
--- A transfer that was still in progress can end in any way. A settled one can come back.
+-- A transfer that was still in progress can end in any way. A settled one can come back. What the customer asked for is in the
+-- line of the customer, and the quote must say the same.
 SELECT 'the customer was told something else', told.kind, told.quote_id, told.status, transfer.status
 FROM told
 LEFT JOIN transfer USING (quote_id)
@@ -41,6 +42,7 @@ WHERE (CASE told.status
                 AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED')
                      OR (told.status = 'SCHEDULED' AND starts_with(told.kind, 'later_')) OR (:old_version AND told.status = 'PENDING'))
        END) IS NOT TRUE
+   OR told.kind IS DISTINCT FROM quotes.message
 UNION ALL
 SELECT 'nobody was told of it', kind, transfer.id, transfer.status, NULL
 FROM transfer
