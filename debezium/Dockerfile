@@ -8,9 +8,9 @@ FROM quay.io/debezium/server:3.7.0.Final@sha256:f66869737e4dad136f75c5a5ada22114
 USER root
 
 # The official image reads many databases and sends to many systems. These parts are for others than PostgreSQL and Kafka, and
-# have known vulnerabilities.
-RUN rm -r connectors \
-    && rm lib/commons-beanutils-*.jar lib/fastjson-*.jar lib/guava-*.jar lib/jackson-core-3.*.jar lib/jackson-databind-3.*.jar \
+# have known vulnerabilities. Not every release has all of them. The security scan fails when a vulnerable one is left.
+RUN rm -rf connectors \
+    && rm -f lib/commons-beanutils-*.jar lib/fastjson-*.jar lib/guava-*.jar lib/jackson-core-3.*.jar lib/jackson-databind-3.*.jar \
           lib/microsoft-kiota-abstractions-*.jar lib/okhttp-*.jar lib/rocketmq-logback-classic-*.jar
 
 USER jboss
