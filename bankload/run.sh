@@ -37,9 +37,10 @@ one_run() { # <name> <mode> <open calls of a copy> <copies> <limit of the bank> 
     sql -c 'DROP DATABASE IF EXISTS run WITH (FORCE)' -c 'CREATE DATABASE run TEMPLATE seed' -c CHECKPOINT
     java_in_client bank -Xmx512m -Dsun.net.httpserver.nodelay=true -Dsun.net.httpserver.maxIdleConnections=20000 -Dsun.net.httpserver.idleInterval=300 \
         bankload/SlowBank.java 9000 "$DELAY" "$5"
-    local names=(one two three four) i
+    local names=(one two three four) i batch=50
+    [[ $2 != *:* ]] || batch=${2#*:}
     for ((i = 0; i < $4; i++)); do
-        java_in_client "${names[i]}" -Xmx768m "-Dtrial.mode=$2" "-Dtrial.limit=$6" "-Dtrial.rate=$7" "-Dtrial.burst=$8" -jar "$JAR" \
+        java_in_client "${names[i]}" -Xmx768m "-Dtrial.mode=${2%:*}" "-Dtrial.batch=$batch" "-Dtrial.limit=$6" "-Dtrial.rate=$7" "-Dtrial.burst=$8" -jar "$JAR" \
             --management.otlp.metrics.export.enabled=false --spring.datasource.url=jdbc:postgresql://first/run --spring.datasource.username=postgres \
             --bank-proxy.url=http://127.0.0.1:9000 --fictional-bank.key=k --fictional-bank.webhook-key=w \
             --spring.grpc.server.port=$((9100 + i)) --server.port=$((9200 + i)) --bank-proxy.open-calls="$3" --bank-proxy.stop-unsent-after=5h
@@ -76,7 +77,9 @@ if [ "$PART" = speed ]; then
         one_run 'pick up to 50, save 1' pick $calls 1 0 none 1 1
         one_run 'pick up to 50, save together' both $calls 1 0 none 1 1
     done
+    one_run 'pick up to 100, save together' both:100 1000 1 0 none 1 1
     one_run 'pick up to 50, save together' both 4000 1 0 none 1 1
+    one_run 'pick up to 100, save together' both:100 4000 1 0 none 1 1
 elif [ "$PART" = copies ]; then
     for copies in 1 2 4; do
         one_run 'pick 1, save 1 (today)' one 200 $copies 0 none 1 1
