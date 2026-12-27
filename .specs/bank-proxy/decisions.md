@@ -237,6 +237,8 @@ A cancellation request is a new message with its own id. It also has the id of t
 | answer, `camt.029` | one of the bank | yes |
 | money sent back, `pacs.004` | one of the bank | yes |
 
+This is only for a payment that was sent, or that the proxy tried to send. The send is saved before the call, so the row shows both. A payment without a saved send is cancelled by the proxy alone, and the bank is not asked.
+
 The request goes out at once. Only a call for the same payment that is still open comes first. Then the proxy asks for the status, and the answers decide:
 
 | The bank answers | The request | The payment |

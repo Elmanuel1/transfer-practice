@@ -69,8 +69,8 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | C4 | If a transfer is finished, and did not become `CANCELLED` because the customer asked, then the transfer service shall answer `409`, change nothing, and not call the proxy. Finished is every status but `SCHEDULED` and the ones that a customer sees as `IN_PROGRESS`. |
 | C5 | If a cancellation and the payment date meet, then only one of them shall take effect. |
 | C6 | When a customer cancelled a transfer that waits for `SEND_TO_BANK` or `RESULT`, the consumer shall call `RequestCancellation` of the proxy. The scheduler shall repeat it every 5 minutes until the proxy has answered. It shall not call `Cancel` for that transfer. |
-| C7 | When the proxy gets `RequestCancellation` for a payment that was not sent, it shall save `CANCELLED` without asking the bank. |
-| C8 | When the proxy gets `RequestCancellation` for a payment that was sent, and the bank takes cancellation requests, it shall save one request with a message id of its own, and send it to the bank as soon as no call for that payment is open. |
+| C7 | When the proxy gets `RequestCancellation` for a payment without a saved send, it shall save `CANCELLED` without asking the bank. |
+| C8 | When the proxy gets `RequestCancellation` for a payment with a saved send, whether or not that send got an answer, and the bank takes cancellation requests, it shall save one request with a message id of its own, and send it to the bank as soon as no call for that payment is open. |
 | C9 | If the bank takes no cancellation requests, then the proxy shall answer that, and the transfer service shall show `cancellation` as `REJECTED`. |
 | C10 | While a cancellation request is `PENDING` or `ACCEPTED`, the proxy shall not send the payment again. |
 | C11 | If the bank does not answer a cancellation request, then the proxy shall send it again every 5 minutes with the same id. After `PDCR` it shall not send it again, and only ask for the status. |
