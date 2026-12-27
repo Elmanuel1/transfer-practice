@@ -9,12 +9,14 @@ LEFT JOIN (SELECT instance, name, tags, max(value) AS was_at FROM samples WHERE 
     USING (instance, name, tags)
 GROUP BY app, name, tags;
 
--- The longest time without a sample, for each app, and for the writer of the ledger.
+-- The longest time without a sample, for each app, and for the writer of the ledger. An app can be silent already when the time begins.
 CREATE TEMP VIEW silence AS
 SELECT who, max(next_at - at) AS ms
 FROM (SELECT who, at, lead(at, 1, :repaired::BIGINT) OVER (PARTITION BY who ORDER BY at) AS next_at
-      FROM (SELECT app AS who, at FROM samples UNION ALL SELECT 'the writer', at FROM samples WHERE name = 'ledger.writer.active' AND value = 1) AS sent
-      WHERE at BETWEEN :broken - 10000 AND :repaired) AS gaps
+      FROM (SELECT app AS who, at FROM during
+            UNION ALL SELECT 'the writer', at FROM during WHERE name = 'ledger.writer.active' AND value = 1
+            UNION ALL SELECT DISTINCT app, :broken::BIGINT FROM samples
+            UNION ALL SELECT 'the writer', :broken::BIGINT) AS sent) AS gaps
 GROUP BY who;
 
 SELECT 'silent: ' || app
@@ -22,7 +24,7 @@ FROM unnest(ARRAY['ledger-service', 'ledger-reader', 'exchange-rates', 'transfer
 LEFT JOIN silence ON who = app
 WHERE ms IS NULL OR ms > 12000
 UNION ALL
-SELECT 'nobody writes' WHERE coalesce((SELECT ms FROM silence WHERE who = 'the writer'), 99999) > 12000
+SELECT 'nobody writes' WHERE (SELECT ms FROM silence WHERE who = 'the writer') > 12000
 UNION ALL
 SELECT 'the ledger does not answer' FROM growth
 WHERE app = 'transfer-service' AND name = 'ledger.calls' AND tags ->> 'call' = 'Record'
