@@ -1,7 +1,5 @@
 package com.example.fictionalbankproxy
 
-import com.example.fictionalbank.FictionalBank
-
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

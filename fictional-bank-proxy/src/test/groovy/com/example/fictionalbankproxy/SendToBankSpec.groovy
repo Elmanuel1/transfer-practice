@@ -1,6 +1,5 @@
 package com.example.fictionalbankproxy
 
-import com.example.fictionalbank.FictionalBank
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -232,6 +231,29 @@ class SendToBankSpec extends FictionalBankSpecification {
         then:
         settled(1, 2)
         row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+    }
+
+    def "a status about another payment does not count"() {
+        given:
+        bank.onSend(id, takes('PDNG'))
+        bank.onStatus(id, says(code, [paymentId: 'x', status: status]))
+        send()
+        settled(1, 0)
+
+        when:
+        timePasses('3 minutes')
+
+        then: "nothing is sent, nothing is final, and the bank is asked again in 5 minutes"
+        settled(1, 1)
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+        nextCheckIsIn(290_000, 300_000)
+        errors().size() == 1
+
+        where:
+        code | status
+        404  | 'NOT_FOUND'
+        200  | 'RJCT'
+        200  | 'ACSC'
     }
 
     def "a result stays when a later answer disagrees, and a person is told"() {

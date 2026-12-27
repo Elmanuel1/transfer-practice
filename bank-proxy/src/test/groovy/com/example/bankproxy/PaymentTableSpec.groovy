@@ -5,9 +5,9 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 
-// What the tables refuse, whatever the code above them does.
 import java.sql.Timestamp
 
+// What the tables refuse, whatever the code above them does.
 class PaymentTableSpec extends ProxySpecification {
 
     static final Map<String, Object> SENT = FindSpec.SENT
