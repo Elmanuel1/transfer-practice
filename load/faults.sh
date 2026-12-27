@@ -149,9 +149,10 @@ EVERY_TRANSFER_IS_DONE="SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON 
 # A quote is made when a customer begins to ask, and is valid for 30 seconds.
 everything_from_before_is_done() { is_true_of_transfers "SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
     WHERE $UNFINISHED AND expires_at < to_timestamp($1 / 1000.0) + INTERVAL '30 seconds')"; }
-# A line of a log begins with its time.
-errors_since() { # <milliseconds> <log...>
-    awk -v since="$(date -u -d "@$(($1 / 1000))" +%FT%T)" '/ ERROR / && $1 >= since { print FILENAME ": " $0; found = 1 } END { exit !found }' "${@:2}"
+# While the first calls are slow, a request can run out of tries. The scheduler then asks what became of it. A line begins with its time.
+errors() { # <when the first calls are over, in milliseconds> <log...>
+    awk -v warm="$(date -d "@$(($1 / 1000))" +%FT%T)" '/ ERROR / && !($1 < warm && /DeadLetterPublishingRecovererFactory.* won.t be retried/) {
+        print FILENAME ": " $0; found = 1 } END { exit !found }' "${@:2}"
 }
 until_recovered() {
     local end=$((SECONDS + RECOVERY_SECONDS))
@@ -231,8 +232,7 @@ if [ "$FAULT" = confirmed_late ]; then
 fi
 
 if [ "$FAULT" = none ]; then
-    # While the first calls are slow, a request can run out of tries. The scheduler then asks what became of it.
-    ! errors_since "$started" "$OUT"/*-[0-9]*.log || fail 'an app wrote an error while nothing was broken'
+    ! errors "$started" "$OUT"/*-[0-9]*.log || fail 'an app wrote an error while nothing was broken'
     # The check itself must find each of these.
     finds() { # <problem> <change of the data>
         found=$({ echo "BEGIN; $2;"; cat load/wrong_transfers.sql; echo 'ROLLBACK;'; } | wrong_transfers) || fail "the check of $1 did not run"
