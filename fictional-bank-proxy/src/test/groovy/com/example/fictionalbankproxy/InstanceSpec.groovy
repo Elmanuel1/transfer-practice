@@ -11,6 +11,7 @@ import static com.example.fictionalbank.FictionalBank.takes
 
 // The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
 // stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
+// An app that stops gets 0.2 seconds, and must still be waiting for the bank then.
 class InstanceSpec extends FictionalBankSpecification {
 
     def "two instances share the payments, and none is paid twice"() {
@@ -109,6 +110,11 @@ class InstanceSpec extends FictionalBankSpecification {
         when:
         def stop = CompletableFuture.runAsync { app.close() }
         sleep(200)
+
+        then:
+        !stop.done
+
+        when:
         late.countDown()
         stop.get(5, TimeUnit.SECONDS)
 
@@ -126,8 +132,7 @@ class InstanceSpec extends FictionalBankSpecification {
 
         then: "within 5 seconds, although the limit for the answer is 20"
         soon.eventually {
-            assert row().claimed_until == null
-            assert row().status == 'IN_PROGRESS'
+            assert row().subMap('claimed_until', 'status') == [claimed_until: null, status: 'IN_PROGRESS']
         }
 
         cleanup:
