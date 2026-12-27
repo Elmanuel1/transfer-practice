@@ -49,23 +49,26 @@ start_the_debezium_of_the_bank() (
     until_true slot_is_used
 )
 
-every_result_is_in_kafka() {
-    docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic partner.public.payments \
-        --partition 0 --offset earliest --timeout-ms 3000 2> /dev/null | jq -r 'select(.status == "PAID" or .status == "NOT_PAID").id' \
-        | sort -u > "$OUT/results_in_kafka.txt"
-    diff -q "$OUT/payments.txt" "$OUT/results_in_kafka.txt"
-}
+every_payment_has_a_result() { is_true_of_the_bank "SELECT count(*) > 50 AND bool_and(status IN ('PAID', 'NOT_PAID')) FROM payments"; }
 bank_has_them_once() { diff -q "$OUT/payments.txt" <(sort "$OUT/bank.log"); }
 # No money of a payment that is at the bank went back for another reason than the answer of the bank.
 transfers_have_their_results() {
     diff -q "$OUT/payments.txt" <(transfers -c "SELECT transfers.id FROM transfers JOIN quotes ON quotes.id = quote_id
         WHERE quotes.bank IS NOT NULL AND (status IN ('SETTLED', 'RETURNED') OR reason_code = 'AC01')" | sort)
 }
-# The last message can still be on its way.
-bank_kafka_and_transfers_agree() {
-    is_true_of_the_bank "SELECT count(*) > 50 AND bool_and(status IN ('PAID', 'NOT_PAID')) FROM payments" || return 1
-    bank_database -c 'SELECT id FROM payments' | sort > "$OUT/payments.txt"
-    bank_has_them_once && transfers_have_their_results && every_result_is_in_kafka
+# Kafka waits 3 seconds before it gives a new reader its partitions, so the reader has to wait longer than that.
+every_result_is_in_kafka() {
+    docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic partner.public.payments \
+        --from-beginning --timeout-ms 10000 2> /dev/null | jq -r 'select(.status == "PAID" or .status == "NOT_PAID").id' \
+        | sort -u > "$OUT/results_in_kafka.txt"
+    diff -q "$OUT/payments.txt" "$OUT/results_in_kafka.txt"
 }
 
-check_the_payments_at_the_bank() { until_true bank_kafka_and_transfers_agree; }
+# The last message can still be on its way.
+check_the_payments_at_the_bank() {
+    until_true every_payment_has_a_result
+    bank_database -c 'SELECT id FROM payments' | sort > "$OUT/payments.txt"
+    until_true bank_has_them_once
+    until_true transfers_have_their_results
+    until_true every_result_is_in_kafka
+}
