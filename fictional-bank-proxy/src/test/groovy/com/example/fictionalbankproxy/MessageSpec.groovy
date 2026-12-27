@@ -174,22 +174,36 @@ class MessageSpec extends FictionalBankSpecification {
         row().sends == 3
         errors().first() == "Payment $id is at the bank, and was never sent".toString()
         returns().size() == listed
-
-        when:
-        soon.eventually { assert row().status == 'PENDING' || row().status == 'IN_PROGRESS' || row().status == 'PAID' }
-
-        then:
-        bank.sends(id).empty
+        settled(0, questions)
+        row().status == saved
         jdbc.sql('SELECT count(*) FROM cancellation_requests WHERE payment_id = ?').param(id).query(Integer).single() == 0
-        listed == 0 || row().status == 'PAID'
 
         where:
-        type     | code   | asked | listed
-        'STATUS' | 'ACSC' | true  | 0
-        'STATUS' | 'PDNG' | false | 0
-        'RETURN' | 'RTND' | true  | 1
-        'RETURN' | 'RTND' | false | 1
+        type     | code   | asked | questions | saved         | listed
+        'STATUS' | 'ACSC' | true  | 2         | 'IN_PROGRESS' | 0
+        'STATUS' | 'PDNG' | false | 1         | 'IN_PROGRESS' | 0
+        'RETURN' | 'RTND' | true  | 1         | 'PAID'        | 1
+        'RETURN' | 'RTND' | false | 0         | 'PAID'        | 1
         we = asked ? 'we want to cancel' : 'waits to be sent'
+    }
+
+    def "a person is told of a time limit that passed before #what, although the question for it is late"() {
+        given: "an instance that took the payment and stopped"
+        inProgress()
+        jdbc.sql("UPDATE payments SET claimed_until = now() + INTERVAL '1 hour' WHERE id = ?").param(id).update()
+        timePasses('36 minutes')
+
+        when:
+        requested ? app.calls.requestCancellation(RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(money()).build()) : report(status('RJCT'))
+
+        then:
+        errors().size() == 1
+        errors().first().startsWith("Payment $id has no result since ")
+
+        where:
+        what                     | requested
+        "the customer's request" | true
+        "'failed' in a message"  | false
     }
 
     def "an answer to a cancellation request that never went out changes nothing, and a person is told"() {

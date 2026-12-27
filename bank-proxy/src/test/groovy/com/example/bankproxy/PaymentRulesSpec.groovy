@@ -1,5 +1,7 @@
 package com.example.bankproxy
 
+import com.example.bankproxy.models.payment.CancellationAnswer
+import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
 import com.example.bankproxy.models.payment.Decision
@@ -89,9 +91,29 @@ class PaymentRulesSpec extends Specification {
         payment.isOverdue(at(HALF_AN_HOUR + 5), policy)
     }
 
-    def "a person is told of a limit that passed before the customer cancelled and after the last answer"() {
+    def "an answer '#second' after '#first' to the same cancellation request #what"() {
+        given:
+        def cancelled = payment().requestCancellation(CancelledBy.CUSTOMER, at(10), POLICY)
+        def message = cancelled.cancellation().state().message()
+        def answered = cancelled.decide(reply(first), at(11)).payment()
+
         expect:
-        payment().requestCancellation(CancelledBy.CUSTOMER, at(HALF_AN_HOUR + 60), POLICY).isOverdue(at(HALF_AN_HOUR + 61), POLICY)
+        (reply(second).contradiction(answered.cancellation(), message) != null) == disagrees
+
+        where:
+        first       | second      || disagrees
+        'CNCL'      | 'RJCR LEGL' || true
+        'RJCR NOOR' | 'RJCR LEGL' || true
+        'RJCR LEGL' | 'RJCR NOOR' || true
+        'RJCR LEGL' | 'RJCR LEGL' || false
+        'PDCR'      | 'CNCL'      || false
+        'CNCL'      | 'PDCR'      || false
+        what = disagrees ? 'disagrees' : 'is no contradiction'
+    }
+
+    private static CancellationReply reply(String text) {
+        def (code, reason) = [*text.split(' '), null]
+        CancellationReply.of(CancellationAnswer.Code.valueOf(code), reason)
     }
 
     private static RetryPolicy policy(int trusted, int statusEvery) {

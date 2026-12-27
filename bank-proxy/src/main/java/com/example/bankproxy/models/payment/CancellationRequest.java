@@ -68,7 +68,7 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
                 && message.equals(state.message())
                 && first.code() != CancellationAnswer.Code.PDCR
                 && answer.code() != CancellationAnswer.Code.PDCR
-                && first.code() != answer.code();
+                && (first.code() != answer.code() || first.neverHadThePayment() != answer.neverHadThePayment());
     }
 
     CancellationRequest with(CancellationState next) {

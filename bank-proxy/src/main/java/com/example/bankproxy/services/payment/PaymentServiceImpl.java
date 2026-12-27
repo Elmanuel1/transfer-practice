@@ -13,6 +13,7 @@ import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.PaymentLog;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.bankproxy.models.payment.SendReply;
@@ -33,7 +34,6 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -62,7 +62,7 @@ class PaymentServiceImpl implements PaymentService {
         Payment.Pending payment = new Payment.Pending(order);
         boolean isNew = database.inTransaction((DbTransaction tx) -> payments.insert(tx, payment));
         if (isNew) {
-            info(order.id()).log("Payment {} of {} {} is saved", order.id(), order.amount(), order.currency());
+            PaymentLog.info(order.id()).log("Payment {} of {} {} is saved", order.id(), order.amount(), order.currency());
             return payment;
         }
         Payment existing = findAll(List.of(order.id())).getFirst();
@@ -90,8 +90,8 @@ class PaymentServiceImpl implements PaymentService {
             locked.payment().order().requireSameMoney(order);
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
-                payments.updateOpen(tx, locked, open, locked.claimedUntil());
-                info(order.id()).log("The cancellation of payment {} is saved", order.id());
+                follow(tx, locked, new Decision.AskAgain(open), locked.claimedUntil());
+                PaymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id());
             }
             return changed;
         });
@@ -113,7 +113,7 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public void send(SavedSend send) {
         ClaimedPayment<Payment.InProgress> claimed = send.claimed();
-        info(claimed.id()).log("Payment {} goes to the bank, send {}", claimed.id(), claimed.payment().count().sends());
+        PaymentLog.info(claimed.id()).log("Payment {} goes to the bank, send {}", claimed.id(), claimed.payment().count().sends());
         SendReply reply = bank.send(send);
         saveAnswer(claimed, payment -> payment.contradiction(reply.result()), (payment, now) -> inProgress(payment).decide(reply, now));
     }
@@ -123,7 +123,7 @@ class PaymentServiceImpl implements PaymentService {
         Payment.Open payment = claimed.payment();
         CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
-            info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
+            PaymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
             CancellationReply reply = bank.requestCancellation(payment.order(), message);
             saveAnswer(claimed, locked -> reply.contradiction(locked.cancellation(), message), (locked, now) -> inProgress(locked).decide(reply, now));
             return;
@@ -155,7 +155,7 @@ class PaymentServiceImpl implements PaymentService {
             String said = contradiction.apply(locked.payment());
             if (said != null) {
                 payments.insertMessage(tx, null, claimed.id(), said);
-                callPerson(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said));
+                PaymentLog.callPerson(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said));
             }
             // As long as the claim is ours, nobody else has saved an answer. A customer can have asked for a cancellation.
             Payment.Open open = locked.openFor(claimed);
@@ -163,10 +163,8 @@ class PaymentServiceImpl implements PaymentService {
                 return Optional.empty();
             }
             Decision decision = decide.apply(open, locked.now());
-            if (!(decision instanceof Decision.End) && claimed.payment().isOverdue(locked.now(), policy)) {
-                callPerson(claimed.id(), "has no result since " + claimed.payment().openSince());
-            }
             if (decision instanceof Decision.SendAgain again) {
+                PaymentLog.callPersonWhenOverdue(locked.payment(), locked.now(), policy);
                 return Optional.of(claim(tx, locked, again.payment()));
             }
             follow(tx, locked, decision, null);
@@ -179,13 +177,16 @@ class PaymentServiceImpl implements PaymentService {
         switch (decision.payment()) {
             case Payment.Final result -> {
                 payments.updateResult(tx, locked, result);
-                info(id).log("Payment {} is {}", id, result.status());
+                PaymentLog.info(id).log("Payment {} is {}", id, result.status());
             }
-            case Payment.Open open -> payments.updateOpen(tx, locked, open, claimedUntil);
+            case Payment.Open open -> {
+                PaymentLog.callPersonWhenOverdue(locked.payment(), locked.now(), policy);
+                payments.updateOpen(tx, locked, open, claimedUntil);
+            }
             case Payment.Pending _ -> throw new IllegalStateException();
         }
         if (decision instanceof Decision.CallPerson call) {
-            callPerson(id, call.reason());
+            PaymentLog.callPerson(id, call.reason());
         }
     }
 
@@ -200,31 +201,23 @@ class PaymentServiceImpl implements PaymentService {
             }
             LockedPayment<Payment> locked = payments.findReportedForUpdate(tx, id).orElse(null);
             if (locked == null) {
-                callPerson(id, "is not here, and the bank reports about it");
+                PaymentLog.callPerson(id, "is not here, and the bank reports about it");
                 return;
             }
             // While a call to the bank is open, its claim stays.
             switch (message.decide(locked.payment(), locked.now(), policy)) {
                 case Reaction.Nothing _ -> log.debug("Message {} changes nothing", message.id());
-                case Reaction.CallPerson call -> callPerson(id, call.reason());
+                case Reaction.CallPerson call -> PaymentLog.callPerson(id, call.reason());
                 case Reaction.Follow next -> follow(tx, locked, next.decision(), locked.claimedUntil());
                 case Reaction.Return back -> {
                     back.decisions().forEach(decision -> follow(tx, locked, decision, null));
                     if (payments.insertReturn(tx, locked, back.reasonCode())) {
-                        info(id).log("The money of payment {} came back", id);
+                        PaymentLog.info(id).log("The money of payment {} came back", id);
                         return;
                     }
-                    callPerson(id, "got its money back twice");
+                    PaymentLog.callPerson(id, "got its money back twice");
                 }
             }
         });
-    }
-
-    private static LoggingEventBuilder info(PaymentId id) {
-        return log.atInfo().addKeyValue("transfer_id", id.value());
-    }
-
-    private static void callPerson(PaymentId id, String reason) {
-        log.atError().addKeyValue("transfer_id", id.value()).log("Payment {} {}", id, reason);
     }
 }

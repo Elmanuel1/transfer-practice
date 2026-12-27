@@ -62,10 +62,6 @@ public record RetryPolicy(
      * too early, and then a person is told twice.
      */
     Instant lastAnswer(NextCall next, @Nullable SendCount count, @Nullable CancellationRequest cancellation) {
-        // A new request is due at once, whenever the last answer came.
-        if (cancellation != null && next.at().equals(cancellation.lastSentAt())) {
-            return next.at().minus(statusEvery);
-        }
         if (cancellation != null
                 && cancellation.isOpen()
                 && !next.at().isAfter(cancellation.lastSentAt().plus(cancellationStatusFor).plus(cancellationStatusEvery))) {
