@@ -16,7 +16,7 @@ request, and no crash or lost reply loses money or moves it twice.
 ```
 in the request:  save transfer, waiting -> gRPC, 200 ms, one try -> save the answer -> reply
 in all others:   transfers row -> PostgreSQL log -> Debezium -> Kafka -> transfer-consumer -> gRPC -> save the answer
-after 5 minutes: scheduler asks the ledger what it has -> save the answer, or send the step again
+after 5 minutes: scheduler asks the ledger what it has -> save the answer, or send the request again
 ```
 
 Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
@@ -26,7 +26,7 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 3. With 50 USD in the account, the ledger refuses, and Alice gets `422`.
 4. With no answer in 200 ms, Alice gets `PENDING`. The consumer repeats the same request. When the first one did arrive,
    the ledger finds it and gives the same answer.
-5. The bank reports `SETTLED`. The event is saved with the step `DELIVER`, and the consumer carries it out.
+5. The bank reports `SETTLED`. The event is saved with the request `DELIVER`, and the consumer carries it out.
 
 ## Decision summary
 
@@ -35,21 +35,21 @@ Example: Alice sends 100 USD to Bob at another bank, with a fee of 1 USD.
 | D1 | Where balances live | With the ledger entries: one database, one transaction |
 | D2 | Save or call first | Save the transfer first, then call |
 | D3 | Protocol | gRPC with Protobuf, from the transfer side to the ledger only, with a deadline of 200 ms, which is a setting |
-| D4 | Retries | Debezium on the `transfers` table is the only path that carries out a step again: 3 tries within 5 minutes. No outbox table, no retry in the request, and gRPC retries are off |
-| D5 | Repeats | A step has one answer, forever, also a refusal. The same recorded step with other amounts is an error |
+| D4 | Retries | Debezium on the `transfers` table is the only path that carries out a request again: 3 tries within 5 minutes. No outbox table, no retry while the customer waits, and gRPC retries are off |
+| D5 | Repeats | A request has one answer, forever, also a refusal. The same recorded request with other amounts is an error |
 | D6 | No answer in 5 minutes | The transfer is in manual confirm. A job asks the ledger what it has, and settles the transfer by that answer |
 | D7 | Where the consumer runs | In its own app, `transfer-consumer`. `scheduler` acts on the clock, a consumer on messages |
-| D8 | Names of steps | The request to the ledger. The status says whether the transfer is scheduled |
+| D8 | Names of requests | `PAY`, `SEND`, `DELIVER` and `RETURN`, as in the contract of the ledger. The status says whether the transfer is scheduled |
 | D9 | Migrations | A container for each database, deployed separately from the apps, with a database user of its own. The apps cannot change the schema, drop or delete |
 | D10 | Encryption between our apps | Not in this change, because nothing is deployed. It is required before a deployment |
 | D11 | Who does the bookkeeping | The ledger. The transfer side names the sender, the receiver or the bank, the amounts and the currencies. See [bookkeeping](#bookkeeping) |
-| D12 | How the ledger saves | One instance writes, with a lock and a queue, and a spare waits. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
+| D12 | How the ledger saves | One instance writes, and a spare waits. The writer takes the payments one batch after the other, so no payment locks a row to keep others away. The only lock says which instance is the writer, so a second one that is started by mistake cannot save. `ledger-reader` reads, in any number of instances. See [ADR 0002](adr/0002-one-writer.md) |
 
-## Steps
+## Requests
 
-The status and the step together say what is waiting and what it becomes. Each step is one request to the ledger, with the same name.
+A transfer can wait for one request to the ledger. The status and the request together say what is waiting and what it becomes.
 
-| Status and step | Used when | The ledger moves the money | Becomes |
+| Status and request | Used when | The ledger moves the money | Becomes |
 |---|---|---|---|
 | `PENDING`, `PAY` | it stays inside, today | from the sender to the receiver | `COMPLETED` |
 | `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `PENDING` |
@@ -60,10 +60,10 @@ The status and the step together say what is waiting and what it becomes. Each s
 | `PENDING`, `RETURN` | the bank refused | from transit back to the sender | `REJECTED` |
 | `SETTLED`, `RETURN` | the bank sent the money back | from the clearing account of the bank back to the sender | `RETURNED` |
 
-- **No step:** a scheduled transfer that a bank pays becomes `PENDING` on its day without a step, because its money waits already. The
+- **No request:** a scheduled transfer that a bank pays becomes `PENDING` on its day without a request, because its money waits already. The
   received amount can be of that day, and comes with `DELIVER`.
-- **First step:** the first three rows of the table. Only a first step can be refused for lack of money, or closed.
-- **History:** the two accounts of a ledger transaction say what it was, so no column for the step is needed.
+- **First request:** the first three rows of the table. Only a first request can be refused for lack of money, or closed.
+- **History:** the two accounts of a ledger transaction say what it was, so no column for the request is needed.
 - **Amounts:** the transfer service sends the amounts of the transfer row and its quote. A repeat asks for the same amounts,
   because the rate of the day is saved before the call.
 
@@ -112,13 +112,15 @@ Alice sends 40 USD to Bob, who has an account at another bank, with a fee of 1 U
 - **Paid once:** a product, its id, and the two accounts make a transaction unique. Two more rules of the database say that a payment takes its money from a customer once, and
   that the money in transit leaves once. So a payment cannot be delivered and also returned, even if two writers save at once.
 
-### A bank event while a step waits
+### A bank event while a request waits
 
 | Waiting | Event | Answer |
 |---|---|---|
-| `SEND`, `PAY` | any | `409`, and nothing changes. The bank was not asked yet |
+| `SEND` of a `PENDING` transfer | any | `409`, and nothing changes. The bank was not asked yet |
+| `SEND` of a `SCHEDULED` transfer | any | `404`, as today for a transfer that is not at a bank yet |
+| `PAY` | any | `404`, as today for a transfer that stays inside |
 | `DELIVER` | `RETURNED` | Saved. `DELIVER` stays, and `RETURN` follows it |
-| `DELIVER`, `RETURN` | any other | The same as today once the step is done |
+| `DELIVER`, `RETURN` | any other | The same as today once the request is done |
 
 The check that the transfer belongs to this bank comes first. Otherwise it is `404`, as today.
 
@@ -128,10 +130,10 @@ The check that the transfer belongs to this bank comes first. Otherwise it is `4
 |---|---|---|
 | recorded | done now or before | moves on |
 | refused | too little money, or closed before | `REJECTED` |
-| error | other amounts for the same step, an unknown account, or a step that cannot follow what is recorded | keeps waiting, with an `ERROR` log and a metric |
+| error | other amounts for the same request, an unknown account, or a request that cannot follow what is recorded | keeps waiting, with an `ERROR` log and a metric |
 | none | too late, or not reachable | keeps waiting, and is tried again |
 
-An error ends the message, and no other try follows. The first message of a new transfer can still make one more call after its
+An error ends the message, and no other try follows. The first message of a new transfer can still make one more call after the call in the customer's
 request got an error. That is safe, because the ledger answers with the same error and changes nothing. The customer's request answers as when there is no answer.
 
 ## Retries
@@ -143,23 +145,23 @@ a final answer.**
 |---|---|
 | Try | the call is made up to 3 times, always with the same id. A bank gets its 3 sends further apart: wait, check, then send. See [when "not found" is trusted](#when-not-found-is-trusted) |
 | Poll | a job asks every 5 minutes what the other side has. "In progress" and no answer mean the same: keep polling, and do not send again |
-| Person | at the limit of the step, a person is told. The polling never stops because of it, so a late answer still settles the transfer |
+| Person | at the limit of the request, a person is told. The polling never stops because of it, so a late answer still settles the transfer |
 
-A payment has a result, or a person has it, within about **1 hour**. Each step has its part of that:
+A payment has a result, or a person has it, within about **1 hour**. Each request has its part of that:
 
-| Step | Limit | At the limit |
+| Request | Limit | At the limit |
 |---|---|---|
-| Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first step that the ledger does not have is closed: `REJECTED`. Otherwise a person |
+| Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first request that the ledger does not have is closed: `REJECTED`. Otherwise a person |
 | Give it to the proxy: `SEND_TO_BANK` | 10 minutes | A payment that was not sent yet is [cancelled](#cancelling-a-payment) at the proxy, and the money is returned. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
 | Record the result: `DELIVER`, `RETURN` | 5 minutes | A person, at the next run of the job |
 
 - **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
-- **When it counts:** from the moment the step begins to wait. The job sees a limit at its next run, up to 5 minutes later.
+- **When it counts:** from the moment the request begins to wait. The job sees a limit at its next run, up to 5 minutes later.
 - **A scheduled transfer** begins at its payment date.
 
-The code of the rule is one module, `steps`. It has the listener, the retry topics, the limits, the job that asks, and the
-metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the steps that go to
+The code of the rule is one module, `retries`. It has the listener, the retry topics, the limits, the job that asks, and the
+metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the requests that go to
 the ledger. The proxy and the bank use the same module later.
 
 There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go. Every app
@@ -171,12 +173,12 @@ that uses the module has its own topics. It gives the delays with its handler, b
 | 2 | 30 seconds more | retry topic 1 |
 | 3 | 3 minutes more | retry topic 2 |
 
-- **A new transfer:** its request made try 1, so the consumer makes the other 2.
+- **A new transfer:** the call of the customer made try 1, so the consumer makes the other 2.
 - **Total:** 3 tries in 3 minutes and 30 seconds. That leaves time for late messages within the 5 minutes.
-- **Before each try** the consumer reads the row, and skips it when the step is done.
-- **Age:** it leaves a first step younger than 5 seconds to its request, and the message goes to retry topic 1. It skips a
-  first step older than 15 minutes, because only the job settles that one.
-- **A message** has only the id and the step. Order does not matter, because the row says what to do.
+- **Before each try** the consumer reads the row, and skips it when the request is done.
+- **Age:** it leaves a first request younger than 5 seconds to the call of the customer, and the message goes to retry topic 1. It skips a
+  first request older than 15 minutes, because only the job settles that one.
+- **A message** has only the id and the request. Order does not matter, because the row says what to do.
 
 ## Circuit breaker
 
@@ -209,37 +211,38 @@ A new payment gets one try in its request, because D4 leaves every other try to 
 
 ## Manual confirm
 
-A transfer whose step has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
+A transfer whose request has waited for 5 minutes is in manual confirm. The customer still sees `PENDING` or `SCHEDULED`.
 It needs no column, because `waiting_since` says it.
 
-A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these steps, up to 100 in one
-call with 5 seconds to answer. At an estimated 5 ms per step, a full call takes half a second.
+A job in `scheduler` runs every 5 minutes. It asks the ledger what it has for these requests, up to 100 in one
+call with 5 seconds to answer. At an estimated 5 ms per request, a full call takes half a second.
 
-| The ledger | First step | Later step |
+| The ledger | First request | Later request |
 |---|---|---|
 | recorded it | the transfer moves on, as with any answer | the same |
 | refused it | `REJECTED`, with the reason of the ledger | cannot happen |
-| does not have it | Up to 15 minutes old: the same as a later step. Older: it closes the step, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
-| answers with an error | other amounts, or, when it should close the step, an unknown account or another saved step of the transfer: keeps waiting, with an `ERROR` log | other amounts: the same |
-| does not answer | nothing changes, and the run ends | the same |
+| does not have it | Up to 15 minutes old: the same as a later request. Older: it closes the request, so a late call is refused from now on. `REJECTED` with `AB03` | The job saves the row again, so Debezium sends it and it gets 3 new tries |
+| answers with an error | other amounts, or a request that the ledger cannot read: keeps waiting, with an `ERROR` log | other amounts: the same |
+| does not answer the call | nothing changes, and the run ends | the same |
+| answers the call, but not for this request | nothing changes, and the run goes on | the same |
 
 - **Why close it:** only looking is not enough. The first call can still arrive after the look, and take money for a
   transfer that we reported as rejected. The ledger looks and closes in one transaction.
 - **What the 15 minutes mean:** an outage of the ledger of about 10 minutes costs no transfers. After a longer one, the
-  transfers whose first step never arrived are `REJECTED`, and their customers can send again. No money was taken.
-- **The person:** each run starts with counting the steps that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
-  does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a step at 5 minutes for the first time, and closes a first step in
-  the first run after 15. So a step that records a result counts from 11 minutes on, and one that takes money from 21. `steps.overdue` has the same count.
+  transfers whose first request never arrived are `REJECTED`, and their customers can send again. No money was taken.
+- **The person:** each run starts with counting the requests that are 6 minutes past their limit, and reports the number in one `ERROR` log. So the report
+  does not wait for the calls. The 6 minutes are for the job itself, which runs every 5: it asks for a request at 5 minutes for the first time, and closes a first request in
+  the first run after 15. So a request that records a result counts from 11 minutes on, and one that takes money from 21. `transfer.requests.overdue` has the same count.
 - **A long run:** the next run starts when this one ends. After an outage of an hour a run can take about an hour, see the
-  [estimate](dependencies.md). A first step can then be closed later than after 15 minutes, which is safe. The age of the
-  oldest step is a metric of its own, and does not wait for the run.
-- **No end:** the job polls until there is a final answer. A step that waits long costs one more entry in a call of 100.
+  [estimate](dependencies.md). A first request can then be closed later than after 15 minutes, which is safe. The age of the
+  oldest request is a metric of its own, and does not wait for the run.
+- **No end:** the job polls until there is a final answer. A request that waits long costs one more entry in a call of 100.
 - **Without Redis** the job still runs, maybe in two instances at once. That is safe, because the ledger gives the same answer
-  again, and an answer is saved only if the transfer still waits for that step.
-- **Settings:** the delays, the 5 minutes, the limit of each step, the size and the deadline of a call, and the
+  again, and an answer is saved only if the transfer still waits for that request.
+- **Settings:** the delays, the 5 minutes, the limit of each request, the size and the deadline of a call, and the
   time between runs.
-- **A look does not work the step out.** When the ledger has nothing for it, it says so, also when the step could not follow what is recorded. So a
-  step that breaks the writer cannot break it through the look. The consumer then gets the error when it repeats the step.
+- **A look does not work the request out.** When the ledger has nothing for it, it says so, also when the request could not follow what is recorded. So a
+  request that breaks the writer cannot break it through the look. The consumer then gets the error when it repeats the request.
 
 ## Sending to a bank
 
@@ -276,7 +279,7 @@ which can be in a repository of its own. It imports the library, and adds only t
 - **The transfer service** finds the app by the bank of the transfer, from a setting.
 - **The library brings its tests.** Each project runs them with its own translator and examples of the messages of its bank.
 
-| Step on the row of the transfer | What the consumer does | Then |
+| Request on the row of the transfer | What the consumer does | Then |
 |---|---|---|
 | `SEND` | asks the ledger to take the money from the sender | `SEND_TO_BANK` |
 | `SEND_TO_BANK` | gives the payment to the proxy | `RESULT` |
@@ -287,7 +290,17 @@ which can be in a repository of its own. It imports the library, and adds only t
 and on the date of a scheduled transfer. A result that arrives while `SEND_TO_BANK` still waits is accepted, and
 replaces it: the proxy had the payment, and only its reply was lost. A `RETURNED` is then saved as an early return.
 
-1. The next step is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
+**Status `IN_PROGRESS`:** a customer sees `PENDING` until the proxy has taken the payment, and `IN_PROGRESS` from then until the money is
+`SETTLED` or `REJECTED`. So `PENDING` means that nobody works on the payment outside yet.
+
+- **A type of its own.** `InProgress` is a record of the sealed `BankTransfer`, next to `Pending`. The moves `settle`, `reject` and `returnEarly` are only on
+  `InProgress`. `Pending` has one move, to `InProgress`. A `Pending` that is settled does not compile, and neither does a `switch` that forgets the new state.
+- **A result that comes while `SEND_TO_BANK` still waits** makes the transfer `InProgress` first, in the same row change, because the result shows
+  that the proxy had the payment. So no result is lost.
+- **It never goes back** to `PENDING`, also when the proxy sends the payment a second time.
+- **It comes with the bank proxy,** because nothing is given to a bank before that. The checks on `status` and `waiting_for` need a migration, which is deployed before the apps.
+
+1. The next request is saved with the answer of the one before, in one row change. Debezium turns that into the message, so
    nothing writes to Kafka itself. When Kafka is down, the row is saved and the message comes later.
 2. The consumer reads the payment from the row and calls the proxy. So names and account numbers do not go through Kafka.
 3. The proxy is idempotent, on each side:
@@ -331,7 +344,7 @@ Every retry is the same: **wait 3 minutes, check, then send.** With a bank that 
 - **When a check says "in progress" or gets no answer,** nothing is sent. The proxy polls every 5 minutes from then on. A later
   "not found" goes on with the next row.
 - **The proxy always asks before it sends again,** so it never sends twice only because an answer was missing.
-- **A setting longer than the 30 minutes of the bank step** still holds. A person is told at 30 minutes, and the polling goes on.
+- **A setting longer than the 30 minutes for the result** still holds. A person is told at 30 minutes, and the polling goes on.
 
 ### Cancelling a payment
 
@@ -351,7 +364,7 @@ same answers in both places:
 
 - **A bank that does not cancel what it does not know:** it can answer `RJCR` with `NOOR`. The proxy stops sending and goes on polling, and a person checks before the
   money is returned.
-- **Not the same as the step `RETURN`.** That step gives the money back in our ledger, after the payment is known as not paid.
+- **Not the same as the request `RETURN`.** That request gives the money back in our ledger, after the payment is known as not paid.
 
 ### Rules for the result
 
@@ -363,7 +376,7 @@ same answers in both places:
   30 minutes after sending. A second alert comes 12 hours after sending.
 - **Money that a bank sends back** after "paid" is not such a conflict. It is a `RETURNED`, as today, and a `SETTLED` transfer
   accepts it. That transfer waits for nothing, so no job would ask for a lost message. So the proxy keeps the return as a
-  waiting step of its own, and gives it to the transfer service with the same [retry rule](#retries), until that has saved it.
+  waiting request of its own, and gives it to the transfer service with the same [retry rule](#retries), until that has saved it.
 - **When a bank is down,** the circuit breaker in its app opens, and payments to other banks go on. The proxy asks the breaker before it
   saves "sending". So it knows for certain which payments never left. After the 3 tries it reports those as "not paid", and
   their money is returned. They need no cancellation at the bank, and no person has to look.
@@ -385,17 +398,16 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 
 | Level | Means | Used for |
 |---|---|---|
-| `ERROR` | a person must act | a balance changed by hand; a save that ended with an error of Java; an error of the ledger for a step; steps that only a person can settle |
-| `WARN` | handled, but worse than normal | the lock or the connection is lost; a group is saved one request at a time; the queue becomes full; a circuit breaker opens; a request that is wrong, or that breaks the writer |
+| `ERROR` | a person must act | a balance changed by hand; a save that ended with an error of Java; an error of the ledger for a request; requests that only a person can settle |
+| `WARN` | handled, but worse than normal | the lock or the connection is lost; a batch is saved one request at a time; the queue becomes full; a circuit breaker opens; a request that is wrong, or that breaks the writer |
 | `INFO` | one line for each event of the business or change of state | recorded; refused; this instance is the writer, or the spare; shutdown; a circuit breaker closes |
-| `DEBUG` | the inside | size and time of a group, a try that got no answer, a caller that stopped waiting |
+| `DEBUG` | the inside | size and time of a batch, a try that got no answer, a caller that stopped waiting |
 
 - **A change is logged once, and not each request that it hits.** While the ledger is down, there is one `WARN` when the breaker opens. The
   metrics count the calls.
 - **One problem, one `ERROR`.** The app that knows what to do writes it. For a request that is wrong or breaks the writer that is the caller, so the
   ledger writes `WARN`.
-- **The thread that saves writes no line for a payment.** The thread of the call does, after the answer. So a slow console does not slow the saving.
-  It also waits for the answer and writes the line when the caller has gone. A repeat writes the line again.
+- **The thread that saves writes no line for a payment.** Another thread sends the answer and writes the line, also when the caller has gone. So a slow console does not slow the saving. A repeat writes the line again.
 - **The same id everywhere:** each line about a payment has the field `transfer_id`, in every app. One search shows its whole way.
 - **An error is logged in full:** its message, the errors that caused it, and the stack trace. It can have amounts, balances and ids.
 - **Never in a log:** names, addresses, account numbers at a bank, passwords and tokens. Both databases have names and
@@ -413,19 +425,19 @@ console. Which tool shows them, and when it wakes someone, belongs to the deploy
 | `grpc.server` | time, by method and status. From Spring | how many calls the writer and the reader get, how long they take, and how many fail |
 | `grpc.client` | the same, from the side that calls. From Spring | what the apps see, with the network |
 | `ledger.requests` | count, by call (`Record` or `Confirm`), request, outcome and reason | recorded, refused, missing, or an error, and why |
-| `ledger.requests.unanswered` | count, by reason: not the writer, queue full, connection lost, caller gone | requests that were not worked out |
+| `ledger.requests.unanswered` | count, by reason: not the writer, queue full, caller gone, not saved, failed | requests whose caller got no answer |
 | `ledger.queue.size` | value now | how many wait |
-| `ledger.queue.duration` | time | how long a request waited before its group |
-| `ledger.group.size` | distribution | how many are saved together |
-| `ledger.batch.failures` | count, by reason | how often a batch was not saved. After `request_failed`, `balance_changed` and `save_failed` its requests are saved one at a time. After `connection_lost`, `lock_lost` and `java_error` this instance stops being the writer, and nothing more is saved. A request that then fails alone is not counted again |
+| `ledger.queue.duration` | time | how long a request waited before its batch |
+| `ledger.batch.size` | distribution | how many are saved together |
+| `ledger.batch.failures` | count, by reason | how often a batch was not confirmed as saved. The database can have it all the same, when only its confirmation failed. After `request_failed`, `balance_changed` and `save_failed` its requests are saved one at a time. After `connection_lost`, `lock_lost` and `java_error` this instance stops being the writer, and nothing more is saved. A request that then fails alone is not counted again |
 | `ledger.save.duration` | time, by result: saved, refused by a check, failed | how fast the database saves. A result refused by a check means a second writer, or a change by hand |
 | `ledger.writer.active` | 1 or 0, for each instance | the sum over all instances must be 1 |
 | `ledger.calls` | count, by call and result: recorded, refused, missing, error, no answer, breaker open | what each app got from the ledger |
 | `ledger.breaker.open` | 1 or 0, by target | a breaker is open |
-| `steps.duration` | time, by step, and whether it is the first of its transfer | from the moment a step began to wait to its final answer. The consumer and the job report it |
-| `steps.oldest.age` | time, by step | the oldest step that waits, or 0 |
-| `steps.overdue` | value now, by step | steps that only a person can settle, see [manual confirm](#manual-confirm) |
-| `steps.exhausted` | count, by step | messages whose last try got no answer |
+| `transfer.requests.duration` | time, by request, and whether it is the first of its transfer | from the moment a request began to wait to its final answer. The consumer and the job report it |
+| `transfer.requests.oldest.age` | time, by request | the oldest request that waits, or 0 |
+| `transfer.requests.overdue` | value now, by request | requests that only a person can settle, see [manual confirm](#manual-confirm) |
+| `transfer.requests.exhausted` | count, by request | messages whose last try got no answer |
 
 Spring also sends the metrics of the JVM, of the connection pool of each app that has one, of Kafka consumers, and how long the app has run. `jobs` already
 sends `job.turns` and `job.failures`.
@@ -436,7 +448,7 @@ sends `job.turns` and `job.failures`.
 - **Failed calls have a time of their own,** because a fast failure would make the ledger look fast.
 - **Tags have few values,** which are known in advance. An id of a transfer or an account is never one: each new value is a new series to store. Ids
   are in the logs.
-- **Both `steps` values are read from the database at each export,** by every instance of the scheduler. So an instance that no longer runs the job does not keep
+- **The oldest and the overdue requests are read from the database at each export,** by every instance of the scheduler. So an instance that no longer runs the job does not keep
   an old number. The dashboard takes the highest.
 - **Sent every 10 seconds** by the ledger apps, because the other instance takes over within seconds. The other apps send once a minute.
 - **Counters start at zero** when the app starts, so "none" and "not sent" differ.
@@ -449,19 +461,19 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | Row | Shows | Look when |
 |---|---|---|
 | Customers | share of `ledger.calls` that got an answer, from `transfer-service` and for the call `Record` | under 99.9% over an hour |
-| | share of `steps.duration` within 1 minute for first steps, and within 10 seconds for the others | under 99.9% over an hour |
-| | `steps.overdue` | above 0: a person must act |
-| | `steps.oldest.age` | over 5 minutes |
+| | share of `transfer.requests.duration` within 1 minute for first requests, and within 10 seconds for the others | under 99.9% over an hour |
+| | `transfer.requests.overdue` | above 0: a person must act |
+| | `transfer.requests.oldest.age` | over 5 minutes |
 | | `job.turns` of manual confirm that ran, its calls, and `job.failures` | no turn and no `Confirm` call in 15 minutes, any failure, or no data. A turn without Redis counts too, and a long run has no new turn but makes calls. Without the scheduler, the two rows above are empty |
 | Ledger, traffic | `ledger.requests` a second, by outcome | the share of refusals or errors jumps |
-| Ledger, errors | outcome "error" of `ledger.requests` | above 0: the app that calls is wrong |
+| Ledger, errors | outcome "error" of `ledger.requests` | above 0: the app that calls is wrong. When `ledger.batch.failures` counts a `java_error` at the same time, the writer failed, and not the app that calls |
 | | `ledger.requests.unanswered`, by reason | goes on for more than 1 minute |
 | Ledger, time | `grpc.server` of the methods of the ledger, the middle and the slowest 1%. The health watch stays open for hours, so it is left out | the slowest 1% is over 200 ms |
 | Ledger, how full | `ledger.queue.size` and `ledger.queue.duration` | the wait is over 100 ms, half of the deadline |
 | The writer | sum of `ledger.writer.active` over the instances that still report | 0 for more than 1 minute, or no data. Over 1 for more than 5 minutes: a killed instance can still show its last value before that |
 | | restarts of containers, from Kubernetes, both instances together. A rollout makes new containers, so it does not count | 2 in 10 minutes: a request may break it |
 | | `ledger.save.duration`, refused by a check | above 0 |
-| | `ledger.batch.failures` as a share of all batches, by reason. `ledger.group.size` counts each batch once, also one that fails, and not the requests that are then saved alone | over 1% over an hour. With the reason `balance_changed`: above 0 |
+| | `ledger.batch.failures` as a share of all batches, by reason. `ledger.batch.size` counts each batch once, also one that fails, and not the requests that are then saved alone | over 1% over an hour. With the reason `balance_changed`: above 0 |
 | Reader | `grpc.server` of the reader, and connections in use | the slowest 1% is over 200 ms, or all 5 are in use |
 | Around it | the standby, when there is one: connected, and how far behind | not connected: payments wait |
 | | lag of Debezium and of the consumer, size of the kept log, free disk of the database | the lag grows for 5 minutes, or the disk is 80% full |
@@ -474,15 +486,18 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 
 - **Ledger database:** `accounts` with the details of the people outside, `balances` of the customers, `ledger_transactions`, `ledger_entries`
   and `refused_payments`. The balance of an account of ours is the sum of its entries.
-- **Transfer database:** two new columns on `transfers`. `waiting_step` is empty when nothing is waiting.
-  `waiting_since` says since when, and sending a step again keeps that time. At the end, `balances` and the ledger
+- **Transfer database:** two new columns on `transfers`. `waiting_for` is empty when nothing is waiting.
+  `waiting_since` says since when, and sending a request again keeps that time. At the end, `balances` and the ledger
   tables leave.
 - **Reason of our own refusal:** the existing `reason_code`, with `AM04` for too little money and `AB03` for a closed
-  step. Both are in the ISO 20022 list that the project already ships.
-- **Reason of a bank:** saved together with the step `RETURN`. The reason constraint allows that. `failure` shows it once
-  the transfer is `REJECTED`.
-- **Route constraint:** `PENDING` and `REJECTED` are for bank transfers only today. A row that waits, or that we
-  refused, can have either route.
+  request. Both are in the ISO 20022 list that the project already ships.
+- **Reason of a bank:** saved together with the request `RETURN`. The reason constraint allows that, but not for a scheduled transfer, which was not at a
+  bank yet. `failure` shows it once the transfer is `REJECTED`.
+- **An early return is not forgotten:** a transfer that is `SETTLED` with `return_received` must wait for `RETURN`. Otherwise nothing would give the money
+  back to the sender.
+- **Route constraint:** what a row waits for says its route, as in the table of [requests](#requests): `PAY` is inside, a scheduled `DELIVER` too, and
+  the other requests of a `PENDING` or `SETTLED` transfer are for a bank. A scheduled `SEND` or `RETURN` can have either route, and so can a payment that
+  we refused, with `AM04` or `AB03`.
 - **Accounts:** the transfer database keeps them with their holder. The ledger has the id, the kind and the name for a statement. No code creates
   the accounts of customers today, so the migrations and the test data fill both.
 - **No data is copied**, because nothing is deployed. The switch must not go to an environment that has transfers.
@@ -501,12 +516,12 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
   could be spent in each.
 - **When no standby is left after that,** `synchronous_standby_names` is emptied on the new server, or every payment hangs. Until there is a new standby, the
   payments are on one disk only.
-- **A repeat waits too.** When the server restarts, a commit that was still waiting for the standby counts as saved. Reading it does not wait. So a group that only
+- **A repeat waits too.** When the server restarts, a commit that was still waiting for the standby counts as saved. Reading it does not wait. So a batch that only
   answers what was saved before writes a small mark to the log of the database, and its commit waits for the standby. `Record` and `Confirm` never tell a caller of a
   payment that only one server has.
 - **A writer that is cut off while it waits** keeps its lock until the standby answers, because PostgreSQL does not look for its client in that time. So no other instance can write
   until then. No payment could be saved anyway.
-- **Accepted risk:** the reader shows a payment that only one server has, after such a restart. No step of a transfer uses what the reader shows.
+- **Accepted risk:** the reader shows a payment that only one server has, after such a restart. No request of a transfer uses what the reader shows.
 - **The wait does not depend on a default.** The writer sets `synchronous_commit` to `on` for its own connection.
 - **When someone cancels the wait,** PostgreSQL gives a warning with the commit. The writer then answers `UNAVAILABLE`, and the repeat waits.
 - **Never while a commit waits:** an empty `synchronous_standby_names`. It ends the wait without a warning, and the caller is told that the payment is
@@ -529,25 +544,32 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | An inside transfer is `COMPLETED` in the answer | It is `PENDING` when the ledger does not answer in time | D2 |
 | `SCHEDULED` means that the money is taken | It can also mean that the ledger has not answered yet | D2 |
 | `REJECTED` comes only from a bank | It can also mean `AM04` or `AB03` from us, on both routes | D5, D6 |
-| A bank event changes status and balance at once | They change when the consumer has recorded the step | D4 |
+| A bank event changes status and balance at once | They change when the consumer has recorded the request | D4 |
+| `GET /accounts/{id}/ledger` shows a payment and its fee as one amount, once the payment is final | It shows them as two entries as soon as the payment is sent, each with its description. When the payment does not happen, two more entries give both back. The list still has every entry. The starting balance and the entries add up to `availableBalance`, and no longer to `postedBalance` | The ledger never changes an entry, and the fee is a transaction of its own |
 | Account and quote requests need one database | They answer `503` when the ledger does not answer | D1 |
 
 ## Decided while planning, open to veto
 
 | # | Decision | Reason |
 |---|---|---|
-| P1 | One `Record` call does all of a step | A payment and its fee are two transactions. Two calls could stop halfway |
+| P1 | One `Record` call does all of a request | A payment and its fee are two transactions. Two calls could stop halfway |
 | P2 | Debezium Server with a Kafka sink, not a Kafka Connect cluster | One process for one table |
 | P3 | The account's currencies come from the ledger when a quote is made | The balance rows are the only place that has them |
-| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small, and the switch to the service changes no behaviour |
+| P4 | The new flow runs first on the ledger tables in the same database, one operation per pull request | Each change of behaviour is small. The switch then changes what the account API lists, and the answers when the ledger is late or down: a transfer that stays `PENDING` or `SCHEDULED`, and `503` for accounts and quotes |
 | P5 | The limits on locks and connections of the database users come last | They are then set once, for the final tables and apps |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
-| P7 | A first step that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
+| P7 | A first request that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
 | P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
-| P9 | The ledger is tested on a PostgreSQL in Docker | The lock and the saving statements exist only there |
+| P9 | All tests with a database use a PostgreSQL in Docker | The lock, the saving statements and the publication exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
-| P11 | At most 500 requests in a group, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
+| P11 | At most 500 requests in a batch, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |
 | P12 | No traces yet, so no new library. The id of the transfer joins the logs of all apps | One call goes through two of our apps. Spring can add traces later without a change in the code |
+| P13 | A column says what a transfer waits for: `waiting_for`, with `waiting_since` | It reads as a sentence, and also fits the result of a bank later |
+| P14 | A payment is closed also when its sender has no balance | The refusal names no account. Otherwise such a transfer would wait for ever |
+| P15 | Entries come in pages, without a period | A stream holds a connection for as long as its caller reads. No app asks for a period |
+| P16 | Debezium may lose its place, so that it does not fill the disk | A full disk stops every payment. What was missed is found by manual confirm |
+| P17 | The load tests and the tests with Kafka and Debezium run in CI | They need more than a developer's machine should run |
+| P18 | `GET /accounts/{id}` keeps `availableBalance` and `postedBalance`. The ledger stores the available one. The reader works out the posted one: the available one, plus the money and the fee of each payment that is sent, and neither delivered nor given back | The API stays as it is, and needs no new column. Both come from one statement, so they always fit together. That statement reads all entries of the account, so it runs only for a caller that asks for the posted balance. A quote does not, so an account with very many entries can still pay. Signal: the duration of `FindBalances` |
 
 ## Smaller design that was considered
 
@@ -563,4 +585,4 @@ again. It gives up quick repeats and quick bank events, because each waits for t
 - The gateway, logins, internal tokens, and the check that a caller owns the account. Until they exist,
   `transfer-service` must not be reachable from the internet
 - Encryption and access rules between our apps
-- A daily comparison of the two databases, and an admin API
+- A daily comparison of the two databases, a regular check that the books agree, an admin API, and a tool with which a person settles a payment
