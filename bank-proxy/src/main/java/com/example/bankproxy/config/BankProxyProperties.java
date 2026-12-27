@@ -2,6 +2,7 @@ package com.example.bankproxy.config;
 
 import com.example.bankproxy.exception.TimeLimitException;
 import com.example.bankproxy.models.payment.RetryPolicy;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
@@ -22,9 +23,9 @@ import org.springframework.validation.annotation.Validated;
  * @param sendValidFor a send that was saved longer ago than this is not made any more
  * @param claimFor how long one instance has a payment for itself
  * @param pollEvery how often each instance looks for payments that are due
- * @param openCalls the most sends, and the most status checks, that one instance makes at a time. With 0 it only saves payments
+ * @param openCalls the most first sends, and the most status checks, that one instance makes at a time. A later send counts as a status check. With 0 it only saves payments
  * @param maxSends how often a payment is sent at most. The table allows 3
- * @param notFoundTrustedAfter how long after a send the bank can still say that it does not have the payment, although it does
+ * @param notFoundTrustedAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two questions about a payment that has no result
  * @param overdueAfter how long after the first send a person is told that there is no result
  */
@@ -43,12 +44,18 @@ public record BankProxyProperties(
         @NotNull @DurationMin(millis = 1) Duration statusEvery,
         @NotEmpty List<@NotNull Duration> overdueAfter) {
 
+    @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
+    boolean isEncryptedOrLocal() {
+        return "https".equals(url.getScheme()) || List.of("127.0.0.1", "localhost", "[::1]").contains(url.getHost());
+    }
+
     /** Checks the times that depend on each other. */
     public RetryPolicy retryPolicy() {
         Duration longestCall = sendValidFor.plus(connectTimeout).plus(answerTimeout);
         if (longestCall.compareTo(claimFor) >= 0 || claimFor.compareTo(notFoundTrustedAfter) >= 0) {
             throw new TimeLimitException(longestCall, claimFor, notFoundTrustedAfter);
         }
-        return new RetryPolicy(maxSends, notFoundTrustedAfter, statusEvery, overdueAfter);
+        // A send is saved first, and can reach the bank until its call ends.
+        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter);
     }
 }

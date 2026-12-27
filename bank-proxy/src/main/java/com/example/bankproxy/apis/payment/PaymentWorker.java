@@ -35,7 +35,10 @@ class PaymentWorker implements DisposableBean {
 
     @Override
     public void destroy() throws InterruptedException {
-        sends.stop(properties.sendValidFor());
-        statusChecks.stop(properties.sendValidFor());
+        sends.takeNoMore();
+        statusChecks.takeNoMore();
+        // Later than that, another instance takes the payment.
+        sends.awaitOpenCalls(properties.claimFor());
+        statusChecks.awaitOpenCalls(properties.claimFor());
     }
 }

@@ -35,6 +35,11 @@ class ProxyApp implements AutoCloseable {
         ] + settings).collect { name, value -> "--$name=$value".toString() }
     }
 
+    /** Shows which work is open, which nothing outside the app can tell. */
+    Object worker() {
+        context.getBean('paymentWorker')
+    }
+
     @Override
     void close() {
         channel.shutdownNow()

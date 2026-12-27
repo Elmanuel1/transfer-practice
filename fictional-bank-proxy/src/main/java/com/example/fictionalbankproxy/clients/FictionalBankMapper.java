@@ -3,6 +3,7 @@ package com.example.fictionalbankproxy.clients;
 import com.example.bankproxy.clients.BankRequest;
 import com.example.bankproxy.clients.BankResponse;
 import com.example.bankproxy.clients.BankTranslator;
+import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.PersonalData;
@@ -27,6 +28,7 @@ class FictionalBankMapper implements BankTranslator {
 
     private final JsonMapper json;
     private final RequestSigner signer;
+    private final BankProxyProperties properties;
 
     record PaymentBody(
             String paymentId,
@@ -113,8 +115,10 @@ class FictionalBankMapper implements BankTranslator {
     }
 
     private BankRequest signed(String method, String path, String body) {
+        // The bank checks the signature with the path that it receives, and its address can begin with one.
+        String received = properties.url().getRawPath().replaceAll("/$", "") + path;
         Map<String, String> headers =
-                Map.of("Content-Type", "application/json", "X-Signature", signer.sign(method, path, body));
+                Map.of("Content-Type", "application/json", "X-Signature", signer.sign(method, received, body));
         return new BankRequest(method, path, headers, body);
     }
 }

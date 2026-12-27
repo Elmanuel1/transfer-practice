@@ -19,6 +19,7 @@ import com.example.transfers.database.Committed;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -97,9 +98,10 @@ class PaymentServiceImpl implements PaymentService {
                 .ifPresent(this::send);
     }
 
+    // The table keeps microseconds, and the claim is compared with what it has.
     private ClaimedPayment claim(DbTransaction tx, LockedPayment<?> locked, Payment.InProgress payment) {
         ClaimedPayment claimed =
-                new ClaimedPayment(payment, locked.now(), locked.now().plus(claimFor));
+                new ClaimedPayment(payment, locked.now(), locked.now().plus(claimFor).truncatedTo(ChronoUnit.MICROS));
         payments.updateClaim(tx, locked, claimed);
         return claimed;
     }

@@ -33,7 +33,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         def saved = row()
         saved.subMap('status', 'sends', 'next_call') == [status: 'IN_PROGRESS', sends: 1, next_call: 'FIND_STATUS']
         saved.first_sent_at == saved.last_sent_at
-        saved.next_call_at.time - saved.last_sent_at.time == 180_000
+        saved.next_call_at.time - saved.last_sent_at.time == 187_000
         saved.claimed_until.time - saved.last_sent_at.time == 60_000
 
         when:
@@ -63,8 +63,8 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
         row().status == 'IN_PROGRESS'
 
-        when: "nothing happens before 3 minutes are over"
-        timePasses('2 minutes 50 seconds')
+        when: "nothing happens before 3 minutes after the last moment of the send"
+        timePasses('3 minutes')
         sleep(300)
 
         then:
@@ -72,7 +72,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         when:
         bank.payments[id] = [paymentId: id, status: 'ACSC']
-        timePasses('10 seconds')
+        timePasses('7 seconds')
 
         then:
         settled(1, 1)
@@ -133,24 +133,24 @@ class SendToBankSpec extends FictionalBankSpecification {
         then: "it is asked at once, and again after 3 minutes"
         settled(1, 1)
         row().status == 'IN_PROGRESS'
-        nextCheckIsIn(170_000, 180_000)
+        nextCheckIsIn(177_000, 187_000)
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then:
         settled(2, 3)
         row().sends == 2
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then:
         settled(3, 5)
         row().sends == 3
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then: "no fourth one, but the questions go on every 5 minutes"
         settled(3, 6)
@@ -166,14 +166,14 @@ class SendToBankSpec extends FictionalBankSpecification {
         when:
         send()
         settled(1, 0)
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then: "not found, sent again, failed, and asked at once"
         settled(2, 2)
         row().status == 'IN_PROGRESS'
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then:
         settled(2, 3)
@@ -187,7 +187,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
         settled(1, 1)
 
         then:
@@ -262,7 +262,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when: "the claim of the first question runs out, and the next one is answered"
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
         timePasses('61 seconds')
 
@@ -286,7 +286,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then: "nothing is sent, nothing is final, and the bank is asked again in 5 minutes"
         settled(1, 1)
@@ -310,12 +310,13 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
         bank.payments[id] = [paymentId: id, status: first]
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
+        soon.eventually { assert app.worker().statusChecks.free.availablePermits() == 200 }
 
         then:
         soon.eventually {

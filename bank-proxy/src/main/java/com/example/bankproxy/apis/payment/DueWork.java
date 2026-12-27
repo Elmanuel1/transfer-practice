@@ -52,7 +52,7 @@ class DueWork<T> implements Runnable {
             while (next.isPresent()) {
                 start();
                 work.accept(next.get());
-                next = threads.isShutdown() ? Optional.empty() : takeNext();
+                next = takeNext();
             }
         } catch (RuntimeException failed) {
             // What was taken is due again once its claim has run out.
@@ -65,15 +65,23 @@ class DueWork<T> implements Runnable {
     private Optional<T> takeNext() {
         taking.lock();
         try {
-            return take.get();
+            return threads.isShutdown() ? Optional.empty() : take.get();
         } finally {
             taking.unlock();
         }
     }
 
-    /** Lets the open calls end, and takes nothing more. */
-    void stop(Duration longest) throws InterruptedException {
-        threads.shutdown();
+    void takeNoMore() {
+        taking.lock();
+        try {
+            threads.shutdown();
+        } finally {
+            taking.unlock();
+        }
+    }
+
+    /** Lets the open calls end, with what they save. */
+    void awaitOpenCalls(Duration longest) throws InterruptedException {
         if (!threads.awaitTermination(longest.toMillis(), TimeUnit.MILLISECONDS)) {
             log.warn("The app stops with open {}. The bank is asked about them later", name);
         }

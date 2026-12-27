@@ -34,7 +34,7 @@ class FictionalBank implements AutoCloseable {
 
     FictionalBank() {
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
-        server.createContext('/payments') { answer(it) }
+        ['/payments', '/api/payments'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
     }
 

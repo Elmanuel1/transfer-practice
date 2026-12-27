@@ -18,7 +18,7 @@ import java.time.Instant
 // A call to the bank is over before another instance may take the payment.
 class SendLimitSpec extends Specification {
 
-    def "a saved send is used once, and only within 30 seconds"() {
+    def "a saved send is used once, and only while it is valid"() {
         given:
         def send = savedBefore(Duration.ofSeconds(age))
 
@@ -36,14 +36,16 @@ class SendLimitSpec extends Specification {
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
         when:
         def refused = null
+        def policy = null
         try {
-            settings(claim, trusted).retryPolicy()
+            policy = settings(claim, trusted).retryPolicy()
         } catch (TimeLimitException wrong) {
             refused = wrong
         }
 
         then:
         (refused != null) == (what == 'refused')
+        refused || policy.trustedAfter() == Duration.ofSeconds(42 + trusted)
 
         where:
         claim | trusted | what

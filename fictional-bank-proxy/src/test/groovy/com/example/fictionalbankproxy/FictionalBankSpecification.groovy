@@ -27,6 +27,9 @@ abstract class FictionalBankSpecification extends Specification {
     @Shared
     JdbcClient jdbc = JdbcClient.create(BankDatabase.dataSource())
 
+    /** A send can reach the bank for 7 seconds here: 5 until it starts, and the two limits of the call. Then the 3 minutes begin. */
+    static final String TRUSTED_AFTER = '3 minutes 7 seconds'
+
     PollingConditions soon = new PollingConditions(timeout: 5, delay: 0.02)
     ListAppender<ILoggingEvent> log = new ListAppender<>()
     Logger proxyLog = LoggerFactory.getLogger('com.example') as Logger

@@ -1,5 +1,6 @@
 package com.example.fictionalbankproxy
 
+import org.springframework.beans.factory.BeanCreationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -31,7 +32,7 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses('3 minutes', it) }
+        ids.each { timePasses(TRUSTED_AFTER, it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -82,7 +83,7 @@ class InstanceSpec extends FictionalBankSpecification {
         row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
 
         when:
-        timePasses('3 minutes')
+        timePasses(TRUSTED_AFTER)
 
         then:
         settled(sends, 1)
@@ -108,8 +109,9 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert bank.sends(id).size() == 1 }
 
         when:
+        def worker = app.worker()
         def stop = CompletableFuture.runAsync { app.close() }
-        sleep(200)
+        soon.eventually { assert worker.sends.threads.shutdown && worker.statusChecks.threads.shutdown }
 
         then:
         !stop.done
@@ -120,6 +122,29 @@ class InstanceSpec extends FictionalBankSpecification {
 
         then:
         row().status == 'PAID'
+    }
+
+    def "a bank whose address has a path gets a valid signature, and a claim finer than the table can save still counts"() {
+        given:
+        def app = new ProxyApp(bank.url() + '/api/', ['bank-proxy.claim-for': 'PT60.000000001S'])
+
+        when:
+        app.calls.send(payment(id))
+
+        then:
+        soon.eventually { assert row().status == 'PAID' }
+
+        cleanup:
+        app?.close()
+    }
+
+    def "the app does not start when names would go to another machine without encryption"() {
+        when:
+        new ProxyApp('http://bank.example')
+
+        then:
+        def refused = thrown(BeanCreationException)
+        refused.rootCause.message.contains('bank-proxy.url must begin with https')
     }
 
     def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {
