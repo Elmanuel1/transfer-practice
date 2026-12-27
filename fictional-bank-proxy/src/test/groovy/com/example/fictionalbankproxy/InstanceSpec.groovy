@@ -16,6 +16,7 @@ import static com.example.fictionalbank.FictionalBank.takes
 
 // The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
 // stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
+// A call that is told to try again waits 0.05 seconds first, so it does not keep the busy machine busier.
 class InstanceSpec extends FictionalBankSpecification {
 
     def "two instances share the payments, and none is paid twice"() {
