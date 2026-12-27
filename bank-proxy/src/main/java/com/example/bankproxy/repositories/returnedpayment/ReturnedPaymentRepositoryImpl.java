@@ -47,9 +47,4 @@ class ReturnedPaymentRepositoryImpl implements ReturnedPaymentRepository {
             throw new ReturnNotFoundException(id.value());
         }
     }
-
-    @Override
-    public void insertMark(DbTransaction tx) {
-        jdbc.sql("SELECT pg_logical_emit_message(true, 'bank-proxy', '')").query(row -> {});
-    }
 }

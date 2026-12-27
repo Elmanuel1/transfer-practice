@@ -61,10 +61,11 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
         };
     }
 
-    /** "Not decided yet" can come late, and contradicts nothing. */
-    public boolean contradicts(CancellationAnswer answer) {
+    /** "Not decided yet" can come late, and contradicts nothing. An answer to an older message does not either. */
+    boolean contradicts(CancellationMessage message, CancellationAnswer answer) {
         CancellationAnswer first = state.answer();
         return first != null
+                && message.equals(state.message())
                 && first.code() != CancellationAnswer.Code.PDCR
                 && answer.code() != CancellationAnswer.Code.PDCR
                 && first.code() != answer.code();

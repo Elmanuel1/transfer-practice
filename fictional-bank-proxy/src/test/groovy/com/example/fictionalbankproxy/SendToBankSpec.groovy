@@ -203,7 +203,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         told == [33, 723]
-        errors().every { it.startsWith("Payment $id has no result for a long time") }
+        errors().every { it.startsWith("Payment $id has no result since ") }
 
         when: "the bank answers after all"
         bank.payments[id] = [paymentId: id, status: 'ACSC']

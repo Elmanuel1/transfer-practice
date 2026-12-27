@@ -7,6 +7,7 @@ import spock.lang.AutoCleanup
 import spock.lang.Shared
 
 import static com.example.fictionalbank.FictionalBank.cutsTheConnection
+import static com.example.fictionalbank.FictionalBank.says
 import static com.example.fictionalbank.FictionalBank.takes
 
 // A bank that takes no cancellation requests.
@@ -33,7 +34,7 @@ class NoCancellationSpec extends FictionalBankSpecification {
         row().status == 'IN_PROGRESS'
     }
 
-    def "a person is told once when the bank does not have a payment after the last send, and the questions go on"() {
+    def "a person is told each time when the bank does not have a payment after the last send, and the questions go on"() {
         given:
         bank.onSend(id, *([cutsTheConnection(false)] * 3))
         app.calls.send(payment(id))
@@ -48,14 +49,17 @@ class NoCancellationSpec extends FictionalBankSpecification {
         then:
         errors().empty
 
-        when:
+        when: "the first question that counts gets no answer"
+        bank.onStatus(id, says(500, 'error'))
         timePasses(TRUSTED_AFTER)
         settled(3, 3)
-        timePasses('5 minutes')
-        settled(3, 4)
+        2.times {
+            timePasses('5 minutes')
+            settled(3, 4 + it)
+        }
 
         then:
-        errors() == ["Payment $id is not at the bank after the last send, and cannot be cancelled there".toString()]
+        errors() == ["Payment $id is not at the bank after the last send, and cannot be cancelled there".toString()] * 2
         row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 3]
         bank.cancellations(id).empty
     }

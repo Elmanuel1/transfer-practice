@@ -108,7 +108,8 @@ class CancelSpec extends FictionalBankSpecification {
         settled(0, 3)
 
         then:
-        errors() == ["Payment $id has no result for a long time".toString()]
+        errors().size() == 1
+        errors().first().startsWith("Payment $id has no result since ")
     }
 
     def "when the bank has a payment that was never sent, a person is told, and no money goes back"() {
@@ -515,15 +516,6 @@ class CancelSpec extends FictionalBankSpecification {
         bank.onSend(id, takes('PDNG'))
         app.calls.send(payment(id))
         settled(1, 0)
-    }
-
-    /** One whose send is not due yet, so no instance takes it before the cancellation comes. */
-    private void saveUnsent() {
-        jdbc.sql("""
-                INSERT INTO payments (id, amount, currency, sender_account_id, sender_name, sender_street, sender_postcode, sender_town, sender_country,
-                    receiver_name, receiver_bank, receiver_account_number, message, status, next_call, next_call_at)
-                VALUES (?, 10.50, 'USD', 'acc_1', 'Alice Sender', '1 Main Street', '100001', 'Lagos', 'NG', 'Bob Receiver', 'ABCDUS33', '0123456789',
-                    'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(id).update()
     }
 
     private List<Map<String, Object>> requests() {

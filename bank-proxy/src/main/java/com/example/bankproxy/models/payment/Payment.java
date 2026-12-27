@@ -16,6 +16,11 @@ public sealed interface Payment {
     /** As it is once somebody asks to cancel it. One that was sent is cancelled only for a customer, and a result stays. */
     Payment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy);
 
+    /** What the bank says, when a final result says something else. Null when they agree, or the bank named no result. */
+    default @Nullable String contradiction(@Nullable ResultCode said) {
+        return said != null && this instanceof Final && (this instanceof Paid) != (said == ResultCode.ACSC) ? said.name() : null;
+    }
+
     record Pending(PaymentOrder order) implements Payment {
 
         @Override
@@ -44,6 +49,9 @@ public sealed interface Payment {
         NextCall nextCall();
 
         Decision decide(StatusCheck check, Instant now, RetryPolicy policy);
+
+        /** When the time began after which a person is told. */
+        Instant openSince();
 
         boolean isOverdue(Instant now, RetryPolicy policy);
     }
@@ -115,7 +123,7 @@ public sealed interface Payment {
                     new Decision.SendAgain(sent(order, count.next(now), cancellation, policy));
                 case StatusCheck.NotFound _ when cancellation == null && policy.takesCancellationRequests() ->
                     new Decision.AskAgain(withRequest(order, count, CancellationRequest.toBank(CancelledBy.NOT_FOUND, now, policy), now));
-                case StatusCheck.NotFound _ when policy.isFirstTrusted(nextCall, count, cancellation) ->
+                case StatusCheck.NotFound _ ->
                     new Decision.CallPerson(
                             with(policy.after(now, count, cancellation)),
                             "is not at the bank after the last send, and cannot be cancelled there");
@@ -123,15 +131,11 @@ public sealed interface Payment {
                 when cancellation != null && cancellation.state() instanceof CancellationState.NeverArrived(var message, var _) ->
                     new Decision.AskAgain(withRequest(
                             order, count, cancellation.with(new CancellationState.Sent(message.second(now))), now));
-                case StatusCheck.NotFound _, StatusCheck.AtBank _, StatusCheck.Undecided _ -> askAgain(now, policy);
+                case StatusCheck.AtBank _, StatusCheck.Undecided _ -> askAgain(now, policy);
             };
         }
 
-        // A request that was saved while this call was open still has to go out.
         private Decision askAgain(Instant now, RetryPolicy policy) {
-            if (nextCall.kind() == NextCall.Kind.REQUEST_CANCELLATION) {
-                return new Decision.AskAgain(this);
-            }
             return new Decision.AskAgain(with(policy.after(now, count, cancellation)));
         }
 
@@ -143,13 +147,18 @@ public sealed interface Payment {
             return new Decision.End(new Cancelled(order, request.requestedBy(), request.accept(now)));
         }
 
+        @Override
+        public Instant openSince() {
+            return count.firstAt();
+        }
+
         private @Nullable CancellationRequest rejected(Instant now) {
             return cancellation == null ? null : cancellation.reject(now);
         }
 
         @Override
         public boolean isOverdue(Instant now, RetryPolicy policy) {
-            return policy.isOverdue(now, count.firstAt(), policy.lastAnswer(nextCall, count, cancellation));
+            return policy.isOverdue(now, openSince(), policy.lastAnswer(nextCall, count, cancellation));
         }
     }
 
@@ -159,11 +168,6 @@ public sealed interface Payment {
         @Override
         default Payment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
             return this;
-        }
-
-        /** The code is null when the bank named no result. */
-        default boolean disagreesWith(@Nullable ResultCode code) {
-            return code != null && (status() == PaymentStatus.PAID) != (code == ResultCode.ACSC);
         }
     }
 

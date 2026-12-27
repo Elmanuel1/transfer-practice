@@ -52,14 +52,6 @@ public record RetryPolicy(
         return NextCall.requestCancellation(firstRepeat.isAfter(now) ? firstRepeat : now.plus(statusEvery));
     }
 
-    /** True for the first question that counts after the last send, or right after the bank refused a cancellation. */
-    boolean isFirstTrusted(NextCall asked, SendCount count, @Nullable CancellationRequest cancellation) {
-        boolean justRefused = cancellation != null
-                && cancellation.state() instanceof CancellationState.Rejected(var _, var _, Instant decidedAt)
-                && asked.at().equals(decidedAt);
-        return justRefused || asked.at().equals(trustedFrom(count));
-    }
-
     /** True when a person has to be told since the answer before the call that was due next. */
     boolean isOverdue(Instant now, Instant startedAt, Instant lastAnswer) {
         return overdueAfter.stream().map(startedAt::plus).anyMatch(limit -> limit.isAfter(lastAnswer) && !limit.isAfter(now));
@@ -70,6 +62,10 @@ public record RetryPolicy(
      * too early, and then a person is told twice.
      */
     Instant lastAnswer(NextCall next, @Nullable SendCount count, @Nullable CancellationRequest cancellation) {
+        // A new request is due at once, whenever the last answer came.
+        if (cancellation != null && next.at().equals(cancellation.lastSentAt())) {
+            return next.at().minus(statusEvery);
+        }
         if (cancellation != null
                 && cancellation.isOpen()
                 && !next.at().isAfter(cancellation.lastSentAt().plus(cancellationStatusFor).plus(cancellationStatusEvery))) {

@@ -12,7 +12,4 @@ public interface ReturnedPaymentRepository {
 
     /** Throws when the money of this payment did not come back. The first time stays. */
     void updateConfirmed(DbTransaction tx, PaymentId id);
-
-    /** See PaymentRepository.insertMark. */
-    void insertMark(DbTransaction tx);
 }

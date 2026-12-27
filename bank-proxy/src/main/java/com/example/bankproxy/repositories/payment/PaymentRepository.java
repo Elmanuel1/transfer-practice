@@ -43,9 +43,6 @@ public interface PaymentRepository {
     /** False, and nothing is saved, when its money came back before. */
     boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode);
 
-    /** Writes a small message to the log of PostgreSQL. So the commit waits until the standby has everything that was read. */
-    void insertMark(DbTransaction tx);
-
     /**
      * Proof that the row is locked until the transaction ends: only the repository makes one. All times come from the clock of
      * the database, because the clocks of two instances can disagree.

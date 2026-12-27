@@ -2,6 +2,7 @@ package com.example.bankproxy.config;
 
 import com.example.transfers.database.ConfirmedTransactionManager;
 import com.example.transfers.database.Database;
+import com.example.transfers.database.StandbyMark;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -13,5 +14,5 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @EnableConfigurationProperties(BankProxyProperties.class)
 @ComponentScan("com.example.bankproxy")
-@Import({Database.class, ConfirmedTransactionManager.class})
+@Import({Database.class, ConfirmedTransactionManager.class, StandbyMark.class})
 public class BankProxyConfig {}

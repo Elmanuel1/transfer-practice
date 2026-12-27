@@ -158,23 +158,88 @@ class MessageSpec extends FictionalBankSpecification {
         'another currency'   | [currency: 'EUR']
     }
 
-    def "a message about a payment that was never sent changes nothing, and a person is told"() {
+    def "when the bank reports #code for a payment that #we, it is saved as found there, never sent, and a person is told"() {
+        given:
+        bank.onStatus(id, *([says(500, 'error')] * 2))
+        bank.payments[id] = [paymentId: id, status: 'ACSC']
+        if (asked) {
+            app.calls.cancel(CancelRequest.newBuilder().setPaymentId(id).setAmount(money()).build())
+            settled(0, 1)
+        } else {
+            saveUnsent()
+        }
+
+        expect:
+        report(message(type, code)) == 200
+        row().sends == 3
+        errors().first() == "Payment $id is at the bank, and was never sent".toString()
+        returns().size() == listed
+
+        when:
+        soon.eventually { assert row().status == 'PENDING' || row().status == 'IN_PROGRESS' || row().status == 'PAID' }
+
+        then:
+        bank.sends(id).empty
+        jdbc.sql('SELECT count(*) FROM cancellation_requests WHERE payment_id = ?').param(id).query(Integer).single() == 0
+        listed == 0 || row().status == 'PAID'
+
+        where:
+        type     | code   | asked | listed
+        'STATUS' | 'ACSC' | true  | 0
+        'STATUS' | 'PDNG' | false | 0
+        'RETURN' | 'RTND' | true  | 1
+        'RETURN' | 'RTND' | false | 1
+        we = asked ? 'we want to cancel' : 'waits to be sent'
+    }
+
+    def "an answer to a cancellation request that never went out changes nothing, and a person is told"() {
         given:
         bank.onStatus(id, says(500, 'error'), says(500, 'error'))
         app.calls.cancel(CancelRequest.newBuilder().setPaymentId(id).setAmount(money()).build())
         settled(0, 1)
 
         expect:
-        report(message(type, code)) == 200
+        report(message('CANCELLATION', 'CNCL')) == 200
         row().status == 'PENDING'
-        returns().empty
         errors().size() == 1
+    }
 
-        where:
-        type           | code
-        'STATUS'       | 'ACSC'
-        'CANCELLATION' | 'CNCL'
-        'RETURN'       | 'RTND'
+    def "'failed' that comes while the bank is asked for the status leads to one more question at once"() {
+        given:
+        def open = new CountDownLatch(1)
+        inProgress()
+        bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
+        bank.payments[id] = [paymentId: id, status: 'RJCT']
+        timePasses(TRUSTED_AFTER)
+        soon.eventually { assert bank.questions(id).size() == 1 }
+
+        when:
+        report(status('RJCT'))
+        open.countDown()
+
+        then:
+        settled(1, 2)
+        row().status == 'NOT_PAID'
+    }
+
+    def "an answer to a cancellation request that disagrees with the message before it is saved, and a person is told"() {
+        given:
+        def open = new CountDownLatch(1)
+        inProgress()
+        bank.onCancellation(id, after(open, says(200, [status: 'RJCR', reasonCode: 'LEGL'])))
+        bank.onStatus(id, says(200, [status: 'PDNG']))
+        app.calls.requestCancellation(RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(money()).build())
+        soon.eventually { assert bank.cancellations(id).size() == 1 }
+
+        when:
+        report(message('CANCELLATION', 'CNCL'))
+        open.countDown()
+        settled(1, 1)
+
+        then:
+        request().subMap('status', 'answer') == [status: 'ACCEPTED', answer: 'CNCL']
+        messages()*.code == ['CNCL', 'RJCR']
+        errors() == ["Payment $id is IN_PROGRESS, and the bank says RJCR".toString()]
     }
 
     def "a message is refused with 401 when #what"() {
@@ -226,6 +291,8 @@ class MessageSpec extends FictionalBankSpecification {
         'without a code'         | '{"messageId":"1","type":"STATUS","answer":{"paymentId":"1"}}'                        | 400
         'of an unknown type'     | '{"messageId":"1","type":"NEWS","answer":{"paymentId":"1","status":"ACSC"}}'          | 400
         'with a very long id'    | "{\"messageId\":\"${'1' * 256}\",\"type\":\"STATUS\",\"answer\":{\"paymentId\":\"1\",\"status\":\"ACSC\"}}".toString() | 400
+        'with a line break in its id' | '{"messageId":"1","type":"STATUS","answer":{"paymentId":"1\\nx","status":"ACSC"}}' | 400
+        'with a zero byte in its id'  | '{"messageId":"1\\u0000","type":"STATUS","answer":{"paymentId":"1","status":"ACSC"}}' | 400
         'of more than 64 KB'     | ' ' * 65537                                                                           | 413
     }
 

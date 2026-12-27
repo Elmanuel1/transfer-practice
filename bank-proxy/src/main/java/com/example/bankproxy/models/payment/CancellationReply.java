@@ -13,6 +13,13 @@ public sealed interface CancellationReply {
     /** The bank may have the request or not. */
     record NoAnswer() implements CancellationReply {}
 
+    /** The code, when the message got another answer before. Otherwise null. */
+    default @Nullable String contradiction(@Nullable CancellationRequest request, CancellationMessage message) {
+        return request != null && this instanceof Answered(CancellationAnswer answer) && request.contradicts(message, answer)
+                ? answer.code().name()
+                : null;
+    }
+
     static CancellationReply of(CancellationAnswer.Code code, @Nullable String reasonCode) {
         return new Answered(new CancellationAnswer(code, reasonCode));
     }

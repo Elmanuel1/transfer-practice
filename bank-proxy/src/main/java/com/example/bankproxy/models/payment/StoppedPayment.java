@@ -20,20 +20,27 @@ public record StoppedPayment(PaymentOrder order, CancellationRequest cancellatio
                 new Decision.End(new Payment.Cancelled(order, cancellation.requestedBy(), cancellation.accept(now)));
             case StatusCheck.Undecided _ ->
                 new Decision.AskAgain(new StoppedPayment(order, cancellation, policy.after(now, cancellation)));
-            // With the highest number of sends, it is never sent. Only a customer's request goes on to the bank.
-            case StatusCheck.Paid _, StatusCheck.Failed _, StatusCheck.AtBank _ -> {
-                SendCount last = new SendCount(SendCount.MOST, now, now);
-                Payment.InProgress found = cancellation.requestedBy() == CancelledBy.CUSTOMER
-                        ? Payment.InProgress.withRequest(order, last, cancellation.toBank(now, policy), now)
-                        : new Payment.InProgress(order, last, null, NextCall.findStatus(now));
-                yield new Decision.CallPerson(found, "is at the bank, and was never sent");
-            }
+            case StatusCheck.Paid _, StatusCheck.Failed _, StatusCheck.AtBank _ -> atBank(now, policy);
         };
+    }
+
+    /** With the highest number of sends, it is never sent. Only a customer's request goes on to the bank. */
+    public Decision.CallPerson atBank(Instant now, RetryPolicy policy) {
+        SendCount last = new SendCount(SendCount.MOST, now, now);
+        Payment.InProgress found = cancellation.requestedBy() == CancelledBy.CUSTOMER
+                ? Payment.InProgress.withRequest(order, last, cancellation.toBank(now, policy), now)
+                : new Payment.InProgress(order, last, null, NextCall.findStatus(now));
+        return new Decision.CallPerson(found, "is at the bank, and was never sent");
+    }
+
+    @Override
+    public Instant openSince() {
+        return cancellation.requestedAt();
     }
 
     @Override
     public boolean isOverdue(Instant now, RetryPolicy policy) {
-        return policy.isOverdue(now, cancellation.requestedAt(), policy.lastAnswer(nextCall, null, cancellation));
+        return policy.isOverdue(now, openSince(), policy.lastAnswer(nextCall, null, cancellation));
     }
 
     @Override

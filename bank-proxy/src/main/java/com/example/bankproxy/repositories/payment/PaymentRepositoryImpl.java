@@ -150,11 +150,6 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 == 1;
     }
 
-    @Override
-    public void insertMark(DbTransaction tx) {
-        jdbc.sql("SELECT pg_logical_emit_message(true, 'bank-proxy', '')").query(row -> {});
-    }
-
     private Optional<LockedRow> findNext(boolean toSend) {
         return jdbc.sql(
                         """

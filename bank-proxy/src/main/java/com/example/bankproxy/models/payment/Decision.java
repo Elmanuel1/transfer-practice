@@ -13,5 +13,5 @@ public sealed interface Decision {
     record AskAgain(Payment.Open payment) implements Decision {}
 
     /** The proxy goes on asking, and a person has to look. */
-    record CallPerson(Payment.Open payment, String reason) implements Decision {}
+    record CallPerson(Payment.InProgress payment, String reason) implements Decision {}
 }

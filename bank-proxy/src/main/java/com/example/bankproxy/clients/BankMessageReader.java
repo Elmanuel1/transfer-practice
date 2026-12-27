@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -27,10 +28,10 @@ import org.springframework.stereotype.Component;
 public class BankMessageReader {
 
     private static final int LONGEST_BODY = 64 * 1024;
-    /** What the table can save. */
-    private static final int LONGEST_ID = 255;
+    /** What the table can save, without anything that could begin a new line in the log. */
+    private static final Pattern MESSAGE_ID = Pattern.compile("[!-~]{1,255}");
 
-    private static final int LONGEST_PAYMENT_ID = 64;
+    private static final Pattern PAYMENT_ID = Pattern.compile("[!-~]{1,64}");
 
     private final BankTranslator translator;
     private final BankProxyProperties properties;
@@ -46,7 +47,7 @@ public class BankMessageReader {
         }
         BankMessage message = translator.readMessage(body);
         PaymentId id = message.paymentId();
-        if (message.id().isBlank() || message.id().length() > LONGEST_ID || id.value().length() > LONGEST_PAYMENT_ID) {
+        if (!MESSAGE_ID.matcher(message.id()).matches() || !PAYMENT_ID.matcher(id.value()).matches()) {
             throw new InvalidMessageException();
         }
         Content content =

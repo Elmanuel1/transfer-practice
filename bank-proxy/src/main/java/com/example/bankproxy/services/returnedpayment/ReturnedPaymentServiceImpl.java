@@ -5,6 +5,7 @@ import com.example.bankproxy.models.returnedpayment.ReturnedPayment;
 import com.example.bankproxy.repositories.returnedpayment.ReturnedPaymentRepository;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.database.StandbyMark;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,13 +19,14 @@ class ReturnedPaymentServiceImpl implements ReturnedPaymentService {
 
     private final Database database;
     private final ReturnedPaymentRepository returns;
+    private final StandbyMark mark;
 
     // As in PaymentServiceImpl.findAll, a read waits for the standby.
     @Override
     public List<ReturnedPayment> findUnconfirmed() {
         return database.inTransaction(tx -> {
             List<ReturnedPayment> found = returns.findUnconfirmed(MAX_RETURNS);
-            returns.insertMark(tx);
+            mark.insert(tx);
             return found;
         });
     }

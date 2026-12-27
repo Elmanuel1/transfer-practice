@@ -1,5 +1,6 @@
 package com.example.bankproxy
 
+import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
 import com.example.bankproxy.models.payment.Decision
 import com.example.bankproxy.models.payment.Payment
@@ -86,6 +87,11 @@ class PaymentRulesSpec extends Specification {
 
         expect:
         payment.isOverdue(at(HALF_AN_HOUR + 5), policy)
+    }
+
+    def "a person is told of a limit that passed before the customer cancelled and after the last answer"() {
+        expect:
+        payment().requestCancellation(CancelledBy.CUSTOMER, at(HALF_AN_HOUR + 60), POLICY).isOverdue(at(HALF_AN_HOUR + 61), POLICY)
     }
 
     private static RetryPolicy policy(int trusted, int statusEvery) {
