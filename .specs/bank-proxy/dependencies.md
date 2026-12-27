@@ -34,6 +34,7 @@ What the design relies on, and where it is documented. Read on 2026-12-27. Postg
 | 3d | Each Debezium has a replication slot of its own | [Debezium 3.8](https://debezium.io/documentation/reference/stable/connectors/postgresql.html): "you must assign a unique slot name to each connector" | VERIFIED |
 | 3e | A webhook is signed over its raw body and its time, and compared in constant time | [Stripe](https://docs.stripe.com/webhooks): HMAC, with 5 minutes of tolerance | VERIFIED as practice. Each bank has its own way |
 | 3f | A webhook can come twice, and out of order | The same page | VERIFIED |
+| 3g | Debezium sends the messages that an app writes to the log of PostgreSQL, unless it is told not to | [Debezium 3.8](https://debezium.io/documentation/reference/stable/connectors/postgresql.html): `message.prefix.exclude.list`, with `.*` "to exclude all logical decoding messages" | VERIFIED. A case in `debezium/test.sh` shows it |
 
 ## Limits and load, by estimate
 
@@ -42,6 +43,6 @@ At 100 payments a second to one bank, and 2 seconds for each call:
 | What | Estimate |
 |---|---|
 | Calls to the bank that are open at the same moment | 200. The limit for each instance is a setting, 200 by default, on virtual threads |
-| Transactions of the proxy | 300 a second: save the payment, save the send, save the result. With 5 ms each, 2 connections are busy. The pool has 10 |
+| Transactions of the proxy | 600 a second: save the payment, the send and the result, and up to 3 times `Find`, which commits too. With 5 ms each, 3 connections are busy. With a standby, each also waits for it. The pool has 10, and the load test shows whether that is enough |
 | Status checks while a bank is down for an hour | up to 300,000 open payments, and each is due every 5 minutes. That is 1,000 a second, so the breaker decides: while it is open, no check is made |
 | Rows | 8.6 million payments a day at that load. Old rows are not deleted by this plan |

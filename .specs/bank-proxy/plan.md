@@ -76,6 +76,7 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
 - The breaker before the send is saved. Metrics through the module `metrics`. A test reads every log line of all tests, and finds no name, account number or key.
 - The settings of Debezium that are fixed today come from the environment: publication, table, columns, slot and topic. One Debezium runs for each proxy database.
   Its publication has the columns `id` and `status`. `debezium/test.sh` runs its cases for both sources.
+  `message.prefix.exclude.list=.*` leaves out the small messages with which an answer waits for the standby. A new case checks that such a message is not sent, and that the next payment still is.
 - `load/faults.sh` starts the proxy of `PARTNER`, its database, its Debezium and the fictional bank. `bank_events.sql` still reports on the transfers that wait for nothing, so the test passes before the switch, which removes it.
 
 ### 6. The transfer side is ready to wait for a bank

@@ -291,7 +291,7 @@ let `IN_PROGRESS` wait for `SEND_TO_BANK` and `RESULT`. The table `bank_events` 
 **A confirmed commit must not be lost,** because the proxy gives money back when its own row says that nothing was sent. So the rule of [the ledger](../ledger-service/decisions.md) holds here too: with a standby, a commit waits
 for it, and the app sets `synchronous_commit` to `on` for its own connections.
 **An answer that only reads waits too,** a repeat of `Send` as well as `Find`. After a restart, a commit that the standby does not have yet can be read. So such an answer first writes a small message to the log of PostgreSQL, as in the
-ledger, and commits it.
+ledger, and commits it. The Debezium of the proxy leaves these messages out.
 
 **Returns:** a `SETTLED` transfer waits for nothing, so no job would ask for a lost message about its return. So the job asks each proxy for the returns that the transfer side has not confirmed, and confirms each one after it is saved.
 
