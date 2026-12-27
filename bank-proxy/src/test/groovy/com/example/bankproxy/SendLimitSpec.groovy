@@ -43,7 +43,7 @@ class SendLimitSpec extends Specification {
         31  | false
     }
 
-    def "a send that is not made, because it was saved too long ago, says nothing about the bank"() {
+    def "a send that is not made, because it was saved too long ago, says nothing about the bank, and is not counted"() {
         given:
         def registry = new SimpleMeterRegistry()
         def metrics = new Metrics(registry)
@@ -56,6 +56,7 @@ class SendLimitSpec extends Specification {
         replies.every { it instanceof SendReply.NoAnswer }
         !bank.down
         registry.find('bank.calls').timer() == null
+        registry.get('bank.sends').counters().every { it.count() == 0 }
     }
 
     def "sends that are not made while the bank is tested leave the test calls to others"() {

@@ -7,6 +7,8 @@ public record CancellationAnswer(Code code, @Nullable String reasonCode) {
 
     private static final String NEVER_RECEIVED = "NOOR";
 
+    static final CancellationAnswer NEVER_HAD_IT = new CancellationAnswer(Code.RJCR, NEVER_RECEIVED);
+
     public enum Code {
         /** Cancelled. */
         CNCL,

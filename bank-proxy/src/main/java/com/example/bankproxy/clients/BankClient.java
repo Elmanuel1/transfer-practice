@@ -85,6 +85,7 @@ public class BankClient {
             breaker.releasePermission();
             return noAnswer;
         }
+        paymentLog.send(order.id(), send.claimed().payment().count().sends());
         SendReply reply = callAndMeasure(
                 "send",
                 noAnswer,

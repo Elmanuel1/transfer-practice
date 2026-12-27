@@ -46,6 +46,15 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
                 || (isOpen() && message != null && message.reasonCode().equals(reasonCode));
     }
 
+    boolean neverArrived() {
+        return state instanceof NeverArrived;
+    }
+
+    /** The bank has the payment after all, so it gets one new message. */
+    CancellationRequest arrived(Instant now) {
+        return state instanceof NeverArrived(CancellationMessage message, var _) ? with(new Sent(message.second(now))) : this;
+    }
+
     /** The last message that went out, or the request when there is none. */
     Instant lastSentAt() {
         CancellationMessage message = state.message();
@@ -69,11 +78,10 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
         };
     }
 
-    /** "Not decided yet" can come late, and contradicts nothing. An answer to an older message does not either. */
+    /** "Not decided yet" can come late, and contradicts nothing. There is a second message only when the first was never had. */
     boolean contradicts(CancellationMessage message, CancellationAnswer answer) {
-        CancellationAnswer first = state.answer();
+        CancellationAnswer first = message.equals(state.message()) ? state.answer() : CancellationAnswer.NEVER_HAD_IT;
         return first != null
-                && message.equals(state.message())
                 && first.code() != CancellationAnswer.Code.PDCR
                 && answer.code() != CancellationAnswer.Code.PDCR
                 && (first.code() != answer.code() || first.neverHadThePayment() != answer.neverHadThePayment());

@@ -20,7 +20,6 @@ import static com.example.fictionalbank.FictionalBank.notFound
 import static com.example.fictionalbank.FictionalBank.says
 import static com.example.fictionalbank.FictionalBank.takes
 
-// Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
 class CancelSpec extends FictionalBankSpecification {
 
     @Shared
@@ -45,7 +44,7 @@ class CancelSpec extends FictionalBankSpecification {
 
         when: "the payment comes after all"
         def late = app.calls.send(payment(id)).payment
-        sleep(300)
+        anotherIsSent()
 
         then:
         late.status == PaymentStatus.PAYMENT_STATUS_CANCELLED
@@ -373,7 +372,7 @@ class CancelSpec extends FictionalBankSpecification {
 
         when:
         requestCancellation()
-        sleep(300)
+        anotherIsCancelled()
 
         then:
         bank.cancellations(id).empty
@@ -529,14 +528,27 @@ class CancelSpec extends FictionalBankSpecification {
         app.calls.requestCancellation(cancellation()).payment
     }
 
-    private RequestCancellationRequest cancellation(String amount = '10.50') {
-        RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(Money.newBuilder().setValue(amount).setCurrency('USD')).build()
+    private RequestCancellationRequest cancellation(String amount = '10.50', String paymentId = id) {
+        RequestCancellationRequest.newBuilder().setPaymentId(paymentId).setAmount(Money.newBuilder().setValue(amount).setCurrency('USD')).build()
     }
 
     private void inProgress() {
         bank.onSend(id, takes('PDNG'))
         app.calls.send(payment(id))
         settled(1, 0)
+    }
+
+    /** The app takes the oldest work first. So what was due before is not taken any more. */
+    private void anotherIsSent() {
+        def another = UUID.randomUUID().toString()
+        app.calls.send(payment(another))
+        soon.eventually { assert bank.sends(another).size() == 1 }
+    }
+
+    private void anotherIsCancelled() {
+        def another = UUID.randomUUID().toString()
+        app.calls.requestCancellation(cancellation('10.50', another))
+        soon.eventually { assert row(another).status == 'CANCELLED' }
     }
 
     private List<Map<String, Object>> requests() {
