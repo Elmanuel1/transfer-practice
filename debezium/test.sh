@@ -239,9 +239,10 @@ sql -c 'DROP PUBLICATION waiting_transfers'
 save no_publication
 sql -c "CREATE PUBLICATION waiting_transfers FOR TABLE transfers (id, waiting_for) WITH (publish = 'insert, update')"
 save new_publication
-sleep 30
-docker logs --tail 5 "$DEBEZIUM" 2>&1 | cut -c1-600
-echo "stopped: $(is_stopped && echo yes || echo no), told: $(was_told new_publication && echo yes || echo no)"
+sleep 20
+# It runs and tries again for ever, because the log has rows from the time without a publication.
+! is_stopped || fail 'Debezium stopped'
+! was_told new_publication || fail 'Debezium did not need a new slot'
 new_slot
 save_again no_publication
 save_again new_publication
@@ -316,14 +317,13 @@ toxiproxy POST '' --json "{\"name\": \"database\", \"listen\": \"127.0.0.1:$PROX
 DATABASE_PORT=$PROXY_PORT run_debezium
 save before_second_takeover
 until_true was_told before_second_takeover
-docker pause "$DEBEZIUM" > /dev/null
+toxiproxy POST /database --json '{"enabled": false}'
 save in_no_slot
 until_true is_true_on_standby "SELECT count(*) = 1 FROM transfers WHERE id = 'in_no_slot'"
 standby_takes_over
-toxiproxy POST /database --json "{\"upstream\": \"127.0.0.1:$PORT\"}"
-docker unpause "$DEBEZIUM" > /dev/null
+toxiproxy POST /database --json "{\"upstream\": \"127.0.0.1:$PORT\", \"enabled\": true}"
 sleep 45
-docker logs --tail 5 "$DEBEZIUM" 2>&1 | cut -c1-600
+docker logs "$DEBEZIUM" 2>&1 | grep -E '"level":"(ERROR|WARN)"' | grep -o '"message":.*' | cut -c1-500 | tail -n 8
 echo "stopped: $(is_stopped && echo yes || echo no), reads: $(slot_is_used && echo yes || echo no)"
 slot_is_used || run_debezium
 save after_second_takeover

@@ -132,7 +132,7 @@ add_instance() { # <app> <address> <port that the apps use> <port of the instanc
 }
 
 # Kafka refuses transfer-consumer to read, as after a mistake with its rights.
-change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 "$@" --deny-principal User:ANONYMOUS --operation Read --group '*'; }
+change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 "$@" --deny-principal User:ANONYMOUS --operation Read --group '*' --topic '*'; }
 
 # The version that this one takes the place of: what main has, or on main what it had before.
 build_the_version_before() {
@@ -192,7 +192,8 @@ repair_it() {
         answers_late) stop_delaying_answers ;;
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
-        kafka_lost) start_kafka && start_debezium ;;
+        # transfer-consumer makes the topics when it starts, and Debezium stops without them.
+        kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium ;;
         kafka_denied) change_the_rights --remove --force ;;
         debezium_killed) docker start "$DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
@@ -218,8 +219,9 @@ check_that_it_is_noticed() {
             WHERE status = 'SCHEDULED' AND waiting_for IS NULL AND payment_date <= (now() AT TIME ZONE 'UTC')::DATE" || fail 'no payment is due' ;;
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
     esac
-    [ "$FAULT" != kafka_denied ] || grep -q 'GroupAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
+    [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
 }
+show_the_refusals() { grep -hiE 'Authorization|container.*stop|Fatal' "$OUT"/transfer-consumer-*.log | cut -c1-220 | awk '!seen[substr($0, 30, 160)]++' | head -n 25; }
 # Once it runs again, it must not go on as the writer.
 check_the_frozen_one() { [ "$FAULT" != ledger_frozen ] || until_true grep -q 'This instance is not the writer' "$OUT/ledger-service-9090.log"; }
 check_who_asked_again() {
@@ -313,6 +315,7 @@ sleep "$FAULT_SECONDS"
 check_that_it_is_noticed
 repair_it
 repaired=$(now)
+[ "$FAULT" != kafka_denied ] || show_the_refusals
 until_recovered
 check_the_frozen_one
 
