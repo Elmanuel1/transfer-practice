@@ -116,11 +116,11 @@ start_small() { # <max_slot_wal_keep_size>
     until_true small -c 'SELECT 1'
     small -c "SELECT pg_create_logical_replication_slot('waiting_transfers', 'pgoutput')" -c 'CREATE TABLE payments (id INT)' > /dev/null
 }
-# About 900 MB of log, in 15 parts, with a payment after each.
+# About 900 MB of log and nothing else, in 15 parts, with a payment after each.
 write_more_than_the_disk_has() {
     for part in {1..15}; do
-        small -c 'DROP TABLE IF EXISTS noise' -c 'CREATE TABLE noise AS SELECT repeat(md5(n::text), 10) FROM generate_series(1, 150000) n' \
-            -c CHECKPOINT -c "INSERT INTO payments VALUES ($part)" || return 1
+        small -c "SELECT count(pg_logical_emit_message(true, 'noise', repeat('x', 1000000))) FROM generate_series(1, 60)" \
+            -c CHECKPOINT -c "INSERT INTO payments VALUES ($part)" > /dev/null || return 1
     done
 }
 
@@ -307,7 +307,7 @@ standby_takes_over
 run_debezium
 until_true was_told during_takeover
 
-case_is 'a standby without the slot takes over while Debezium runs'
+case_is 'a standby without the slot takes over while Debezium runs, and Debezium stops'
 docker rm -fv "$FIRST" > /dev/null
 STANDBY=$FIRST
 STANDBY_PORT=$FIRST_PORT
@@ -322,10 +322,9 @@ save in_no_slot
 until_true is_true_on_standby "SELECT count(*) = 1 FROM transfers WHERE id = 'in_no_slot'"
 standby_takes_over
 toxiproxy POST /database --json "{\"upstream\": \"127.0.0.1:$PORT\", \"enabled\": true}"
-sleep 45
-docker logs "$DEBEZIUM" 2>&1 | grep -E '"level":"(ERROR|WARN)"' | grep -o '"message":.*' | cut -c1-500 | tail -n 8
-echo "stopped: $(is_stopped && echo yes || echo no), reads: $(slot_is_used && echo yes || echo no)"
-slot_is_used || run_debezium
+until_true is_stopped
+docker logs "$DEBEZIUM" 2>&1 | grep 'Last recorded offset is no longer available on the server' > /dev/null || fail 'it stopped for another reason'
+run_debezium
 save after_second_takeover
 until_true was_told after_second_takeover
 ! was_told in_no_slot || fail 'the new slot had the row after all'

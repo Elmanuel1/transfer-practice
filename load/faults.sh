@@ -221,7 +221,6 @@ check_that_it_is_noticed() {
     esac
     [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
 }
-show_the_refusals() { grep -hiE 'Authorization|container.*stop|Fatal' "$OUT"/transfer-consumer-*.log | cut -c1-220 | awk '!seen[substr($0, 30, 160)]++' | head -n 25; }
 # Once it runs again, it must not go on as the writer.
 check_the_frozen_one() { [ "$FAULT" != ledger_frozen ] || until_true grep -q 'This instance is not the writer' "$OUT/ledger-service-9090.log"; }
 check_who_asked_again() {
@@ -315,7 +314,6 @@ sleep "$FAULT_SECONDS"
 check_that_it_is_noticed
 repair_it
 repaired=$(now)
-[ "$FAULT" != kafka_denied ] || show_the_refusals
 until_recovered
 check_the_frozen_one
 

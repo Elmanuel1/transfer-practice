@@ -287,10 +287,28 @@ After a takeover:
 
 - `synchronized_standby_slots` on the new main server is empty, or names a slot that this server has. With any other name Debezium gets nothing, and only the log of
   PostgreSQL says so.
-- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, Debezium makes
-  a new one and gives no error.
+- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, a Debezium that
+  runs stops with "Last recorded offset is no longer available on the server". One that starts makes a new slot and gives no error.
 
-`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
+### When Kafka is lost
+
+When Kafka comes back without its topics, every transfer that waits is still in the database. Do these steps in this order:
+
+1. Make the topic `__debezium-heartbeat.transfers`. Debezium stops when it is missing.
+2. Restart every `transfer-consumer`. It makes its topics when it starts, and only then.
+3. Start Debezium again.
+
+The job of `scheduler` sends again what waited in the topics.
+
+### When the publication changes
+
+The publication `waiting_transfers` says which table Debezium reads. No log and no metric says that it is wrong:
+
+- **The table is not in it:** Debezium runs and sends nothing. Add the table again, then do step 3 of a lost slot.
+- **It was removed and made again:** Debezium tries again for ever and sends nothing. Do all steps of a lost slot.
+
+`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot or the publication is lost, the disk
+is full, and a standby takes over. At the end
 `transfer-consumer` and a real `ledger-service` carry out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
 change, and by hand: Actions, Debezium test, Run workflow.
 
@@ -323,6 +341,8 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `answers_late` | The ledger moves the money, but its answers come too late |
 | `ledger_reader_killed` | `ledger-reader` dies, so there are no quotes |
 | `kafka_killed`, `debezium_killed`, `redis_killed` | One of them dies |
+| `kafka_lost` | Kafka comes back empty: no topics, and nothing about what was read |
+| `kafka_denied` | Kafka refuses to let `transfer-consumer` read, and then allows it again |
 | `database_killed` | PostgreSQL dies, with both databases |
 | `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
 | `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |
