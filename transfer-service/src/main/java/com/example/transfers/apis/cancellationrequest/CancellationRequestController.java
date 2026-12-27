@@ -1,7 +1,7 @@
 package com.example.transfers.apis.cancellationrequest;
 
 import com.example.transfers.apis.transfer.TransferResponse;
-import com.example.transfers.models.bankevent.ReasonCodes;
+import com.example.transfers.models.reasoncode.ReasonCodes;
 import com.example.transfers.services.transfer.TransferService;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;

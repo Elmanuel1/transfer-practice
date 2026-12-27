@@ -1,7 +1,7 @@
 package com.example.transfers.apis.transfer;
 
 import com.example.transfers.apis.quote.QuoteResponse;
-import com.example.transfers.models.bankevent.ReasonCodes;
+import com.example.transfers.models.reasoncode.ReasonCodes;
 import com.example.transfers.models.cancellationrequest.CancellationStatus;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferStatus;

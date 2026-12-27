@@ -77,7 +77,7 @@ It says what the sender pays and what the receiver gets.
     the bank says that it does not pay.
   - `ACCEPTED`: the transfer is `CANCELLED`, and all the money is back, also the fee. `failure` has the code `CUST`.
   - `REJECTED`: it was too late, or the bank refused, and the transfer goes on as if nobody had asked.
-- A scheduled transfer can be cancelled until its payment date is handled. When both come at the same moment, only one of them counts.
+- A scheduled transfer can be cancelled for certain until its payment date is handled. When both come at the same moment, the first one counts.
 - It is too late once the money goes to one of our accounts, or once the bank has paid. The bank decides about a payment that is on its way to it. One that
   the ledger has not answered yet can still be cancelled. When the ledger then says that the balance is too small, the transfer is `REJECTED`, and so is the cancellation.
 - When the rate fell by more than the limit, and the money is still on its way back, the request is accepted. The code is then `CUST` too.

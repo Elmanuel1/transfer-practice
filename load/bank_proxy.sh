@@ -58,7 +58,7 @@ every_result_is_in_kafka() {
 bank_has_them_once() { diff -q "$OUT/payments.txt" <(sort "$OUT/bank.log"); }
 # No money of a payment that is at the bank went back for another reason than the answer of the bank.
 transfers_have_their_results() {
-    diff -q "$OUT/payments.txt" <(transfers -c "SELECT id FROM transfers JOIN quotes ON quotes.id = quote_id
+    diff -q "$OUT/payments.txt" <(transfers -c "SELECT transfers.id FROM transfers JOIN quotes ON quotes.id = quote_id
         WHERE quotes.bank IS NOT NULL AND (status IN ('SETTLED', 'RETURNED') OR reason_code = 'AC01')" | sort)
 }
 # The last message can still be on its way.

@@ -89,9 +89,9 @@ number of copies. `transfer-consumer` carries out what a transfer waits for, whe
 starts only the parts of `core` for exchange rates. They share one PostgreSQL. The two apps of the ledger share another. No app has Flyway: a container for each database runs its migrations, and is deployed separately from the apps. So the database user of an app
 cannot change a table.
 
-**Structure**: a folder per layer, and in it a folder per entity: `account`, `quote`, `transfer` and
-`exchangerate`. Architecture tests fail the build when a class is anywhere
-else, so `services.quote` is the only place for `QuoteService`. One transaction can still span several entities, such as a quote and its
+**Structure**: a folder per layer, and in it a folder per entity, such as `account`, `quote`, `transfer` or
+`bankpayment`. Architecture tests fail the build when a class is outside such a folder,
+so `services.quote` is the only place for `QuoteService`. One transaction can still span several entities, such as a quote and its
 transfer; the services pass its `tx` along.
 
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of

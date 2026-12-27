@@ -10,7 +10,7 @@ public interface TransferRepository {
 
     Transfer findById(String id);
 
-    /** Holds the row lock until the transaction ends, so two events for one transfer run one after the other. */
+    /** Holds the row lock until the transaction ends, so two changes of one transfer run one after the other. */
     Transfer findByIdForUpdate(DbTransaction tx, String id);
 
     Optional<Transfer> findByQuoteId(String quoteId);

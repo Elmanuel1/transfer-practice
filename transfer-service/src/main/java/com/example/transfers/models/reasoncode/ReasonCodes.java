@@ -1,4 +1,4 @@
-package com.example.transfers.models.bankevent;
+package com.example.transfers.models.reasoncode;
 
 import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.BankTransfer;
