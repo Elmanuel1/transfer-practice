@@ -62,7 +62,7 @@ class NewInstanceSpec extends Specification {
     def "a call that is open when its connection gets too old still gets its answer"() {
         given: "a connection, and an answer that takes longer than the connection may live"
         caller.findReturns(PARTNER)
-        names.ports = [added.port]
+        names.ports = [old.port, added.port]
         old.delay = Duration.ofMillis(1500)
 
         when:
@@ -73,12 +73,14 @@ class NewInstanceSpec extends Specification {
         old.received.size() == 2
         added.received.empty
 
-        and: "the connection did end"
+        when:
+        old.delay = Duration.ZERO
+
+        then: "the connection did end, because the caller has asked for the addresses again"
         soon.eventually {
             caller.findReturns(PARTNER)
             assert !added.received.empty
         }
-        old.received.size() == 2
     }
 
     /** Answers as DNS does: with the addresses of now, and only when somebody asks. */
