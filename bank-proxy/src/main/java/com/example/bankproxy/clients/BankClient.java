@@ -7,7 +7,8 @@ import com.example.bankproxy.models.payment.StatusReply;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Optional;
+import java.util.function.Function;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -24,6 +25,8 @@ public class BankClient {
 
     private static final int LONGEST_BODY = 64 * 1024;
     private static final int LONGEST_CODE = 40;
+    /** The form of a reason in the ISO 20022 lists, and all that the table can save. */
+    private static final Pattern REASON = Pattern.compile("[A-Z0-9]{4}");
 
     private final BankTranslator translator;
     private final RestClient http;
@@ -44,10 +47,10 @@ public class BankClient {
     }
 
     public SendReply send(SavedSend send) {
+        SendReply noAnswer = new SendReply.NoAnswer();
         SendReply reply = send.use(sendValidFor)
-                .flatMap(order -> call(order.id(), translator.toSend(order)))
-                .map(translator::readSendReply)
-                .orElseGet(SendReply.NoAnswer::new);
+                .map(order -> call(order.id(), translator.toSend(order), translator::readSendReply, noAnswer))
+                .orElse(noAnswer);
         if (reply instanceof SendReply.UnknownCode unknown) {
             logUnknownCode(send.claimed().id(), unknown.code());
         }
@@ -55,39 +58,57 @@ public class BankClient {
     }
 
     public StatusReply findStatus(PaymentId id) {
-        StatusReply reply = call(id, translator.toStatusRequest(id))
-                .map(translator::readStatusReply)
-                .orElseGet(StatusReply.NoAnswer::new);
+        StatusReply reply =
+                call(id, translator.toStatusRequest(id), translator::readStatusReply, new StatusReply.NoAnswer());
         if (reply instanceof StatusReply.UnknownCode unknown) {
             logUnknownCode(id, unknown.code());
+        }
+        if (reply instanceof StatusReply.Failed(String reason) && reason != null && !REASON.matcher(reason).matches()) {
+            log.atError()
+                    .addKeyValue("transfer_id", id.value())
+                    .log("The bank gave the unknown reason {} for payment {}, so it is saved without one", printable(reason), id);
+            return new StatusReply.Failed(null);
         }
         return reply;
     }
 
-    private Optional<BankResponse> call(PaymentId id, BankRequest request) {
+    private <R> R call(PaymentId id, BankRequest request, Function<BankResponse, R> read, R noAnswer) {
         try {
             BankResponse response = http.method(HttpMethod.valueOf(request.method()))
                     .uri(request.path())
                     .headers(headers -> request.headers().forEach(headers::set))
-                    .body(request.body() == null ? "" : request.body())
+                    .body(request.body())
                     .exchangeForRequiredValue((sent, received) -> new BankResponse(
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
             PaymentId named = translator.readPaymentId(response);
             if (named != null && !named.equals(id)) {
-                log.atError().addKeyValue("transfer_id", id.value()).log("The bank was asked about payment {} and answered about another one, so the answer does not count", id);
-                return Optional.empty();
+                log.atError()
+                        .addKeyValue("transfer_id", id.value())
+                        .log("The bank was asked about payment {} and answered about another one, so the answer does not count", id);
+                return noAnswer;
             }
-            return Optional.of(response);
+            R reply = read.apply(response);
+            if (reply.equals(noAnswer)) {
+                log.atWarn()
+                        .addKeyValue("transfer_id", id.value())
+                        .log("The bank answered with HTTP status {} about payment {}, and not what became of it", response.status(), id);
+            }
+            return reply;
         } catch (RestClientException failed) {
             log.atWarn().addKeyValue("transfer_id", id.value()).setCause(failed).log("No answer of the bank about payment {}", id);
-            return Optional.empty();
+            return noAnswer;
         }
     }
 
-    // The code is text from outside, so it can hold anything.
     private static void logUnknownCode(PaymentId id, String code) {
-        String printable = code.substring(0, Math.min(code.length(), LONGEST_CODE)).replaceAll("[^A-Za-z0-9_-]", "?");
-        log.atError().addKeyValue("transfer_id", id.value()).log("The bank answered with the unknown code {} about payment {}. It counts as in progress", printable, id);
+        log.atError()
+                .addKeyValue("transfer_id", id.value())
+                .log("The bank answered with the unknown code {} about payment {}. It counts as in progress", printable(code), id);
+    }
+
+    // The text comes from outside, so it can hold anything.
+    private static String printable(String code) {
+        return code.substring(0, Math.min(code.length(), LONGEST_CODE)).replaceAll("[^A-Za-z0-9_-]", "?");
     }
 }

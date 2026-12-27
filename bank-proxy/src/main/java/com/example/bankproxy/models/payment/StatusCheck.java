@@ -33,8 +33,8 @@ public sealed interface StatusCheck {
     }
 
     /**
-     * Right after a send, "not found" can mean that the bank still works on it. After a second send, "failed" can be about the
-     * first one. So both count only when the question was asked late enough.
+     * Right after a send, "not found" can mean that the bank still works on it, and after a second one, "failed" can be about the
+     * first. So both count only when the question was asked late enough.
      */
     static StatusCheck of(ClaimedPayment asked, StatusReply reply, RetryPolicy policy) {
         SendCount count = asked.payment().count();

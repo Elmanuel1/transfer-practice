@@ -7,8 +7,8 @@ import com.example.bankproxy.models.payment.StatusReply;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How one bank talks. This is all that the app of a bank adds, together with its settings. It calls nothing, saves nothing and
- * decides nothing. A response that it cannot read is no answer, and "not found" is only what the bank itself says about a payment.
+ * How one bank talks: all that the app of a bank adds, together with its settings. A response that it cannot read is no answer, and
+ * "not found" is only what the bank itself says about a payment.
  */
 public interface BankTranslator {
 

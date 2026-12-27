@@ -1,5 +1,6 @@
 package com.example.fictionalbankproxy
 
+import ch.qos.logback.classic.Level
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -12,6 +13,7 @@ import static com.example.fictionalbank.FictionalBank.notFound
 import static com.example.fictionalbank.FictionalBank.says
 import static com.example.fictionalbank.FictionalBank.takes
 
+// Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
 class SendToBankSpec extends FictionalBankSpecification {
 
     @Shared
@@ -183,18 +185,23 @@ class SendToBankSpec extends FictionalBankSpecification {
         bank.onSend(id, takes('PDNG'))
         send()
         settled(1, 0)
-        def told = []
 
         when:
         timePasses('3 minutes')
         settled(1, 1)
-        (2..145).each {
-            timePasses('5 minutes')
-            settled(1, it)
-            errors().size() > told.size() ? told << it * 5 - 2 : told
-        }
 
-        then: "the first check after each of them, in minutes"
+        then:
+        nextCheckIsIn(290_000, 300_000)
+
+        when: "the time of each check, in minutes after the send"
+        def told = [8: '5 minutes', 33: '25 minutes', 38: '5 minutes', 723: '685 minutes', 728: '5 minutes'].entrySet().withIndex().findAll { check, i ->
+            def before = errors().size()
+            timePasses(check.value)
+            settled(1, i + 2)
+            errors().size() > before
+        }*.v1*.key
+
+        then:
         told == [33, 723]
         errors().every { it.startsWith("Payment $id has no result since ") }
 
@@ -203,9 +210,47 @@ class SendToBankSpec extends FictionalBankSpecification {
         timePasses('5 minutes')
 
         then:
-        settled(1, 146)
+        settled(1, 7)
         row().status == 'PAID'
         errors().size() == 2
+    }
+
+    def "a payment that failed for the reason '#reason' is not paid, without a reason, and a person is told"() {
+        given:
+        bank.onSend(id, takes('RJCT', reason))
+
+        when:
+        send()
+
+        then:
+        settled(1, 1)
+        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: null]
+        errors() == ["The bank gave the unknown reason $printed for payment $id, so it is saved without one".toString()]
+
+        where:
+        reason               | printed
+        'INSUFFICIENT_FUNDS' | 'INSUFFICIENT_FUNDS'
+        'no\n'               | 'no?'
+        ''                   | ''
+    }
+
+    def "an answer that says nothing about the payment is a warning with its HTTP status, such as #code"() {
+        given:
+        bank.onSend(id, says(code, body))
+
+        when:
+        send()
+
+        then:
+        settled(1, 0)
+        log.list.findAll { it.level == Level.WARN }*.formattedMessage ==
+                ["The bank answered with HTTP status $code about payment $id, and not what became of it".toString()]
+
+        where:
+        code | body
+        401  | 'wrong signature'
+        500  | [status: 'RJCT']
+        200  | 'null'
     }
 
     def "'not found' that comes after another instance took the payment sends nothing"() {

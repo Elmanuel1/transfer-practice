@@ -59,7 +59,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` uses it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
 | `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
-| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the key and the database of that bank. The bank itself is only in its tests |
+| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the key and the database of that bank, and a port of its own. The bank itself is only in its tests |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |

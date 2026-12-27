@@ -9,7 +9,8 @@ import static com.example.fictionalbank.FictionalBank.cutsTheConnection
 import static com.example.fictionalbank.FictionalBank.says
 import static com.example.fictionalbank.FictionalBank.takes
 
-// The bank gets each payment once, whatever happens to the instances of the proxy.
+// The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
+// stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
 class InstanceSpec extends FictionalBankSpecification {
 
     def "two instances share the payments, and none is paid twice"() {
@@ -113,6 +114,25 @@ class InstanceSpec extends FictionalBankSpecification {
 
         then:
         row().status == 'PAID'
+    }
+
+    def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {
+        given:
+        def silent = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
+        def app = new ProxyApp("https://127.0.0.1:$silent.localPort", ['bank-proxy.answer-timeout': '20s', 'bank-proxy.send-valid-for': '20s'])
+
+        when:
+        app.calls.send(payment(id))
+
+        then: "within 5 seconds, although the limit for the answer is 20"
+        soon.eventually {
+            assert row().claimed_until == null
+            assert row().status == 'IN_PROGRESS'
+        }
+
+        cleanup:
+        app?.close()
+        silent.close()
     }
 
     private int open(List<String> ids) {

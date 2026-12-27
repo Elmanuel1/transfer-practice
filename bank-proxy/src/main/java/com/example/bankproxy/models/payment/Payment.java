@@ -56,12 +56,15 @@ public sealed interface Payment {
             };
         }
 
-        /** True at the first check after a person has to be told. It can be true twice, and is never left out. */
+        /**
+         * True when a person has to be told since the answer that was saved last. The next check shows when that was: it is a fixed
+         * time after the send, or after that answer.
+         */
         public boolean isOverdue(Instant now, RetryPolicy policy) {
-            Instant lastCheck = nextCheckAt.minus(policy.statusEvery());
+            Instant lastAnswer = nextCheckAt.equals(policy.trustedFrom(count)) ? count.lastAt() : nextCheckAt.minus(policy.statusEvery());
             return policy.overdueAfter().stream()
                     .map(count.firstAt()::plus)
-                    .anyMatch(time -> time.isAfter(lastCheck) && !time.isAfter(now));
+                    .anyMatch(time -> time.isAfter(lastAnswer) && !time.isAfter(now));
         }
     }
 

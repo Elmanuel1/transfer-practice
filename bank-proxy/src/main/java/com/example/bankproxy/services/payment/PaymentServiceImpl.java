@@ -91,9 +91,6 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public void checkStatus(ClaimedPayment claimed) {
         StatusReply reply = bank.findStatus(claimed.id());
-        if (reply.result() == null && claimed.payment().isOverdue(claimed.claimedAt(), policy)) {
-            log.atError().addKeyValue("transfer_id", claimed.id().value()).log("Payment {} has no result since {}", claimed.id(), claimed.payment().count().firstAt());
-        }
         StatusCheck check = StatusCheck.of(claimed, reply, policy);
         saveAnswer(claimed, reply.result(), locked -> claimed.payment().decide(check, locked.now(), policy))
                 .map(SavedSend::new)
@@ -112,26 +109,36 @@ class PaymentServiceImpl implements PaymentService {
             ClaimedPayment claimed, @Nullable ResultCode said, Function<LockedPayment<?>, Decision> decide) {
         return database.commit(tx -> {
             LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, claimed.id());
-            // As long as the claim is ours, nobody else has changed the payment.
-            if (locked.isClaimedBy(claimed)) {
-                return switch (decide.apply(locked)) {
-                    case Decision.SendAgain again -> Optional.of(claim(tx, locked, again.payment()));
-                    case Decision.AskAgain again -> {
-                        payments.updateNextCheck(tx, locked, again.payment());
-                        yield Optional.empty();
-                    }
-                    case Decision.End end -> {
-                        payments.updateResult(tx, locked, end.result());
-                        log.atInfo().addKeyValue("transfer_id", claimed.id().value()).log("Payment {} is {}", claimed.id(), end.result().status());
-                        yield Optional.empty();
-                    }
-                };
-            }
             if (said != null && locked.payment() instanceof Payment.Final result && !result.agreesWith(said)) {
                 payments.insertMessage(tx, locked, said);
-                log.atError().addKeyValue("transfer_id", claimed.id().value()).log("The bank says {} about payment {}, which is {} already", said, claimed.id(), result.status());
+                log.atError()
+                        .addKeyValue("transfer_id", claimed.id().value())
+                        .log("The bank says {} about payment {}, which is {} already", said, claimed.id(), result.status());
             }
-            return Optional.empty();
+            // As long as the claim is ours, nobody else has changed the payment.
+            if (!locked.isClaimedBy(claimed)) {
+                return Optional.empty();
+            }
+            Decision decision = decide.apply(locked);
+            if (!(decision instanceof Decision.End) && claimed.payment().isOverdue(locked.now(), policy)) {
+                log.atError()
+                        .addKeyValue("transfer_id", claimed.id().value())
+                        .log("Payment {} has no result since {}", claimed.id(), claimed.payment().count().firstAt());
+            }
+            return switch (decision) {
+                case Decision.SendAgain again -> Optional.of(claim(tx, locked, again.payment()));
+                case Decision.AskAgain again -> {
+                    payments.updateNextCheck(tx, locked, again.payment());
+                    yield Optional.empty();
+                }
+                case Decision.End end -> {
+                    payments.updateResult(tx, locked, end.result());
+                    log.atInfo()
+                            .addKeyValue("transfer_id", claimed.id().value())
+                            .log("Payment {} is {}", claimed.id(), end.result().status());
+                    yield Optional.empty();
+                }
+            };
         });
     }
 }
