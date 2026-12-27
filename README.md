@@ -237,6 +237,7 @@ no such endpoint. Starting the new apps again or reading the log of PostgreSQL a
 2. Take no new transfers, but keep the old `transfer-service` running, because the banks report to it. Let it finish the open ones.
 3. Stop every instance of the old version. One that still runs can leave another such transfer.
 4. Check that this finds `0`. If not, start the old version again without its `scheduler`, and finish them.
+5. Only then run the migration `V28`. It drops the table `bank_events`, and the old version does not work without it.
 
 ```sql
 SELECT count(*) FROM transfers WHERE status IN ('PENDING', 'IN_PROGRESS') AND waiting_for IS NULL;
