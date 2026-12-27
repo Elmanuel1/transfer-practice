@@ -6,7 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 
 // What the tables refuse, whatever the code above them does.
-class PaymentTablesSpec extends ProxySpecification {
+class PaymentTableSpec extends ProxySpecification {
 
     static final Map<String, Object> SENT = FindSpec.SENT
     static final Map<String, Object> DUE = [next_call: 'FIND_STATUS'] + FindSpec.DUE

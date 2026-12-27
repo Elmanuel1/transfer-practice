@@ -8,7 +8,7 @@ import com.example.ledgerclient.clients.LedgerClient;
 import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
-import com.example.transfers.clients.BreakerSettings;
+import com.example.transfers.clients.BreakerConfig;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
 import java.time.Duration;
@@ -43,7 +43,7 @@ public class LedgerClientConfig {
         return new ServiceBreaker(
                 "ledger",
                 target,
-                new BreakerSettings(limits.calls(), limits.failurePercent(), limits.testCalls(), wait),
+                new BreakerConfig(limits.calls(), limits.failurePercent(), limits.testCalls(), wait),
                 failures -> failures
                         // A refusal or an error is an answer, so the ledger is up.
                         .recordResult(LedgerAnswer.NoAnswer.class::isInstance)

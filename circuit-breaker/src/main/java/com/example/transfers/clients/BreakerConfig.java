@@ -10,4 +10,4 @@ import java.time.Duration;
  * @param testCalls how many calls an open breaker lets through after that time
  * @param openFor how long it stays open. Longer than a call takes, so a call from before it is not taken for a test
  */
-public record BreakerSettings(int calls, int failurePercent, int testCalls, Duration openFor) {}
+public record BreakerConfig(int calls, int failurePercent, int testCalls, Duration openFor) {}

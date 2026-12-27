@@ -21,7 +21,7 @@ public class ServiceBreaker {
     public ServiceBreaker(
             String service,
             String target,
-            BreakerSettings settings,
+            BreakerConfig settings,
             UnaryOperator<CircuitBreakerConfig.Builder> failures,
             Metrics metrics) {
         breaker = CircuitBreaker.of(
