@@ -93,6 +93,7 @@ The transfer says what happened to the money, and the proxy what happened at the
 | `NOT_PAID`, `NOT_SENT` | `RETURN` |
 
 - **A return shows that the bank paid.** When one reaches the proxy before "paid", the proxy saves `PAID` and the return in one transaction. A later "not found" or "failed" changes nothing.
+- **A return after `NOT_PAID` or `NOT_SENT`** disagrees with a final result, and the customer has the money already. So it is saved as such an answer, and a person is told.
 
 ### What the customer sees
 
@@ -121,7 +122,7 @@ No status of the proxy is shown.
 | Connection | Limit |
 |---|---|
 | `transfer-consumer` and `scheduler` to the proxy | 1 second for a payment, 5 seconds for a list of up to 100 |
-| proxy to the bank | 2 seconds to connect, 10 seconds for the answer. Both are settings of the bank |
+| proxy to the bank | 2 seconds to connect, 10 seconds for the whole answer with its body. Both are settings of the bank |
 | proxy to its database | the same settings as the other apps |
 
 ### What makes each step safe to repeat
@@ -225,6 +226,8 @@ A cancellation request is a new message with its own id. It also has the id of t
 | nothing | stays `PENDING`, and is sent again every 5 minutes with the same id | stays `IN_PROGRESS` |
 
 - **Why the status is asked after `CNCL`:** the standard has one request for two cases. It stops a payment that was not processed, and asks for the money of one that was. Only the money itself, `pacs.004`, shows the second.
+- **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that on the same request, and the transfer becomes `CANCELLED` if it succeeds.
+  When only the proxy asked, the customer sees no cancellation.
 - **One request for each payment.** Europe's rules for instant payments allow one recall. A unique key on the id of the payment holds that.
 - **A cancellation cannot overtake the payment.** A worker needs the claim to call the bank. The claim of a send ends when its answer is saved, or after 60 seconds, and no call lasts that long. So the request
   leaves only when no send is on its way.
@@ -272,7 +275,7 @@ New tables in the database of each proxy:
 | Table | Holds | Key |
 |---|---|---|
 | `payments` | sender, receiver, amount, currency, status, number and time of the last send, next step and its time, claim, reason | the id of the transfer |
-| `cancellation_requests` | the payment, the reason, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times | its own id, and the payment is unique |
+| `cancellation_requests` | the payment, the reason, whether the customer asked, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times | its own id, and the payment is unique |
 | `returns` | the payment, the amount, the reason, and when the transfer side has saved it | the payment |
 | `bank_messages` | the payment, the id and the code of each webhook message, and of each answer that disagrees. No name and no account number | its own id. The id of a webhook message is unique, and an answer to a call has none |
 
@@ -283,6 +286,9 @@ let `IN_PROGRESS` wait for `SEND_TO_BANK` and `RESULT`. The table `bank_events` 
 for it, and the app sets `synchronous_commit` to `on` for its own connections.
 
 **Returns:** a `SETTLED` transfer waits for nothing, so no job would ask for a lost message about its return. So the job asks each proxy for the returns that the transfer side has not confirmed, and confirms each one after it is saved.
+
+**Accepted risk:** a bank whose message about a return never arrives. A `PAID` payment is not asked about again. The webhook answers with success only once the message is saved, so a bank can repeat it. Each bank is asked how
+long it does, and whether a repeat has a new time. Signal: a return in its settlement report that we do not have.
 
 ## What changes for the API
 
