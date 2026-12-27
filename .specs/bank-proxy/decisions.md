@@ -34,8 +34,8 @@ Example: Alice sends 100 USD to Bob at another bank.
 | D3 | From the proxy back | Debezium and Kafka carry the id. The receiver of the message asks the proxy over gRPC for the rest. A job asks too |
 | D4 | When the proxy replies | Once the payment is saved, before the bank is called |
 | D5 | Sending again | Ask first, and send only on "not found". 3 minutes after each send at the earliest, 3 sends at most, always with the same id |
-| D6 | A payment that will not be made | `NOT_PAID` when the bank says that it failed. `CANCELLED` when the proxy stopped it before it was sent, the bank confirmed a cancellation, or the bank never had the payment |
-| D7 | Cancelling a payment that was not sent | The proxy stops it by itself. The bank never hears of it |
+| D6 | A payment that will not be made | `NOT_PAID` when the bank says that it failed. `CANCELLED` when the proxy stopped it before it was sent, or the bank cancelled it or never had it. The bank confirms each of them with a status |
+| D7 | Cancelling a payment that was not sent | The proxy stops it by itself, and asks the bank for the status first. Only "not found" makes it `CANCELLED` |
 | D8 | Cancelling a payment that was sent | A new request to the bank, with an id of its own, in the table `cancellation_requests`. Refused when the bank has none |
 | D9 | Who can cancel | The customer, every transfer that is `SCHEDULED` or `IN_PROGRESS`. The proxy itself, when the bank does not have a payment after 3 sends |
 | D10 | Correctness | The compiler refuses a wrong move. See [types](#types-that-refuse-a-wrong-move) |
@@ -77,7 +77,7 @@ The transfer says what happened to the money, and the proxy what happened to the
 
 | Proxy | Means | Can become | Transfer |
 |---|---|---|---|
-| `PENDING` | the proxy has the payment, and never tried the bank | `IN_PROGRESS` or `CANCELLED` | `IN_PROGRESS`, waits for `SEND_TO_BANK` |
+| `PENDING` | the proxy has the payment, and saved no send | `IN_PROGRESS` or `CANCELLED` | `IN_PROGRESS`, waits for `SEND_TO_BANK` |
 | `IN_PROGRESS` | a send was saved, and may have reached the bank | `PAID`, `NOT_PAID` or `CANCELLED`. A second send keeps the status | `IN_PROGRESS`, waits for `RESULT` |
 | `PAID` | final | nothing. Money that comes back is a return of its own | `SETTLED`, and `RETURNED` once money came back |
 | `NOT_PAID` | final. The bank said that the payment failed, and a status check confirmed it | nothing | `REJECTED` |
@@ -153,7 +153,7 @@ No status of the proxy is shown.
 - **The first final result wins.** A later answer that disagrees changes nothing. It is saved, with an `ERROR` log and a metric, and a person checks it with the bank.
 - **Why "failed" is confirmed:** if we give the money back and the bank paid after all, the money is lost.
 - **When nothing is final** 30 minutes after the first send, a person is told, and again after 12 hours. The polling goes on, and a late answer is accepted.
-- **When a bank is down,** its circuit breaker opens. The proxy asks the breaker before it saves a send, so it knows which payments never left. After 3 tries within 5 minutes those are `CANCELLED`, and the money goes back.
+- **When a bank is down,** its circuit breaker opens. The proxy asks the breaker before it saves a send, so it knows which payments never left. After 3 tries within 5 minutes it sends those no more. The money goes back once the bank answers again, and says that it does not have them.
 - **Nigeria** fines a failed transfer that is not refunded within 24 hours, when someone complains. Both alerts come well before that. See [the ledger's dependencies](../ledger-service/dependencies.md#instant-payments).
 
 ### When "not found" is trusted
@@ -202,11 +202,23 @@ There are two calls, because only a customer may take back a payment that was se
 
 | Call | Used by | `PENDING`, or an unknown id | `IN_PROGRESS` | Final |
 |---|---|---|---|---|
-| `Cancel` | the job, 10 minutes after `SEND_TO_BANK` began to wait | `CANCELLED` | nothing changes | nothing changes |
-| `RequestCancellation` | a customer | `CANCELLED` | saves a cancellation request, or answers that the bank takes none | nothing changes |
+| `Cancel` | the job, 10 minutes after `SEND_TO_BANK` began to wait | stops the payment, and asks the bank | nothing changes | nothing changes |
+| `RequestCancellation` | a customer | stops the payment, and asks the bank | saves a cancellation request, or answers that the bank takes none | nothing changes |
 
 A send, a result and a cancellation all lock the row of the payment first. So a payment is sent or stopped, and never both.
 
+**A payment that was never sent is confirmed by the bank too,** whoever cancels it. The proxy saves a cancellation request, so that no worker sends the payment any more, and asks the bank for the status:
+
+| The bank says | What happens |
+|---|---|
+| it does not have it | `CANCELLED`, and the money goes back. This "not found" needs no waiting time, because there is no send that could still arrive |
+| it has it | our own row is wrong. The payment becomes `IN_PROGRESS`, no money goes back, and a person is told. From then on it is handled like one that was sent |
+| nothing | the proxy asks again, and the money stays. A person is told after 30 minutes, and after 12 hours |
+
+- **When the bank is down, the money waits for it.** That is the price of never giving money back on our own word alone.
+- **The call has the amount and the currency,** so that an answer about an id that the proxy did not know can be checked too.
+- **A `SCHEDULED` transfer before its date** was never given to a proxy, so no bank is asked.
+- **Only `CANCELLED` or `NOT_PAID` lets the money go back,** and both need a status of the bank.
 - **The caller says what it knows.** When the transfer already waits for `RESULT`, the proxy must have a send. If it has no payment, or one that is `PENDING`, data was lost. It then changes nothing and
   answers with an error, and a person is told. The same holds for `Find`.
 - **Each answer has the state of the cancellation,** and whether the payment ended because of it. So the transfer knows whether to become `CANCELLED` or `REJECTED`. When the bank decides a cancellation,
@@ -237,7 +249,7 @@ A cancellation request is a new message with its own id. It also has the id of t
 | answer, `camt.029` | one of the bank | yes |
 | money sent back, `pacs.004` | one of the bank | yes |
 
-This is only for a payment that was sent, or that the proxy tried to send. The send is saved before the call, so the row shows both. A payment without a saved send is cancelled by the proxy alone, and the bank is not asked.
+This is only for a payment that was sent, or that the proxy tried to send. The send is saved before the call, so the row shows both. For a payment without a saved send, the bank gets no cancellation request, and is only asked for the status.
 
 The request goes out at once. Only a call for the same payment that is still open comes first. Then the proxy asks for the status, and the answers decide:
 
@@ -270,7 +282,7 @@ Each status is a record of a sealed type, and has only its own moves:
 
 | Side | Type | Moves |
 |---|---|---|
-| Proxy | `Payment.Pending` | `send`, `cancel` |
+| Proxy | `Payment.Pending` | `send`, `requestCancellation`, `cancelled`, `foundAtBank` |
 | Proxy | `Payment.InProgress` | `sendAgain`, `paid`, `notPaid`, `requestCancellation`, `cancelled` |
 | Proxy | `Payment.Paid`, `Payment.NotPaid`, `Payment.Cancelled` | none |
 | Transfer | `BankTransfer.InProgress` that waits for `SEND_TO_BANK` | `sent`, and each result |
@@ -281,7 +293,7 @@ Each status is a record of a sealed type, and has only its own moves:
 |---|---|---|
 | Proof of a commit | `Database` gives a `Committed<T>` after the commit, and nothing else can make one. The call that sends takes a `SavedSend`, which needs a `Committed<Payment.InProgress>` | calling the bank before the send is saved |
 | Proof of a lock | only the repository makes a `LockedPayment`, by locking the row. Each move that is saved needs one | changing a payment without its lock |
-| Proof from the bank | `sendAgain` needs a `StatusCheck.NotFound`. `notPaid` needs a `StatusCheck.Failed`, and `cancelled` a `ConfirmedCancellation`, which is made only from a request that the bank accepted, or answered with `NOOR`, and a trusted status check after it. A reply to a send is another type | giving money back, or sending again, on a guess |
+| Proof from the bank | `sendAgain` needs a `StatusCheck.NotFound`. `notPaid` needs a `StatusCheck.Failed`, and `cancelled` a `ConfirmedCancellation`, which is made only from a request that the bank accepted, or answered with `NOOR`, or from one for a payment without a send, and a trusted status check after it. A reply to a send is another type | giving money back, or sending again, on a guess |
 | A type for each id | `PaymentId`, `CancellationRequestId`, `BankMessageId` | two ids in the wrong order |
 | Answers as values | a timeout is the answer `Unknown`, and not an exception. `@CheckReturnValue` on the clients | an answer that nobody handles, or "we do not know" taken as "failed" |
 | Secrets | names, account numbers and keys have types whose text is `***` | personal data in a log |
@@ -310,7 +322,7 @@ New tables in the database of each proxy:
 In the transfer database: the column `cancellation` on `transfers`, empty, `REQUESTED` or `REJECTED`. `ACCEPTED` needs no value, because the status then is `CANCELLED`. The checks on the status
 let `IN_PROGRESS` wait for `SEND_TO_BANK` and `RESULT`. The table `bank_events` leaves at the end.
 
-**A confirmed commit must not be lost,** because the proxy gives money back when its own row says that nothing was sent. So the rule of [the ledger](../ledger-service/decisions.md) holds here too: with a standby, a commit waits
+**A confirmed commit must not be lost,** because a send that is missing from the row would count as never made. So the rule of [the ledger](../ledger-service/decisions.md) holds here too: with a standby, a commit waits
 for it, and the app sets `synchronous_commit` to `on` for its own connections.
 **An answer that only reads waits too,** a repeat of `Send` as well as `Find`. After a restart, a commit that the standby does not have yet can be read. So such an answer first writes a small message to the log of PostgreSQL, as in the
 ledger, and commits it. The Debezium of the proxy leaves these messages out.
