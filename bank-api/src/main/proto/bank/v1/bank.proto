@@ -12,7 +12,7 @@ option java_outer_classname = "BankProto";
 option java_package = "com.example.bank.generated";
 
 // Each call can be repeated. The payment id is the id of the transfer. A call that is wrong fails with INVALID_ARGUMENT, and
-// one that got no answer from the database with UNAVAILABLE. Both change nothing that the caller can rely on.
+// any other failure is UNAVAILABLE. After that one the payment may be saved or not, and a repeat finds out.
 service BankPayments {
   // Answers once the payment is saved, and does not wait for the bank. The same payment again sends nothing new, and gets
   // the payment as it is now. The same id with another amount, currency or receiver fails with ALREADY_EXISTS.

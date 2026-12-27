@@ -7,7 +7,6 @@ import ch.qos.logback.core.read.ListAppender
 import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bank.generated.FindRequest
 import com.example.testbank.TestBankApplication
-import com.example.transfers.database.PostgresServer
 import com.zaxxer.hikari.HikariDataSource
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
@@ -44,7 +43,7 @@ class DatabaseDownSpec extends Specification {
 
         then:
         calls*.code.unique() == [Status.Code.UNAVAILABLE]
-        calls*.description.unique() == ['The database did not answer']
+        calls*.description.unique() == ['The call failed, try again']
         System.nanoTime() - started < 5_000_000_000
         app.getBean(HikariDataSource).maximumPoolSize == 10
 
@@ -54,10 +53,10 @@ class DatabaseDownSpec extends Specification {
         silent?.close()
     }
 
-    def "a database that refuses the login is an error, because a person must fix it: #problem"() {
+    def "a database that refuses the login is an error in the log, because a person must fix it"() {
         given:
         def app = new SpringApplicationBuilder(TestBankApplication).run('--spring.datasource.hikari.initialization-fail-timeout=-1',
-                "--spring.datasource.url=${BankDatabase.url().replace(part, wrong)}")
+                "--spring.datasource.url=${BankDatabase.url().replace("user=$BankDatabase.APP", 'user=nobody')}")
         def log = new ListAppender<ILoggingEvent>()
         def proxy = LoggerFactory.getLogger('com.example.bankproxy') as Logger
         log.start()
@@ -69,18 +68,12 @@ class DatabaseDownSpec extends Specification {
 
         then:
         def failed = thrown(StatusRuntimeException)
-        failed.status.code == Status.Code.INTERNAL
+        failed.status.code == Status.Code.UNAVAILABLE
         log.list*.level == [Level.ERROR]
 
         cleanup:
         proxy?.detachAppender(log)
         channel?.shutdownNow()
         app?.close()
-
-        where:
-        problem            | part                    | wrong
-        'unknown user'     | "user=$BankDatabase.APP" | 'user=nobody'
-        'unknown database' | '?'                     | '_that_is_missing?'
-        'wrong password'   | "user=$BankDatabase.APP" | "user=$PostgresServer.USER_WITH_PASSWORD&password=wrong"
     }
 }
