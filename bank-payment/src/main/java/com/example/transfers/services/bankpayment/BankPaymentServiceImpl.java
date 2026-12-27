@@ -135,14 +135,14 @@ class BankPaymentServiceImpl implements BankPaymentService {
             if (transfer instanceof WaitingForBank) {
                 return false;
             }
-            // The proxy lists a return until it is confirmed, so it can come again.
-            if (transfer.returnReceived()) {
-                return true;
-            }
             Price price = transfer.price();
             if (price.receivedAmount().compareTo(returned.amount()) != 0 || price.receivedCurrency() != returned.currency()) {
                 throw new ReturnDoesNotFitException(
                         transfer.id(), price.receivedAmount(), price.receivedCurrency().name(), returned.amount(), returned.currency().name());
+            }
+            // The proxy lists a return until it is confirmed, so it can come again.
+            if (transfer.returnReceived()) {
+                return true;
             }
             transfers.update(tx, transfer.returned(returned.reasonCode(), now));
             log.atInfo().addKeyValue("transfer_id", transfer.id()).log(

@@ -31,11 +31,12 @@ export LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:9090
 export LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091
 ```
 
-`scheduler` and `transfer-consumer` also need the proxy of each bank. They start and do their other work while a proxy is down:
+`scheduler` and `transfer-consumer` also need the proxy of each bank, and each bank has a proxy of its own. A wrong address gives the payments of
+one bank to the other. The apps start and do their other work while a proxy is down:
 
 ```bash
 export BANK_CLIENT_PARTNER_TARGET=static://127.0.0.1:9095
-export BANK_CLIENT_NORTH_TARGET=static://127.0.0.1:9095
+export BANK_CLIENT_NORTH_TARGET=static://127.0.0.1:9098
 ```
 
 A customer has an account with the same id in both databases. The one of the transfers has the person and the bank, and the one of the ledger
