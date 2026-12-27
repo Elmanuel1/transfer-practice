@@ -9,6 +9,12 @@ LEFT JOIN (SELECT instance, name, tags, max(value) AS was_at FROM samples WHERE 
     USING (instance, name, tags)
 GROUP BY app, name, tags;
 
+-- An app that stops sends once more, so of each consumer only the last number in 5 seconds counts.
+CREATE TEMP VIEW partitions AS
+SELECT DISTINCT ON (at / 5000, instance, tags) at, value FROM during
+WHERE name = 'kafka.consumer.coordinator.assigned.partitions'
+ORDER BY at / 5000, instance, tags, at DESC;
+
 -- The longest time without a sample, for each app, for the writer of the ledger, and for all 18 partitions together. An app can be
 -- silent already when the time begins.
 CREATE TEMP VIEW silence AS
@@ -16,8 +22,7 @@ SELECT who, max(next_at - at) AS ms
 FROM (SELECT who, at, lead(at, 1, :repaired::BIGINT) OVER (PARTITION BY who ORDER BY at) AS next_at
       FROM (SELECT app AS who, at FROM during
             UNION ALL SELECT 'the writer', at FROM during WHERE name = 'ledger.writer.active' AND value = 1
-            UNION ALL SELECT 'the partitions', min(at) FROM during WHERE name = 'kafka.consumer.coordinator.assigned.partitions'
-                      GROUP BY at / 5000 HAVING sum(value) >= 18
+            UNION ALL SELECT 'the partitions', min(at) FROM partitions GROUP BY at / 5000 HAVING sum(value) >= 18
             UNION ALL SELECT DISTINCT app, :broken::BIGINT FROM samples
             UNION ALL SELECT unnest(ARRAY['the writer', 'the partitions']), :broken::BIGINT) AS sent) AS gaps
 GROUP BY who;

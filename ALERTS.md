@@ -7,7 +7,7 @@ in the tool they have. The limits are first guesses. Set them again after some w
 - **Next working day:** nothing is lost if it waits until then.
 
 What each metric means is in [NOTES.md](NOTES.md). "Missing" is no sample at all from any instance of the app. "No number" is what the scheduler sends when it cannot
-read the database (`NaN`). It is never above a limit, so an alert has to ask for it by itself.
+read the database (`NaN`). It is never above a limit, so an alert has to ask for it by itself. Turn on an alert about a missing metric once every instance runs a version that sends it.
 
 ## Call now
 
@@ -23,14 +23,14 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 | 8 | Debezium does not read | its slot is not there, `lost` or not `active` for 2 minutes. Or `confirmed_flush_lsn` stands still for 5 minutes. Or `safe_wal_size` is under half of the limit. Or the table is not in the publication | [Debezium](#debezium) |
 | 9 | `transfer-consumer` does not read | the sum of `kafka.consumer.coordinator.assigned.partitions` is under 18, or missing, for 5 minutes. 18 is 3 topics with 6 partitions each. Or Kafka does not answer for 2 minutes | [Kafka](#kafka) |
 | 10 | The rates are old | the lowest `exchange.rates.age` of all instances is over 5 minutes, or missing for 5 minutes | [The rates](#the-rates) |
-| 11 | A scheduled payment is late | the highest `transfers.oldest.age` with `due` is over 1 hour, or it is no number for 5 minutes | [Scheduled payments](#scheduled-payments) |
+| 11 | A scheduled payment is late | the highest `transfers.oldest.age` with `due` is over 1 hour, or it is missing or no number for 5 minutes | [Scheduled payments](#scheduled-payments) |
 | 12 | The alerts themselves | a test alert that is always on stops arriving. Something outside of the monitoring has to look at it | Repair the monitoring. Until then nobody hears of anything |
 
 ## Next working day
 
 | Alert | When |
 |---|---|
-| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
+| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day, or it is missing or no number for 5 minutes. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
 | Two writers | the sum of `ledger.writer.active` is over 1 for 5 minutes |
 | An error in a log | `logback.events` with the level `error` grew in 10 minutes, and none of the alerts above is on. An `ERROR` always means that a person has to look |
 | Redis is down | `job.turns` with `redis-down` grew by 3 in 5 minutes, or `job.lease.renewal.failures` or `exchange.rates.invalidation.failures` grew |
@@ -131,7 +131,9 @@ Only `ledger-service` may change a balance. The payments go on, but the books ma
 
 1. When it has ended, start it. It goes on where it was.
 2. When the slot is `lost` or not there: [when the slot is lost](README.md#when-the-slot-is-lost).
-3. When it runs and sends nothing, the publication is wrong: [when the publication changes](README.md#when-the-publication-changes).
+3. When it runs and sends nothing, run [debezium/alert.sql](debezium/alert.sql). When it answers "the publication": [when the publication changes](README.md#when-the-publication-changes).
+4. When that query finds nothing wrong, look at `SHOW synchronized_standby_slots`. Debezium waits for each slot that it names. The standby is down, or the server does not have
+   that slot, as after a takeover: [a standby that takes over](README.md#a-standby-that-takes-over). The log of PostgreSQL names the slot.
 
 ### Kafka
 

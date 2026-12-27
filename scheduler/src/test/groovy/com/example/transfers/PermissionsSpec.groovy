@@ -96,6 +96,12 @@ class PermissionsSpec extends Specification {
         // The clock of the database can be a little ahead.
         def atBank = Duration.ofDays(30)
         age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds() - 5..atBank.toSeconds() + 30
+
+        when: "it is one that the version before IN_PROGRESS saved"
+        PostgresDatabase.OWNER.sql("UPDATE transfers SET status = 'PENDING' WHERE id = 'silent'").update()
+
+        then:
+        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds() - 5..atBank.toSeconds() + 30
     }
 
     private Map<String, Object> state(String id) {

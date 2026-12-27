@@ -3,4 +3,4 @@ SELECT 'the slot' AS wrong
 WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'waiting_transfers' AND active AND wal_status IN ('reserved', 'extended'))
 UNION ALL
 SELECT 'the publication'
-WHERE NOT EXISTS (SELECT FROM pg_publication_tables WHERE pubname = 'waiting_transfers' AND tablename = 'transfers');
+WHERE NOT EXISTS (SELECT FROM pg_publication_tables WHERE pubname = 'waiting_transfers' AND schemaname = 'public' AND tablename = 'transfers');

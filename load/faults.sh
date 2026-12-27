@@ -248,13 +248,19 @@ check_the_alerts() {
     jq -r -f load/samples.jq "$OUT/metrics.json" | transfers -c 'COPY samples FROM STDIN'
     transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
     { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
-    local expected=()
+    # The metrics must arrive, or an alert about silence proves nothing.
+    local unheard
+    unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]}', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
+    [ -z "$unheard" ] || fail "no metrics before the fault from: $unheard"
+    local expected=() can_be_silent=''
     case $FAULT in
         none | update) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
         ledger_killed) expected=('silent: ledger-service' 'nobody writes' 'the ledger does not answer') ;;
         answers_late | ledger_frozen) expected=('the ledger does not answer') ;;
         ledger_reader_killed) expected=('silent: ledger-reader' 'customers get errors') ;;
-        kafka_killed | kafka_lost | debezium_killed) expected=('money waits') ;;
+        kafka_killed | debezium_killed) expected=('money waits') ;;
+        # The repair starts transfer-consumer again.
+        kafka_lost) expected=('money waits') can_be_silent='silent: transfer-consumer' ;;
         kafka_denied) expected=('money waits' 'an error in a log') ;;
         redis_killed) expected=('Redis is down') ;;
         database_killed | network_cut) expected=('customers get errors' 'the scheduler cannot read') ;;
@@ -264,6 +270,7 @@ check_the_alerts() {
         payment_day) expected=('silent: scheduler') ;;
     esac
     for alert in "${expected[@]}"; do grep -qxF "$alert" "$OUT/alerts.txt" || fail "this alert did not go off: $alert"; done
+    ! grep '^silent: ' "$OUT/alerts.txt" | grep -vxF -e "$can_be_silent" "${expected[@]/#/--regexp=}" || fail 'an app that nobody stopped sent no metrics'
 }
 
 UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS', 'SCHEDULED') OR (status = 'SETTLED' AND message = 'returned'))"

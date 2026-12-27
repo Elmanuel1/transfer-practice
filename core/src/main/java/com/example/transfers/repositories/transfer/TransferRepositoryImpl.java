@@ -125,11 +125,12 @@ class TransferRepositoryImpl implements TransferRepository {
 
     @Override
     public Optional<Instant> findOldestAtBankSince() {
+        // The version before IN_PROGRESS saved a payment that a bank has as PENDING.
         return jdbc.sql(
                         """
                         SELECT GREATEST(q.expires_at, q.payment_date::TIMESTAMP AT TIME ZONE 'UTC') AS sent_by FROM transfers t
                         JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'IN_PROGRESS' AND t.waiting_for IS NULL
+                        WHERE t.status IN ('PENDING', 'IN_PROGRESS') AND t.waiting_for IS NULL
                         ORDER BY sent_by
                         LIMIT 1
                         """)
