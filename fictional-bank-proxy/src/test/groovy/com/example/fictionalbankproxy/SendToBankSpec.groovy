@@ -1,0 +1,279 @@
+package com.example.fictionalbankproxy
+
+import com.example.fictionalbank.FictionalBank
+import spock.lang.AutoCleanup
+import spock.lang.Shared
+
+import java.util.concurrent.CountDownLatch
+
+import static com.example.fictionalbank.FictionalBank.after
+import static com.example.fictionalbank.FictionalBank.cutsTheConnection
+import static com.example.fictionalbank.FictionalBank.neverFinishesItsAnswer
+import static com.example.fictionalbank.FictionalBank.notFound
+import static com.example.fictionalbank.FictionalBank.says
+import static com.example.fictionalbank.FictionalBank.takes
+
+class SendToBankSpec extends FictionalBankSpecification {
+
+    @Shared
+    @AutoCleanup
+    ProxyApp app = new ProxyApp(bank.url())
+
+    def "a payment goes to the bank after its send is saved, and is paid"() {
+        given:
+        def bankHasIt = new CountDownLatch(1)
+        bank.onSend(id, after(bankHasIt, takes('ACSC')))
+
+        when:
+        send()
+        soon.eventually { assert bank.sends(id).size() == 1 }
+
+        then: "the send is saved while the bank still works on it, with 60 seconds for this instance"
+        def saved = row()
+        saved.subMap('status', 'sends', 'next_call') == [status: 'IN_PROGRESS', sends: 1, next_call: 'FIND_STATUS']
+        saved.first_sent_at == saved.last_sent_at
+        saved.next_call_at.time - saved.last_sent_at.time == 180_000
+        saved.claimed_until.time - saved.last_sent_at.time == 60_000
+
+        when:
+        bankHasIt.countDown()
+
+        then:
+        settled(1, 0)
+        row().subMap('status', 'reason_code', 'next_call', 'next_call_at') ==
+                [status: 'PAID', reason_code: null, next_call: null, next_call_at: null]
+        bank.sends(id).first().body == [
+                paymentId: id, amount: '10.50', currency: 'USD', message: 'Rent of May',
+                sender   : [name: 'Alice Sender', street: '1 Main Street', postcode: '100001', town: 'Lagos', country: 'NG'],
+                receiver : [name: 'Bob Receiver', bank: 'ABCDUS33', accountNumber: '0123456789']]
+
+        and: "no name and no account number is in the log"
+        !log.list.any { event -> ['Alice', 'Main Street', 'Bob', '0123456789', 'Rent'].any { event.formattedMessage.contains(it) } }
+    }
+
+    def "when the bank #what, the payment is not sent again, and the status decides"() {
+        given:
+        bank.onSend(id, answer)
+
+        when:
+        send()
+
+        then:
+        settled(1, 0)
+        row().status == 'IN_PROGRESS'
+
+        when: "nothing happens before 3 minutes are over"
+        timePasses('2 minutes 50 seconds')
+        sleep(300)
+
+        then:
+        settled(1, 0)
+
+        when:
+        bank.payments[id] = [paymentId: id, status: 'ACSC']
+        timePasses('10 seconds')
+
+        then:
+        settled(1, 1)
+        row().status == 'PAID'
+        bank.taken.count { it == id } <= 1
+        errors().size() == logged
+
+        where:
+        what                                  | answer                                       | logged
+        'cuts the connection'                 | cutsTheConnection()                          | 0
+        'never finishes its answer'           | neverFinishesItsAnswer()                     | 0
+        'fails'                               | says(500, [status: 'RJCT'])                  | 0
+        'says no more than an error page'     | says(502, '<html>Bad gateway</html>')        | 0
+        'answers with something else'         | says(200, 'null')                            | 0
+        'answers without a status'            | says(200, [reasonCode: 'AC04'])              | 0
+        'is still working on it'              | takes('PDNG')                                | 0
+        'has a code that nobody knows'        | takes('WHAT\n')                              | 1
+        'answers about another payment'       | says(200, [paymentId: 'x', status: 'RJCT'])  | 1
+    }
+
+    def "a payment that failed is asked for at once, and is not paid when the status says so too"() {
+        given:
+        bank.onSend(id, takes('RJCT', 'AC04'))
+
+        when:
+        send()
+
+        then:
+        settled(1, 1)
+        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: 'AC04']
+    }
+
+    def "a payment that failed in the answer but is #then in the status is #saved"() {
+        given:
+        bank.onSend(id, says(200, [status: 'RJCT', reasonCode: 'AC04']))
+        bank.onStatus(id, says(200, [status: then]))
+
+        when:
+        send()
+
+        then:
+        settled(1, 1)
+        row().subMap('status', 'reason_code') == [status: saved, reason_code: null]
+
+        where:
+        then   | saved
+        'ACSC' | 'PAID'
+        'PDNG' | 'IN_PROGRESS'
+    }
+
+    def "'not found' counts only 3 minutes after a send, and there are 3 sends at most"() {
+        given: "a bank that loses every payment, and says so at once"
+        bank.onSend(id, *([says(200, [status: 'RJCT'])] * 3))
+
+        when:
+        send()
+
+        then: "it is asked at once, and again after 3 minutes"
+        settled(1, 1)
+        row().status == 'IN_PROGRESS'
+        nextCheckIsIn(170_000, 180_000)
+
+        when:
+        timePasses('3 minutes')
+
+        then:
+        settled(2, 3)
+        row().sends == 2
+
+        when:
+        timePasses('3 minutes')
+
+        then:
+        settled(3, 5)
+        row().sends == 3
+
+        when:
+        timePasses('3 minutes')
+
+        then: "no fourth one, but the questions go on every 5 minutes"
+        settled(3, 6)
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 3]
+        nextCheckIsIn(290_000, 300_000)
+        bank.sends(id)*.paymentId == [id] * 3
+    }
+
+    def "after a second send, 'failed' counts only 3 minutes after it"() {
+        given:
+        bank.onSend(id, cutsTheConnection(false), takes('RJCT', 'AC04'))
+
+        when:
+        send()
+        settled(1, 0)
+        timePasses('3 minutes')
+
+        then: "not found, sent again, failed, and asked at once"
+        settled(2, 2)
+        row().status == 'IN_PROGRESS'
+
+        when:
+        timePasses('3 minutes')
+
+        then:
+        settled(2, 3)
+        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: 'AC04']
+    }
+
+    def "the bank is asked every 5 minutes, and a person is told after 30 minutes and after 12 hours"() {
+        given:
+        bank.onSend(id, takes('PDNG'))
+        send()
+        settled(1, 0)
+        def told = []
+
+        when:
+        timePasses('3 minutes')
+        settled(1, 1)
+        (2..145).each {
+            timePasses('5 minutes')
+            settled(1, it)
+            errors().size() > told.size() ? told << it * 5 - 2 : told
+        }
+
+        then: "the first check after each of them, in minutes"
+        told == [33, 723]
+        errors().every { it.startsWith("Payment $id has no result since ") }
+
+        when: "the bank answers after all"
+        bank.payments[id] = [paymentId: id, status: 'ACSC']
+        timePasses('5 minutes')
+
+        then:
+        settled(1, 146)
+        row().status == 'PAID'
+        errors().size() == 2
+    }
+
+    def "'not found' that comes after another instance took the payment sends nothing"() {
+        given:
+        def late = new CountDownLatch(1)
+        bank.onSend(id, takes('PDNG'))
+        bank.onStatus(id, after(late, notFound()))
+        send()
+        settled(1, 0)
+
+        when: "the claim of the first question runs out, and the next one is answered"
+        timePasses('3 minutes')
+        soon.eventually { assert bank.questions(id).size() == 1 }
+        timePasses('61 seconds')
+
+        then:
+        settled(1, 2)
+
+        when:
+        late.countDown()
+        sleep(300)
+
+        then:
+        settled(1, 2)
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+    }
+
+    def "a result stays when a later answer disagrees, and a person is told"() {
+        given:
+        def late = new CountDownLatch(1)
+        bank.onSend(id, takes('PDNG'))
+        bank.onStatus(id, after(late, says(200, [status: second])))
+        send()
+        settled(1, 0)
+
+        when:
+        timePasses('3 minutes')
+        soon.eventually { assert bank.questions(id).size() == 1 }
+        bank.payments[id] = [paymentId: id, status: first]
+        timePasses('61 seconds')
+        soon.eventually { assert row().status == saved }
+        late.countDown()
+
+        then:
+        soon.eventually {
+            assert messages() == answers
+            assert errors().size() == answers.size()
+        }
+        row().status == saved
+
+        where:
+        first  | saved      | second | answers
+        'ACSC' | 'PAID'     | 'RJCT' | ['RJCT']
+        'RJCT' | 'NOT_PAID' | 'ACSC' | ['ACSC']
+        'ACSC' | 'PAID'     | 'ACSC' | []
+    }
+
+    private void send() {
+        app.calls.send(payment(id))
+    }
+
+    private boolean nextCheckIsIn(long least, long most) {
+        def millis = row().next_call_at.time - System.currentTimeMillis()
+        millis > least && millis <= most
+    }
+
+    private List<String> messages() {
+        jdbc.sql('SELECT code FROM bank_messages WHERE payment_id = ?').param(id).query(String).list()
+    }
+}

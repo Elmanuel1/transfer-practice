@@ -31,7 +31,10 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
     key once, and the id of a bank event.
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.
-15. `src/test/groovy/.../TransferServiceSpec.groovy`, `BankTransferSpec.groovy`, `LedgerSpec.groovy`, the `cleanup()`
+15. `bank-proxy`, `models/payment/Payment.java`: what a payment at a bank can become, and what follows from each answer.
+    `services/payment/PaymentServiceImpl.java` saves a send before the call, and `clients/BankClient.java` makes it.
+    `fictional-bank-proxy`, `clients/FictionalBankMapper.java`: all that an app for one bank adds.
+16. `src/test/groovy/.../TransferServiceSpec.groovy`, `BankTransferSpec.groovy`, `LedgerSpec.groovy`, the `cleanup()`
     in `ApiSpecification.groovy` with `BothSides.groovy`, then `SimultaneousRequestsSpec.groovy`: the proof.
 
 ## Questions
@@ -51,6 +54,16 @@ It is `404`, and no money moves. It is never sent to a bank as a name.
 **Is a payment for today instant?**
 To one of our accounts, yes: it moves when the transfer is created. To someone outside the money leaves the sender and the transfer is
 `IN_PROGRESS` at once, but it arrives when the banks are done. We learn that from the bank's `SETTLED`.
+
+**What if the bank does not answer?**
+It may have the payment or not, so the proxy asks before it does anything else. It saves each send before it makes the call, so this also
+holds after a crash. It asks 3 minutes after the send, and sends again, with the same id, only when the bank does not have the payment. After 3 sends
+it only asks, every 5 minutes. After 30 minutes and after 12 hours, an error in the log tells a person. `InstanceSpec` kills an
+instance during a call, and `SendToBankSpec` has every kind of answer.
+
+**What if two instances of the proxy take the same payment?**
+They cannot. Each takes a payment for 60 seconds, in its row, and a second one skips that row. A call can run for 42 seconds at most after its send is saved, so it is over before
+another instance may take the payment. The app does not start with settings that break this. An answer that comes later still changes nothing.
 
 **What happens with a payment date next week?**
 The money leaves the sender, and the transfer is `SCHEDULED`. A job looks every minute for transfers whose date has
