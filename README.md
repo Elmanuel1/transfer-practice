@@ -375,7 +375,8 @@ PostgreSQL refuses a row that has them.
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.
 
-The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look.
+The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look. [ALERTS.md](ALERTS.md) says when to call somebody, and
+how to repair what broke.
 
 | Level | Means |
 |---|---|

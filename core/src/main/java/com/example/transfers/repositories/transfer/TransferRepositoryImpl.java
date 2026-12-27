@@ -114,6 +114,36 @@ class TransferRepositoryImpl implements TransferRepository {
     }
 
     @Override
+    public Optional<LocalDate> findOldestDueDate(LocalDate day) {
+        return jdbc.sql(
+                        """
+                        SELECT q.payment_date FROM transfers t
+                        JOIN quotes q ON q.id = t.quote_id
+                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
+                        ORDER BY q.payment_date
+                        LIMIT 1
+                        """)
+                .param("day", day)
+                .query((row, rowNumber) -> row.getObject("payment_date", LocalDate.class))
+                .optional();
+    }
+
+    @Override
+    public Optional<Instant> findOldestAtBankSince() {
+        return jdbc.sql(
+                        """
+                        SELECT GREATEST(q.expires_at, q.payment_date::TIMESTAMP AT TIME ZONE 'UTC') AS sent_by FROM transfers t
+                        JOIN quotes q ON q.id = t.quote_id
+                        WHERE t.status = 'IN_PROGRESS' AND t.waiting_for IS NULL
+                        ORDER BY sent_by
+                        LIMIT 1
+                        """)
+                .query((row, rowNumber) ->
+                        row.getObject("sent_by", OffsetDateTime.class).toInstant())
+                .optional();
+    }
+
+    @Override
     public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
         return jdbc.sql(SELECT + "WHERE t.waiting_for IS NOT NULL AND t.waiting_since < :since AND t.id > :afterId ORDER BY t.id LIMIT :size")
                 .param("since", since.atOffset(ZoneOffset.UTC))

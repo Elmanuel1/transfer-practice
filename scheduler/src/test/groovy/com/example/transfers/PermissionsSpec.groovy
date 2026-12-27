@@ -11,6 +11,9 @@ import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 
 // The permissions that README.md lists for this app are enough, and allow nothing else.
@@ -69,12 +72,34 @@ class PermissionsSpec extends Specification {
         ['SEND', 'RETURN'].every { oldestAge(it) in 0..1 }
     }
 
+    def "it reports how late the oldest scheduled transfer is, and how long the oldest payment has been at its bank"() {
+        given: "one that was due 31 days ago and has no rate, and one that a bank has had for 30 days"
+        PostgresDatabase.OWNER.sql("""
+                INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_name, bank, received_currency,
+                    payment_date, max_rate_change_percent, omitted_fields, fee, exchange_rate, received_amount, expires_at)
+                VALUES ('late', 'late', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'JPY', CURRENT_DATE - 31, 5, '', 0, 150, 1500, now() - INTERVAL '40 days'),
+                       ('silent', 'silent', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', CURRENT_DATE - 31, NULL, '', 0, 1, 10, now() - INTERVAL '30 days');
+                INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount)
+                VALUES ('late', 'late', 'SCHEDULED', FALSE, 150, 1500), ('silent', 'silent', 'IN_PROGRESS', FALSE, 1, 10)""").update()
+        def sinceMidnight = Duration.between(Instant.now().truncatedTo(ChronoUnit.DAYS), Instant.now())
+
+        expect:
+        def due = Duration.ofDays(31) + sinceMidnight
+        age('transfers.oldest.age', 'state', 'due') in due.toSeconds()..due.toSeconds() + 30
+        def atBank = Duration.ofDays(30)
+        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds()..atBank.toSeconds() + 30
+    }
+
     private Map<String, Object> state(String id) {
         jdbc.sql('SELECT status, waiting_for, received_amount FROM transfers WHERE id = ?').param(id).query().singleRow()
     }
 
     private int oldestAge(String request) {
-        registry.get('transfer.requests.oldest.age').tag('request', request).timeGauge().value(TimeUnit.SECONDS) as int
+        age('transfer.requests.oldest.age', 'request', request)
+    }
+
+    private int age(String name, String tag, String value) {
+        registry.get(name).tag(tag, value).timeGauge().value(TimeUnit.SECONDS) as int
     }
 
     def "it cannot #statement"() {

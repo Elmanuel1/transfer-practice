@@ -240,7 +240,7 @@ PostgreSQL 17 found the newest rate in about 0.1 ms, after reading 5 pages. The 
 history does not slow a lookup down. That is why there is no second table for current rates and no partial index. For many
 currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
-**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does.
+**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does. When to call somebody, and what to do then, is in [ALERTS.md](ALERTS.md).
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
 each instance has an id of its own, `service.instance.id`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
@@ -248,13 +248,13 @@ What else `transfer-service`, `scheduler` and `transfer-consumer` send every min
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 
-| Metric | What it is | Alarm when |
-|---|---|---|
-| `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` | `redis-down` grew in the last 5 minutes |
-| `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` | it grew in the last 5 minutes |
-| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | over all copies, it grew by 3 or more in the last 5 minutes, or in the last 20 for `manual-confirm`, which runs every 5 |
-| `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
+| Metric | What it is |
+|---|---|
+| `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` |
+| `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` |
+| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate |
+| `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on |
 
 | Metric of the ledger | What it is |
 |---|---|
@@ -271,6 +271,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
 | `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
+| `transfers.oldest.age` | The oldest transfer that waits for no request, by `state`: `due` is how long ago its payment date began, for a scheduled one that is not sent. `at_bank` is how long a payment has had no final answer, counted from when its quote expired or its payment date began |
 | `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 
 | Metric of an app that calls the ledger | What it is |

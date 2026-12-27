@@ -126,6 +126,16 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
+    public Optional<Instant> findOldestDueSince(Instant now) {
+        return transfers.findOldestDueDate(TransferOrder.dayOf(now)).map(TransferOrder::startOf);
+    }
+
+    @Override
+    public Optional<Instant> findOldestAtBankSince() {
+        return transfers.findOldestAtBankSince();
+    }
+
+    @Override
     public Transfer find(String id) {
         return transfers.findById(id);
     }

@@ -62,6 +62,12 @@ public interface TransferService {
     /** Since when the transfer that waits longest for this request does so. */
     Optional<Instant> findOldestWaitingSince(LedgerRequest request);
 
+    /** Since when the oldest scheduled transfer that is not sent yet has been due: the start of its payment date. */
+    Optional<Instant> findOldestDueSince(Instant now);
+
+    /** Since when, at the latest, the oldest payment without a final answer has been at its bank. */
+    Optional<Instant> findOldestAtBankSince();
+
     Transfer find(String id);
 
     /** Holds the row lock until the transaction ends. */
