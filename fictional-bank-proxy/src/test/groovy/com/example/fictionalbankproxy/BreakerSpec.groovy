@@ -36,6 +36,7 @@ class BreakerSpec extends FictionalBankSpecification {
         soon.eventually { assert row().next_call == 'FIND_STATUS' }
         row().subMap('status', 'sends') == [status: 'PENDING', sends: 0]
         metric('bank.breaker.open').gauge().value() == 1
+        metric('bank.payments.oldest.age').meter().measure().first().value > 0
         metric('bank.calls', 'result', 'no_answer', 'call', 'send').timer().count() >= CALLS / 2
         jdbc.sql('SELECT requested_by FROM cancellation_requests WHERE payment_id = ?').param(id).query(String).single() == 'BANK_UNAVAILABLE'
 

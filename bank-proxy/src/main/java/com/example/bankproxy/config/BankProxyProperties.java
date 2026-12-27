@@ -64,7 +64,6 @@ public record BankProxyProperties(
             @Min(1) int testCalls,
             @NotNull @DurationMin(millis = 1) Duration openFor) {}
 
-
     @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
     boolean isEncryptedOrLocal() {
         return url == null || "https".equals(url.getScheme()) || Set.of("127.0.0.1", "localhost", "[::1]").contains(String.valueOf(url.getHost()));
