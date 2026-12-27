@@ -1,4 +1,5 @@
-# What the load tests share: the servers, the apps and the callers. Each test sources it, from the root of the repository.
+# What the load tests share: the servers, the apps and the callers. Each test sources it, from the root of the
+# repository, after it has set OUT to the folder for its files. That folder is emptied first.
 # shellcheck shell=bash
 
 POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -8,18 +9,18 @@ SECOND=ledger-load-standby
 CLIENTS=ledger-load-k6
 FIRST_PORT=55432
 SECOND_PORT=55433
-OUT=$PWD/build/load
 declare -A pids=()
+containers=("$CLIENTS" "$FIRST" "$SECOND")
 
 # The server that takes writes.
 SERVER=$FIRST
 PORT=$FIRST_PORT
 
-fail() { echo "FAILED: $*" >&2; exit 1; }
+# shellcheck source=load/wait.sh
+source load/wait.sh
 sql_on() { docker exec -i "$1" psql -h 127.0.0.1 -p "$2" -U postgres -d ledger -v ON_ERROR_STOP=1 -qtA "${@:3}"; }
 sql() { sql_on "$SERVER" "$PORT" "$@"; }
 is_true() { [ "$(sql -c "$1")" = t ]; }
-until_true() { for _ in $(seq 100); do "$@" > /dev/null 2>&1 && return; sleep 0.3; done; fail "waited too long for: $*"; }
 
 stop_apps() {
     [ "${#pids[@]}" = 0 ] || kill "${pids[@]}" 2> /dev/null || true
@@ -27,11 +28,19 @@ stop_apps() {
     [ "${#pids[@]}" = 0 ] || wait "${pids[@]}" 2> /dev/null || true
 }
 
+show_logs() {
+    tail -n 30 "$OUT"/*.log || true
+    for container in "${containers[@]}"; do
+        echo "==> $container <=="
+        docker logs --tail 30 "$container" 2>&1 || true
+    done
+}
+
 stop_all() {
     status=$?
-    [ "$status" = 0 ] || tail -n 30 "$OUT"/*.log || true
+    [ "$status" = 0 ] || show_logs
     stop_apps
-    docker rm -fv "$CLIENTS" "$FIRST" "$SECOND" > /dev/null 2>&1 || true
+    docker rm -fv "${containers[@]}" > /dev/null 2>&1 || true
     docker volume rm "$SECOND" > /dev/null 2>&1 || true
 }
 # Another run on this machine has the same ports, containers and files, and this one would remove them.
@@ -39,16 +48,17 @@ exec 9> /tmp/ledger-load-test.lock
 flock --nonblock 9 || fail 'another load test runs on this machine'
 trap stop_all EXIT
 
-build() {
+build() { # <app>...
+    local tasks=("${@/#/:}")
     rm -rf "$OUT"
     mkdir -p "$OUT"
-    ./gradlew --quiet :ledger-service:bootJar :ledger-reader:bootJar
+    ./gradlew --quiet "${tasks[@]/%/:bootJar}"
     docker build --quiet -t ledger-migrations -f flyway/Dockerfile flyway/ledger > /dev/null
 }
 
-start_the_database() {
+start_the_database() { # [setting of PostgreSQL...]
     docker run -d --name "$FIRST" --network host --memory 2g --shm-size 256m -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=ledger \
-        "$POSTGRES" -p "$FIRST_PORT" -c listen_addresses=127.0.0.1 -c wal_keep_size=1GB > /dev/null
+        "$POSTGRES" -p "$FIRST_PORT" -c listen_addresses=127.0.0.1 -c wal_keep_size=1GB "$@" > /dev/null
     until_true sql -c 'SELECT 1'
     docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$FIRST_PORT/ledger" -e FLYWAY_USER=postgres ledger-migrations > /dev/null
     sql < load/setup.sql

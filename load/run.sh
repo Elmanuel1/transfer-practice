@@ -6,8 +6,11 @@ cd "$(dirname "$0")/.."
 
 CALLERS=${CALLERS:-200}
 DURATION=${DURATION:-20s}
+OUT=$PWD/build/load
 # shellcheck source=load/common.sh
 source load/common.sh
+# Another instance must become the writer well within this time.
+WAIT_SECONDS=30
 
 another_writer() { new=$(writer) && [ "$new" != "$1" ]; }
 kill_the_writer() {
@@ -61,7 +64,7 @@ run() { # <name> <payments> <callers> <readers> <bad requests> [what breaks] [ho
     report "$1"
 }
 
-build
+build ledger-service ledger-reader
 start_the_database
 for port in 9190 9191; do start ledger-service "$port" ledger_service; done
 for port in 9290 9291; do start ledger-reader "$port" ledger_reader; done
