@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed debezium_killed redis_killed database_killed
-    transfer_service_killed transfer_consumer_killed confirmed_late)
+    transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update)
 
 if [ "${1:-}" = list ]; then
     printf '%s\n' "${FAULTS[@]}" | jq -cnR '[inputs]'
@@ -47,7 +47,24 @@ if [ "$FAULT" = confirmed_late ]; then
     # Longer than manual-confirm.take-money-limit below, the shortest that the apps accept.
     FAULT_SECONDS=320
 fi
+# PostgreSQL ends the connection of a writer that says nothing for 10 seconds, and only then another instance can be the writer.
+[ "$FAULT" != ledger_frozen ] || { FAULT_SECONDS=40 && DURATION=120s; }
+# Six apps start one after the other before the time of the fault begins.
+[ "$FAULT" != update ] || DURATION=240s
 RATE=${RATE:-$NORMAL_RATE}
+
+# The other instance of an app has the next port that is free.
+API_PORT=8081
+OTHER_API_PORT=8082
+OTHER_LEDGER_PORT=9092
+OTHER_READER_PORT=9093
+# The apps find each instance of the ledger as in production: a name has an address for each of them.
+HOSTS=$OUT/hosts
+TRANSFERS_SERVER=127.0.0.1:$PORT
+if [ "$FAULT" = network_cut ]; then
+    TRANSFERS_SERVER=127.0.0.1:15432
+    LEDGER_SERVERS=$TRANSFERS_SERVER
+fi
 
 transfers() { sql -d transfers "$@"; }
 is_true_of_transfers() { [ "$(transfers -c "$1")" = t ]; }
@@ -57,17 +74,17 @@ starts=0
 start_app() { # <app>
     local settings=(--management.otlp.metrics.export.enabled=false)
     case $1 in
-        transfer-service) settings+=(--server.port=8081) ;;
+        transfer-service) settings+=("--server.port=$API_PORT") ;;
         transfer-consumer) settings+=(--retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 "--transfer-consumer.retry-delays=2s,5s"
             --manual-confirm.take-money-limit=5m) ;;
-        scheduler) settings+=(--manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m) ;;
+        scheduler) settings+=(--transfers.send-due-every=5s --manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m) ;;
     esac
     starts=$((starts + 1))
     local log=$OUT/$1-$starts.log
-    SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" SPRING_DATASOURCE_USERNAME=postgres \
+    SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/transfers" SPRING_DATASOURCE_USERNAME=postgres \
         SPRING_DATA_REDIS_URL=redis://127.0.0.1:56379 SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 \
-        LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:19090 LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091 \
-        java -Xmx384m -jar "$(ls "$1"/build/libs/"$1"-*[0-9].jar)" "${settings[@]}" > "$log" 2>&1 &
+        LEDGER_CLIENT_WRITER_TARGET=dns:///ledger-service:19090 LEDGER_CLIENT_READER_TARGET=dns:///ledger-reader:19091 \
+        java -Xmx384m "-Djdk.net.hosts.file=$HOSTS" -jar "$(ls "$JARS/$1/build/libs/$1"-*[0-9].jar)" "${settings[@]}" > "$log" 2>&1 &
     pids[$1]=$!
     until_true grep -q 'Started .*Application in' "$log"
 }
@@ -75,22 +92,70 @@ kill_app() { # <app, or port of an app of the ledger>
     kill -9 "${pids[$1]}"
     wait "${pids[$1]}" 2> /dev/null || true
 }
+# It finishes what it does, as in a deployment.
+stop_app() { # <app, or port of an app of the ledger>
+    kill "${pids[$1]}"
+    wait "${pids[$1]}" || true
+}
 
 # A bank tells of each payment that it has. It tells everything twice, at the same moment, and again until we have it.
 run_the_bank() {
     # Its calls fail while the database or transfer-service is down, and when there is nothing to tell.
     set +e
     while true; do
-        transfers < load/bank_events.sql > "$OUT/bank.curl" 2> /dev/null
+        [ "$FAULT" != payment_day ] || transfers < load/payment_day.sql 2> /dev/null
+        # Once the other instance runs, the first one can stop at any time.
+        port=$API_PORT
+        ! curl --silent --output /dev/null "http://127.0.0.1:$OTHER_API_PORT" || port=$OTHER_API_PORT
+        transfers -v api_port="$port" < load/bank_events.sql > "$OUT/bank.curl" 2> /dev/null
         curl --silent --parallel --config "$OUT/bank.curl" 2> /dev/null
         sleep 1
     done
 }
 
+ledger_has_a_writer() { is_true "SELECT count(*) = 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"; }
+
 toxiproxy() { curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 -X "$1" "http://127.0.0.1:8474/proxies$2" "${@:3}" > /dev/null; }
 # An app waits 200 ms for the ledger. So the ledger moves the money, and the app does not hear of it.
-delay_answers() { toxiproxy POST /ledger/toxics --json '{"name": "late", "type": "latency", "stream": "downstream", "attributes": {"latency": 300}}'; }
-stop_delaying_answers() { toxiproxy DELETE /ledger/toxics/late; }
+delay_answers() { toxiproxy POST /ledger-service-9090/toxics --json '{"name": "late", "type": "latency", "stream": "downstream", "attributes": {"latency": 300}}'; }
+stop_delaying_answers() { toxiproxy DELETE /ledger-service-9090/toxics/late; }
+# Nothing arrives, and nobody gets an error. PostgreSQL still runs, and does not know it either.
+cut_the_network() {
+    for stream in upstream downstream; do
+        toxiproxy POST /database/toxics --json "{\"name\": \"$stream\", \"type\": \"timeout\", \"stream\": \"$stream\", \"attributes\": {\"timeout\": 0}}"
+    done
+}
+repair_the_network() { toxiproxy DELETE /database/toxics/upstream && toxiproxy DELETE /database/toxics/downstream; }
+
+# An instance of the ledger is at an address of its own, and the apps find it there as soon as they ask for the name again.
+add_instance() { # <app> <address> <port that the apps use> <port of the instance>
+    toxiproxy POST '' --json "{\"name\": \"$1-$4\", \"listen\": \"$2:$3\", \"upstream\": \"127.0.0.1:$4\"}"
+    echo "$2 $1" >> "$HOSTS"
+}
+
+# The version that this one takes the place of: what main has, or on main what it had before.
+build_the_version_before() {
+    before=$(git merge-base HEAD origin/main)
+    [ "$before" != "$(git rev-parse HEAD)" ] || before=$(git rev-parse HEAD^1)
+    mkdir "$OUT/before"
+    git archive "$before" | tar -x -C "$OUT/before"
+    local tasks=("${APPS[@]/#/:}")
+    (cd "$OUT/before" && ./gradlew --quiet "${tasks[@]/%/:bootJar}")
+}
+# The new instance of each app runs beside the old one.
+start_this_version() {
+    for app in "${APPS_OF_TRANSFERS[@]}"; do pids[old-$app]=${pids[$app]}; done
+    JARS=.
+    start ledger-service "$OTHER_LEDGER_PORT" ledger_service
+    start ledger-reader "$OTHER_READER_PORT" ledger_reader
+    API_PORT=$OTHER_API_PORT
+    for app in "${APPS_OF_TRANSFERS[@]}"; do start_app "$app"; done
+}
+stop_the_version_before() {
+    for app in "${APPS_OF_TRANSFERS[@]}"; do stop_app "old-$app"; done
+    stop_app 9091
+    stop_app 9090
+}
 
 # An app saved it there, so the apps use this Redis.
 redis_has_a_rate() { [ "$(docker exec "$CACHE" redis-cli -p 56379 EXISTS exchange-rate:USD:EUR)" = 1 ]; }
@@ -109,6 +174,10 @@ break_it() {
         transfer_consumer_killed) kill_app transfer-consumer ;;
         # Nobody asks again what became of the requests, until it is too late for a new payment.
         confirmed_late) kill_app transfer-consumer && kill_app scheduler && delay_answers && sleep 20 && stop_delaying_answers ;;
+        ledger_frozen) kill -STOP "${pids[9090]}" ;;
+        network_cut) cut_the_network ;;
+        payment_day) kill_app scheduler ;;
+        update) start_this_version ;;
     esac > /dev/null
 }
 
@@ -125,6 +194,10 @@ repair_it() {
         transfer_service_killed) start_app transfer-service ;;
         transfer_consumer_killed) start_app transfer-consumer ;;
         confirmed_late) start_app transfer-consumer && start_app scheduler ;;
+        ledger_frozen) kill -CONT "${pids[9090]}" ;;
+        network_cut) repair_the_network ;;
+        payment_day) start_app scheduler ;;
+        update) stop_the_version_before ;;
     esac > /dev/null
 }
 
@@ -134,17 +207,25 @@ check_that_it_is_noticed() {
         ledger_killed | answers_late | kafka_killed | debezium_killed | transfer_consumer_killed | confirmed_late)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
         redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
+        ledger_frozen) grep -q 'This instance is the writer' "$OUT/ledger-service-$OTHER_LEDGER_PORT.log" || fail 'the other instance is not the writer' ;;
+        payment_day) is_true_of_transfers "SELECT count(*) > 20 FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
+            WHERE status = 'SCHEDULED' AND waiting_for IS NULL AND payment_date <= (now() AT TIME ZONE 'UTC')::DATE" || fail 'no payment is due' ;;
+        update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
     esac
 }
+# Once it runs again, it must not go on as the writer.
+check_the_frozen_one() { [ "$FAULT" != ledger_frozen ] || until_true grep -q 'This instance is not the writer' "$OUT/ledger-service-9090.log"; }
 check_who_asked_again() {
     asked_again=$(transfers -c 'SELECT count(*) FROM told WHERE asked_again > 0')
     case $FAULT in
-        ledger_reader_killed | database_killed | transfer_service_killed) [ "$asked_again" -gt 20 ] || fail "only $asked_again customers had to ask again" ;;
+        ledger_reader_killed | database_killed | transfer_service_killed | network_cut) [ "$asked_again" -gt 20 ] || fail "only $asked_again customers had to ask again" ;;
+        # An instance that stops can close a connection at the moment when a customer uses it.
+        update) [ "$asked_again" -le 20 ] || fail "$asked_again customers had to ask again" ;;
         *) [ "$asked_again" = 0 ] || fail "$asked_again customers had to ask again" ;;
     esac
 }
 
-UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS') OR (status = 'SETTLED' AND message = 'returned'))"
+UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS', 'SCHEDULED') OR (status = 'SETTLED' AND message = 'returned'))"
 EVERY_TRANSFER_IS_DONE="SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id WHERE $UNFINISHED)"
 # A quote is made when a customer begins to ask, and is valid for 30 seconds.
 everything_from_before_is_done() { is_true_of_transfers "SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
@@ -163,9 +244,15 @@ until_recovered() {
     recovered=$(now)
 }
 
-wrong_transfers() { transfers -v too_late="$([ "$FAULT" = confirmed_late ] && echo true || echo false)"; }
+wrong_transfers() { transfers -v too_late="$([ "$FAULT" = confirmed_late ] && echo true || echo false)" -v old_version="$([ "$FAULT" = update ] && echo true || echo false)"; }
 
-build ledger-service ledger-reader exchange-rates transfer-service transfer-consumer scheduler
+APPS_OF_TRANSFERS=(exchange-rates transfer-consumer scheduler transfer-service)
+APPS=(ledger-service ledger-reader "${APPS_OF_TRANSFERS[@]}")
+build "${APPS[@]}"
+if [ "$FAULT" = update ]; then
+    build_the_version_before
+    JARS=$OUT/before
+fi
 docker build --quiet -t transfer-migrations -f flyway/Dockerfile flyway/transfers > /dev/null
 docker build --quiet -t debezium debezium > /dev/null
 
@@ -176,10 +263,21 @@ transfers < load/faults_setup.sql
 start_kafka
 docker run -d --name "$CACHE" --network host --memory 256m "$REDIS" --port 56379 --bind 127.0.0.1 > /dev/null
 docker run -d --name "$PROXY" --network host --memory 256m "$TOXIPROXY" -host=127.0.0.1 > /dev/null
-toxiproxy POST '' --json '{"name": "ledger", "listen": "127.0.0.1:19090", "upstream": "127.0.0.1:9090"}'
+toxiproxy POST '' --json "{\"name\": \"database\", \"listen\": \"127.0.0.1:15432\", \"upstream\": \"127.0.0.1:$PORT\"}"
+echo "127.0.0.1 localhost $(hostname)" > "$HOSTS"
+add_instance ledger-service 127.0.0.2 19090 9090
+add_instance ledger-reader 127.0.0.2 19091 9091
 start ledger-service 9090 ledger_service
 start ledger-reader 9091 ledger_reader
-until_true writer
+until_true ledger_has_a_writer
+case $FAULT in
+    ledger_frozen)
+        add_instance ledger-service 127.0.0.3 19090 "$OTHER_LEDGER_PORT"
+        start ledger-service "$OTHER_LEDGER_PORT" ledger_service ;;
+    update)
+        add_instance ledger-service 127.0.0.3 19090 "$OTHER_LEDGER_PORT"
+        add_instance ledger-reader 127.0.0.3 19091 "$OTHER_READER_PORT" ;;
+esac
 start_app exchange-rates
 until_true is_true_of_transfers 'SELECT count(*) > 0 FROM exchange_rates'
 # It makes the topic that Debezium sends to.
@@ -192,7 +290,7 @@ run_the_bank &
 pids[bank]=$!
 
 docker run --rm --name "$CLIENTS" --network host --memory 3g --user "$(id -u)" -v "$PWD/load:/load:ro" -v "$OUT:/out" \
-    -e RATE="$RATE" -e DURATION="$DURATION" "$K6" run --quiet --log-format raw --console-output /out/told.tsv /load/customers.js \
+    -e RATE="$RATE" -e DURATION="$DURATION" -e API_PORTS="$API_PORT $OTHER_API_PORT" -e LATER="$([ "$FAULT" = payment_day ] && echo true)" "$K6" run --quiet --log-format raw --console-output /out/told.tsv /load/customers.js \
     > "$OUT/k6.log" 2>&1 &
 customers=$!
 # The first calls are slow, because Java has not compiled the code yet.
@@ -205,6 +303,7 @@ check_that_it_is_noticed
 repair_it
 repaired=$(now)
 until_recovered
+check_the_frozen_one
 
 wait "$customers" || fail 'k6 failed, or it could not ask at the fixed rate'
 until_true is_true_of_transfers "$EVERY_TRANSFER_IS_DONE"

@@ -5,7 +5,10 @@ import { sleep } from 'k6';
 // Customers who ask for a quote and send it. A new one comes at a fixed rate, also when the answers are slow. Each writes a line
 // for each answer: the kind of transfer, the quote, the transfer, the status, when it began to ask and had the answer, and how many
 // times it had to ask again.
-const { RATE, DURATION } = __ENV;
+// API_PORTS are the ports of the instances of transfer-service. With LATER, some payments are for a later day.
+const { RATE, DURATION, API_PORTS, LATER } = __ENV;
+const PORTS = API_PORTS.split(' ');
+const CONNECTION_REFUSED = 1212;
 const CUSTOMERS = 10000;
 const GIVE_UP_AFTER = 80000;
 
@@ -30,6 +33,11 @@ const KINDS = {
   returned: toSomeoneOutside,
   too_expensive: (id) => ({ ...toCustomer(id), amount: 2000000 }),
 };
+if (LATER === 'true') {
+  const paymentDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  KINDS.later_inside = (id) => ({ ...toCustomer(id), paymentDate });
+  KINDS.later_settled = () => ({ ...toSomeoneOutside(), paymentDate });
+}
 
 const customer = (from) => `customer_${from + Math.floor(Math.random() * (CUSTOMERS / 2))}`;
 
@@ -39,14 +47,24 @@ export default function () {
   const started = Date.now();
   let askedAgain = -1;
 
+  // An instance that does not run gets no request, so the next one is asked at once, as a load balancer does.
+  function send(path, params, copies) {
+    let answers = [];
+    for (let i = 0; i < PORTS.length; i += 1) {
+      const url = `http://127.0.0.1:${PORTS[(number + i) % PORTS.length]}${path}`;
+      answers = http.batch(Array(copies).fill(['POST', url, ...params]));
+      if (answers.some(({ error_code: error }) => error !== CONNECTION_REFUSED)) break;
+    }
+    return answers;
+  }
   // The answers, or none when nobody answered in time. An error of the server is no answer: it means the same request again.
   function ask(path, body, copies, isAnswer) {
     while (Date.now() - started < GIVE_UP_AFTER) {
       askedAgain += 1;
-      const request = ['POST', `http://127.0.0.1:8081${path}`, JSON.stringify(body), {
+      const params = [JSON.stringify(body), {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': `key_${number}` }, timeout: '5s',
       }];
-      const answers = http.batch(Array(copies).fill(request)).filter(isAnswer);
+      const answers = send(path, params, copies).filter(isAnswer);
       if (answers.length > 0) return answers;
       sleep(0.5);
     }
