@@ -230,6 +230,21 @@ Every new transfer is saved as waiting first. `transfer-service` then asks the l
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
 not sent until the job below saves it again.
 
+The version without the proxies leaves a payment at a bank as a transfer that waits for nothing, and only its own `/bank-events` can finish it. This version has
+no such endpoint. Starting the new apps again or reading the log of PostgreSQL again does not help. So before you update a database that holds transfers:
+
+1. Stop the old `scheduler`, because it sends scheduled transfers to a bank. The new one sends them later.
+2. Take no new transfers, but keep the old `transfer-service` running, because the banks report to it. Let it finish the open ones.
+3. Stop every instance of the old version. One that still runs can leave another such transfer.
+4. Check that this finds `0`. If not, start the old version again without its `scheduler`, and finish them.
+
+```sql
+SELECT count(*) FROM transfers WHERE status IN ('PENDING', 'IN_PROGRESS') AND waiting_for IS NULL;
+```
+
+When a bank later returns a payment that the old version sent, its proxy does not know the payment. It moves no money and logs an `ERROR`, so a person has to give
+the money back.
+
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. A job in
 `scheduler` then asks the ledger every 5 minutes what became of each request that has waited for 5, until there is a final answer. When the ledger does not
 have the request, the job sends it again, or rejects a new transfer that is older than 15 minutes. So a lost message solves itself. A person has to look when
