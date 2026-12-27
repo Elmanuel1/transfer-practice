@@ -130,7 +130,6 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public void send(SavedSend send) {
         ClaimedPayment<Payment.InProgress> claimed = send.claimed();
-        paymentLog.send(claimed.id(), claimed.payment().count().sends());
         SendReply reply = bank.send(send);
         saveAnswer(claimed, payment -> payment.contradiction(reply.result()), (payment, now) -> inProgress(payment).decide(reply, now));
     }

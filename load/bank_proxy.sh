@@ -55,7 +55,6 @@ every_result_is_in_kafka() {
     diff -q "$OUT/paid.txt" "$OUT/paid_in_kafka.txt"
 }
 bank_has_them_once() { diff -q "$OUT/paid.txt" <(sort "$OUT/bank.log"); }
-# The last payment can be saved just after the test stopped saving them, so the list is made again each time.
 bank_and_kafka_have_them() {
     is_true_of_the_bank "SELECT count(*) > 50 AND bool_and(status = 'PAID') FROM payments" || return 1
     bank_database -c 'SELECT id FROM payments' | sort > "$OUT/paid.txt"

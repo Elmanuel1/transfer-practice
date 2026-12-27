@@ -110,8 +110,8 @@ flyway -locations=filesystem:flyway/bank migrate
 ```
 
 The users, their passwords and their permissions are created outside this repository. The migrations of each database
-need a user that owns its tables, and no app may have its password. For the publication of the table `transfers`, that user also needs `CREATE` on the
-database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debezium](#debezium) needs. Each app needs a user of its own with only this:
+need a user that owns its tables, and no app may have its password. The users for `transfers` and `bank` also need `CREATE` on
+their database, for its publication. PostgreSQL warns there while `wal_level` is not `logical`, which [Debezium](#debezium) needs. Each app needs a user of its own with only this:
 
 | App | Read | Insert | Update |
 |---|---|---|---|
@@ -179,6 +179,7 @@ ALTER ROLE bank_migrations CONNECTION LIMIT 3;
 ALTER ROLE debezium CONNECTION LIMIT 4;
 REVOKE CONNECT ON DATABASE bank FROM PUBLIC;
 GRANT CONNECT ON DATABASE bank TO bank_proxy, bank_migrations, debezium;
+GRANT CREATE ON DATABASE bank TO bank_migrations;
 ```
 
 Which database each user may connect to:
