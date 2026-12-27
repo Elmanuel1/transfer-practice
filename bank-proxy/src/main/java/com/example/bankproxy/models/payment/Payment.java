@@ -114,7 +114,7 @@ public sealed interface Payment {
         public Decision decide(StatusCheck check, Instant now, RetryPolicy policy) {
             return switch (check) {
                 case StatusCheck.Paid _ -> new Decision.End(paid(now));
-                case StatusCheck.Failed _ when cancellation != null && cancellation.state() instanceof CancellationState.Accepted ->
+                case StatusCheck.Failed failed when cancellation != null && cancellation.endsWhenFailed(failed.reasonCode()) ->
                     cancelled(cancellation, now);
                 case StatusCheck.Failed failed -> new Decision.End(new NotPaid(order, failed.reasonCode(), rejected(now)));
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.endsWhenNotFound() -> cancelled(cancellation, now);
