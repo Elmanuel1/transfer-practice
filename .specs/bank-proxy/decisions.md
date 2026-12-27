@@ -223,7 +223,8 @@ A send, a result and a cancellation all lock the row of the payment first. So a 
 
 - **When the proxy asked first and the customer cancels then,** the request becomes one of the `CUSTOMER`, because the customer has to see how it ends.
 - **Whether it was stopped before a send or by the bank** is seen from the time of the last send, which is empty when there was none.
-- **The transfer** shows it by its reason: `CUST` for the customer, and `RATE_CHANGED` when the rate fell too far. The log line of each cancellation, and the metric, have the value too.
+- **The transfer** shows it by its reason. `CANCELLED`: `CUST` for the customer, and `RATE_CHANGED` when the rate fell too far. `REJECTED`: the ISO 20022 codes `AB03` for `TIME_LIMIT`, `AB07` for `BANK_UNAVAILABLE`, and `AB06` for `NOT_FOUND`.
+- **The log** has it too: the line of each cancellation, and the metric, have the value. When the customer cancels after the proxy has asked, the line of the first request still says `NOT_FOUND`.
 
 ### At the bank
 
@@ -247,9 +248,16 @@ A cancellation request is a new message with its own id. It also has the id of t
 - **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that in `requested_by` of the same request, and the transfer becomes `CANCELLED` if it succeeds.
   When only the proxy asked, the customer sees no cancellation.
 - **One request for each payment.** Europe's rules for instant payments allow one recall. A unique key on the id of the payment holds that.
-- **A cancellation cannot overtake the payment.** The request leaves once the bank has said that it has the payment, or else 3 minutes after the last send, the time after which its
-  ["not found" is trusted](#when-not-found-is-trusted). Our own time limit is no proof, because a call that we gave up on can still arrive. The claim on the row keeps our own workers apart.
-  A bank that gets a payment even later is the accepted risk that is named there.
+- **The proxy asks for the status before it sends the request.** It asks as soon as no call for the payment is open, and then every 10 seconds:
+
+| The bank says | The cancellation request |
+|---|---|
+| it has the payment | goes out at once |
+| it does not have it, or nothing | waits for the next check. It goes out 3 minutes after the last send at the latest, the time after which its ["not found" is trusted](#when-not-found-is-trusted) |
+| paid or failed | is not sent. The payment ends as it would have |
+
+- **Why not at once in every case:** a bank refuses a request for a payment that it does not have yet, and there is only one request for each payment. The money is safe either way, because it goes back only on proof.
+  The 10 seconds are a setting of the bank. Our own time limit is no proof that a send stopped, because a call that we gave up on can still arrive. A bank that gets a payment even later is the accepted risk that is named there.
 - **While the request is `PENDING` or `ACCEPTED`, the payment is not sent again.** After `RJCR` it can be, or a payment that got lost on the way would never end.
 - **The first answer to a request counts.** A later one that disagrees is saved, and a person is told. The status of the payment still decides about the money.
 - **The amount and the id in an answer must match the payment.** Otherwise nothing changes, and a person is told.

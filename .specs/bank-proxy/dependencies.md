@@ -21,6 +21,7 @@ What the design relies on, and where it is documented. Read on 2026-12-27. Postg
 |---|---|---|---|
 | 2a | Only while the payment was not sent | [Stripe](https://docs.stripe.com/api/payouts/cancel): "if its status is pending". Otherwise an error | VERIFIED |
 | 2b | `409` when it is too late | [Wise](https://docs.wise.com/api-reference/legacy/transfer/transfercancel): `409` with a code of its own | VERIFIED |
+| 2c | Without an answer, ask for the status first | [Adyen](https://docs.adyen.com/point-of-sale/basic-tapi-integration/verify-transaction-status), for payments at a terminal: "your integration should automatically check the transaction status" | VERIFIED as practice. How long to wait before a cancellation is stated nowhere that we found. The 10 seconds and the 3 minutes are ours, and settings |
 
 **Departure:** after a payment was sent, we also ask the bank, when it takes such requests. The two services above refuse then. ISO 20022 has the message for it.
 
