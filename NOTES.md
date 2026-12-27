@@ -360,7 +360,7 @@ transfer, under the lock of its row, and a later one finds nothing to do. No tra
 | cancelled it for another reason | waits for `RETURN`, and ends as `REJECTED`: `AB03` for the time limit, `AB07` when the bank was down, `AB06` when the bank never had it |
 | says that the bank refused to cancel | keeps waiting, with `cancellation` as `REJECTED` |
 | does not answer | keeps waiting, and the message is tried again |
-| answers with an error, or does not know a payment that it said it sent | keeps waiting, with an `ERROR` in the log. No money moves until a person has looked |
+| answers with an error, or does not know a payment that it said it sent | keeps waiting, with an `ERROR` in the log for a person. This answer moves no money. The proxy is asked again, and a later result counts as usual |
 
 Three jobs of `scheduler` run every 5 minutes. They also run while the ledger is down, and the first two are there once for each bank:
 
