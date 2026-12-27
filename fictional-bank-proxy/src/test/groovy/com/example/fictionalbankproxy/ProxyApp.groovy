@@ -23,7 +23,7 @@ class ProxyApp implements AutoCloseable {
         calls = TestCaller.of(channel)
     }
 
-    /** The bank answers faster here than a real one, so the tests need not wait as long. All other times are those of production. */
+    /** The bank answers faster here than a real one, so the tests need not wait as long. All other times are those of production. A setting that is null is left out. */
     static List<String> arguments(String bankUrl, Map<String, Object> settings = [:]) {
         ([
                 'spring.datasource.url'     : BankDatabase.url(),
@@ -39,7 +39,7 @@ class ProxyApp implements AutoCloseable {
                 // Many of the tests have a bank that does not answer. BreakerSpec has the settings of production.
                 'bank-proxy.breaker.calls'  : 1000,
                 'management.otlp.metrics.export.enabled': false,
-        ] + settings).collect { name, value -> "--$name=$value".toString() }
+        ] + settings).findAll { it.value != null }.collect { name, value -> "--$name=$value".toString() }
     }
 
     int grpcPort() {

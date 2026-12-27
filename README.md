@@ -100,7 +100,8 @@ migration. So two rules hold for every change of the tables:
 
 `transfer-consumer` and `scheduler` are deployed before the proxies when a call says something new. A proxy that does not know it yet ignores
 it, and one that needs it, as the name of the bank, refuses a call without it. Going back is the other way round: the proxies first. The new instances of a proxy get calls within about 6 minutes, because
-each connection to a proxy ends then (`spring.grpc.server.keepalive.connection.max-age`), and the caller asks for the addresses again.
+each connection to a proxy ends then (`spring.grpc.server.keepalive.connection.max-age`), and the caller asks for the addresses again. That needs a
+target whose name gets the address of each new instance, such as `dns:///partner-proxy:9095`. A `static://` target always stays at the same address.
 
 ```bash
 docker build -t transfer-migrations -f flyway/Dockerfile flyway/transfers
