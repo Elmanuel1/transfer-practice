@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
@@ -19,6 +20,7 @@ import org.springframework.validation.annotation.Validated;
 /**
  * How the proxy talks to its bank. The app does not start when a call could still run after another instance took its payment.
  *
+ * @param bank the name that the apps call this bank by. A call for another bank is refused
  * @param url the address of the bank
  * @param connectTimeout for a new connection
  * @param answerTimeout for the whole answer, with its body
@@ -39,6 +41,7 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("bank-proxy")
 public record BankProxyProperties(
+        @NotBlank String bank,
         @NotNull URI url,
         @NotNull @DurationMin(millis = 1) Duration connectTimeout,
         @NotNull @DurationMin(millis = 1) Duration answerTimeout,

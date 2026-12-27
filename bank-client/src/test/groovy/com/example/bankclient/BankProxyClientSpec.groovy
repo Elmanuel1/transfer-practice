@@ -61,6 +61,26 @@ class BankProxyClientSpec extends Specification {
                 .setReceiver(Receiver.newBuilder().setName('Bo').setBank('DEUTDEFF').setAccountNumber('DE89')).build()]
     }
 
+    def "every call names the bank that it is for"() {
+        given:
+        def proxies = [(PARTNER): partner, (NORTH): north]
+
+        when: "the answers are of another call, so not each of them can be read"
+        proxies.keySet().each { bank ->
+            [{ banks.send(bank, ORDER) }, { banks.cancel(bank, 'tr', 92.50, EUR) }, { banks.requestCancellation(bank, 'tr', 92.50, EUR) },
+             { banks.find(bank, ['tr']) }, { banks.findReturns(bank) }, { banks.confirmReturn(bank, 'tr') }].each { call ->
+                try {
+                    call()
+                } catch (BankProxyFailedException ignored) {
+                }
+            }
+        }
+
+        then:
+        proxies.values().every { it.received.size() == 6 }
+        proxies.every { bank, proxy -> proxy.namedBanks == [bank.name()] as Set }
+    }
+
     def "the text of a payment shows no name, address, account number or message"() {
         expect:
         "$ORDER ${ORDER.sender()} ${ORDER.receiver()}" == 'PaymentOrder[tr] Sender[***] Receiver[***]'

@@ -157,6 +157,15 @@ class InstanceSpec extends FictionalBankSpecification {
         ''                    | 'must not be null'
     }
 
+    def "the app does not start without the name of its bank"() {
+        when:
+        new ProxyApp(bank.url(), ['bank-proxy.bank': ''])
+
+        then:
+        def refused = thrown(BeanCreationException)
+        refused.rootCause.message.contains('must not be blank')
+    }
+
     def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {
         given:
         def silent = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))

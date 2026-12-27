@@ -4,7 +4,6 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bank.generated.FindRequest
 import com.example.testbank.TestBankApplication
 import com.example.transfers.exception.DatabaseUrlException
@@ -29,7 +28,7 @@ class DatabaseDownSpec extends Specification {
         def app = new SpringApplicationBuilder(TestBankApplication).run(
                 "--spring.datasource.url=${BankDatabase.url(silent.localPort)}")
         def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
-        def proxy = BankPaymentsGrpc.newBlockingStub(channel)
+        def proxy = TestCaller.of(channel)
 
         when:
         def started = System.nanoTime()
@@ -84,7 +83,7 @@ class DatabaseDownSpec extends Specification {
         def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
 
         when:
-        BankPaymentsGrpc.newBlockingStub(channel).find(FindRequest.newBuilder().addPaymentIds('1').build())
+        TestCaller.of(channel).find(FindRequest.newBuilder().addPaymentIds('1').build())
 
         then:
         def failed = thrown(StatusRuntimeException)

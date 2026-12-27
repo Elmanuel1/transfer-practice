@@ -31,8 +31,8 @@ export LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:9090
 export LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091
 ```
 
-`scheduler` and `transfer-consumer` also need the proxy of each bank, and each bank has a proxy of its own. A wrong address gives the payments of
-one bank to the other. The apps start and do their other work while a proxy is down:
+`scheduler` and `transfer-consumer` also need the proxy of each bank, and each bank has a proxy of its own. Each call names its
+bank, and a proxy refuses the calls for another one, so a wrong address pays nobody. The apps start and do their other work while a proxy is down:
 
 ```bash
 export BANK_CLIENT_PARTNER_TARGET=static://127.0.0.1:9095
@@ -68,7 +68,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client`, `bank-client` and `bank-proxy` use it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
 | `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, cancels it, takes the messages of the bank, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
-| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the two keys and the database of that bank, and two ports of its own: one for the transfer apps, and one for the messages of the bank. The bank itself is only in its tests |
+| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the name (`BANK_NAME`), the address, the two keys and the database of that bank, and two ports of its own: one for the transfer apps, and one for the messages of the bank. The bank itself is only in its tests |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait and which payments of a bank changed, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
@@ -97,6 +97,10 @@ migration. So two rules hold for every change of the tables:
 - A migration keeps the version of the apps that is running working. It adds a table or a column first. A later migration
   removes the old one, when no running app uses it any more.
 - An app that needs a new table or column is deployed after the migration that adds it.
+
+`transfer-consumer` and `scheduler` are deployed before the proxies when a call says something new. A proxy that does not know it yet ignores
+it, and one that needs it, as the name of the bank, refuses a call without it. The new instances of a proxy get calls within about 6 minutes, because
+each connection to a proxy ends then (`spring.grpc.server.keepalive.connection.max-age`), and the caller asks for the addresses again.
 
 ```bash
 docker build -t transfer-migrations -f flyway/Dockerfile flyway/transfers
@@ -382,7 +386,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |
 | `network_cut` | Nothing arrives between the apps and PostgreSQL, and nobody gets an error |
 | `payment_day` | Some payments are for a later day. The day comes while `scheduler` is dead |
-| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first. The proxy is the new one all the time |
+| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first. The proxy is replaced last |
 | `bank_proxy_killed` | The proxy of the bank dies |
 | `bank_slow` | The bank takes each payment, but its answers come too late |
 | `bank_down` | Nobody can connect to the bank |
