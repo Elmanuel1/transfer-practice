@@ -68,8 +68,8 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
 - `returns`, `FindReturns` and `ConfirmReturn`. A return also changes a time on `payments`, so that its message is sent.
   **Tests:** a return before "paid", after it, twice, and for a payment whose money went back already.
 - `CancellationRequest.Pending`, `Accepted` and `Rejected`, and `ConfirmedCancellation`. **Statements:** 1 `SELECT ... FOR UPDATE` of the payment, 1 `INSERT`, and 1 `UPDATE` of each with the answer.
-  **Tests:** a payment that becomes paid, and one that fails, while the request is saved and not sent. A bank that has the payment gets the request at once, and one that does not answer gets it after 3 minutes. A cancellation and a send at the same moment, many times. A worker that stops between saving a send and calling the bank, while a customer cancels. A send that is lost, and a cancellation that the bank refuses:
-  the payment is sent again. No payment that the fictional bank paid has its money given back.
+  **Tests:** a payment that becomes paid, and one that fails, while the request is saved and not sent. A request goes out within a second when no call is open. `NOOR` for a payment that never arrives: `CANCELLED`, and never sent again. `NOOR` for one that arrives later: a new request. A payment that was processed: `RJCR`, and its result is there within 10 seconds. A cancellation and a send at the same moment, many times. A worker that stops between saving a send and calling the bank, while a customer cancels. A send that is lost, and a cancellation that the bank refuses
+  for another reason than `NOOR`: the payment is sent again. No payment that the fictional bank paid has its money given back.
 
 ### 5. The proxy is ready to run
 

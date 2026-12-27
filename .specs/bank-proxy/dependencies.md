@@ -13,6 +13,7 @@ What the design relies on, and where it is documented. Read on 2026-12-27. Postg
 | 1d | For instant payments in Europe, "yes" to a recall is `pacs.004`, and "no" is `camt.029` | [EPC122-16](https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2025-10/EPC122-16%20SCT%20Inst%20Inter-PSP%20IG%202025%20V1.0.pdf), DS-06 | VERIFIED |
 | 1e | An answer can take 15 business days there | [EPC131-17](https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2025-04/EPC131-17%20v3.1%20Clarification%20Paper%20SCT%20and%20SCT%20Inst%20scheme%20rulebooks.pdf), pages 13 and 14 | VERIFIED |
 | 1f | One recall for each payment | [ECB, TIPS-0087](https://ecb.europa.eu/paym/target/tips/governance/pdf/cr/ecb.tipscr250225_TIPS-0087-SYS.en.pdf), from a search result, not read in full | ACCEPTED RISK. Signal: a bank that asks for a second request |
+| 1g | A bank can refuse because it never received the payment: `NOOR`, "NoOriginalTransactionReceived" | EPC122-16, as in 1d, on the reasons of `camt.029` | VERIFIED. A bank with an API of its own needs an answer that means the same. Without one, its "no" counts as any other reason |
 | 1g | A bank pays only once for an id, keeps answering for it, and says "not found" only when that is true | Differs for each bank. Asked before it is connected | ACCEPTED RISK. Signal: two payments for one id |
 
 ## How others let a customer cancel
@@ -21,7 +22,7 @@ What the design relies on, and where it is documented. Read on 2026-12-27. Postg
 |---|---|---|---|
 | 2a | Only while the payment was not sent | [Stripe](https://docs.stripe.com/api/payouts/cancel): "if its status is pending". Otherwise an error | VERIFIED |
 | 2b | `409` when it is too late | [Wise](https://docs.wise.com/api-reference/legacy/transfer/transfercancel): `409` with a code of its own | VERIFIED |
-| 2c | Without an answer, ask for the status first | [Adyen](https://docs.adyen.com/point-of-sale/basic-tapi-integration/verify-transaction-status), for payments at a terminal: "your integration should automatically check the transaction status" | VERIFIED as practice. How long to wait before a cancellation is stated nowhere that we found. The 10 seconds and the 3 minutes are ours, and settings |
+| 2c | When no answer came, the status decides | [Adyen](https://docs.adyen.com/point-of-sale/basic-tapi-integration/verify-transaction-status), for payments at a terminal: "your integration should automatically check the transaction status" | VERIFIED as practice. The 10 seconds, 3 minutes and 5 minutes are ours, and settings |
 
 **Departure:** after a payment was sent, we also ask the bank, when it takes such requests. The two services above refuse then. ISO 20022 has the message for it.
 

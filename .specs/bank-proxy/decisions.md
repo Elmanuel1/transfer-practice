@@ -166,9 +166,9 @@ after a send its "not found" is not trusted. The default is **3 minutes**. The t
 | 0 | send 1 |
 | 3 minutes | checks. Not found: send 2 |
 | 6 minutes | checks. Not found: send 3 |
-| 9 minutes | checks. Not found: asks for a cancellation, if the bank takes one |
+| 9 minutes | checks. Not found: asks for a cancellation, if the bank takes one. With `CNCL` or `NOOR`, and one more "not found", the payment is `CANCELLED` |
 
-**Accepted risk:** a bank that does not promise to pay only once for an id, and says "not found" after this time although it has the payment. It can then pay twice. Signal: two payments for one id in its
+**Accepted risk:** a bank that does not promise to pay only once for an id, and says "not found" after this time although it has the payment. It can then pay twice, or pay after the money went back. Signal: two payments for one id in its
 settlement report. Each bank is asked for both before it is connected.
 
 ## Cancelling
@@ -233,36 +233,32 @@ A cancellation request is a new message with its own id. It also has the id of t
 | Message | Its own id | Names the payment |
 |---|---|---|
 | payment, `pacs.008` | the id of the transfer | |
-| cancellation request, `camt.056` | the id of the row in `cancellation_requests` | yes |
+| cancellation request, `camt.056` | the message id in the row of `cancellation_requests` | yes |
 | answer, `camt.029` | one of the bank | yes |
 | money sent back, `pacs.004` | one of the bank | yes |
 
+The request goes out at once. Only a call for the same payment that is still open comes first. Then the proxy asks for the status, and the answers decide:
+
 | The bank answers | The request | The payment |
 |---|---|---|
-| `CNCL` | `ACCEPTED` | the proxy asks for the status every 5 minutes, until one of these. "Failed", or a "not found" that is [trusted](#when-not-found-is-trusted): `CANCELLED`. "Paid": `PAID`, and the money comes only as a return. "In progress", an early "not found" or no answer: it asks again |
-| `RJCR` | `REJECTED` | goes on as if nobody had asked: the proxy asks for the status, and sends again only on a trusted "not found" |
-| `PDCR` | stays `PENDING`, and is not sent again. The proxy asks for the status every 5 minutes | stays `IN_PROGRESS` |
-| nothing | stays `PENDING`, and is sent again every 5 minutes with the same id | stays `IN_PROGRESS` |
+| `CNCL`, it is cancelled | `ACCEPTED` | `CANCELLED` once the status is "failed", or a "not found" that is [trusted](#when-not-found-is-trusted). "Paid": `PAID`, and the money comes only as a return |
+| `RJCR` with `NOOR`, it never had the payment | stays `PENDING` | is never sent again. The proxy cancels it: `CANCELLED` once a "not found" is trusted. If it turns up at the bank before that, a new request goes out |
+| `RJCR` with another reason, such as a payment that was processed | `REJECTED` | the status decides: `PAID`, or `NOT_PAID` when it failed. Otherwise it goes on as if nobody had asked |
+| `PDCR`, not decided yet | stays `PENDING`, and is not sent again | stays `IN_PROGRESS`, and the status decides |
+| nothing | stays `PENDING`, and is sent again every 5 minutes with the same id | stays `IN_PROGRESS`, and the status decides |
 
+- **How often the proxy asks for the status:** at once after each answer to the request, and every 10 seconds in the first 3 minutes after the request. After that, every 5 minutes. All three are settings of the bank.
+- **Why "not found" waits for its time also here:** a send without an answer can still reach the bank. Money that goes back before that could be paid twice. So only this one case waits, for at most 3 minutes after the last send.
+  The cancellation itself does not wait. A bank that gets a payment even later is the accepted risk that is named there.
 - **Why the status is asked after `CNCL`:** the standard has one request for two cases. It stops a payment that was not processed, and asks for the money of one that was. Only the money itself, `pacs.004`, shows the second.
 - **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that in `requested_by` of the same request, and the transfer becomes `CANCELLED` if it succeeds.
   When only the proxy asked, the customer sees no cancellation.
-- **One request for each payment.** Europe's rules for instant payments allow one recall. A unique key on the id of the payment holds that.
-- **The proxy asks for the status before it sends the request.** It asks as soon as no call for the payment is open, and then every 10 seconds:
-
-| The bank says | The cancellation request |
-|---|---|
-| it has the payment | goes out at once |
-| it does not have it, or nothing | waits for the next check. It goes out 3 minutes after the last send at the latest, the time after which its ["not found" is trusted](#when-not-found-is-trusted) |
-| paid or failed | is not sent. The payment ends as it would have, and the request becomes `REJECTED` in the same transaction |
-
-- **A request that was sent, and has no answer yet,** becomes `REJECTED` in the same way when the payment becomes `PAID` or `NOT_PAID`. So no request stays open for a payment that is final.
-- **Why not at once in every case:** a bank refuses a request for a payment that it does not have yet, and there is only one request for each payment. The money is safe either way, because it goes back only on proof.
-  The 10 seconds are a setting of the bank. Our own time limit is no proof that a send stopped, because a call that we gave up on can still arrive. A bank that gets a payment even later is the accepted risk that is named there.
-- **While the request is `PENDING` or `ACCEPTED`, the payment is not sent again.** After `RJCR` it can be, or a payment that got lost on the way would never end.
-- **The first answer to a request counts.** A later one that disagrees is saved, and a person is told. The status of the payment still decides about the money.
+- **One request for each payment.** Europe's rules for instant payments allow one recall. The id of the payment is the key of the table, and that holds it. Only after `NOOR` the row gets a new message id, because the bank had
+  nothing to cancel the first time.
+- **A payment that becomes `PAID` or `NOT_PAID` ends an open request:** it becomes `REJECTED` in the same transaction, also when it was not sent yet. So no request stays open for a payment that is final.
+- **While the request is `PENDING` or `ACCEPTED`, the payment is not sent again.** After a `RJCR` that is not `NOOR` it can be, on a trusted "not found".
+- **The first answer to a message id counts,** except that `PDCR` can be followed by a final one. A later answer that disagrees is saved, and a person is told. The status of the payment still decides about the money.
 - **The amount and the id in an answer must match the payment.** Otherwise nothing changes, and a person is told.
-- **`RJCR` with the reason `NOOR`** says that the bank never had the payment. When no send is left, a person is told at once, because the payment then has no way to a final result.
 
 ## Types that refuse a wrong move
 
@@ -303,7 +299,7 @@ New tables in the database of each proxy:
 | Table | Holds | Key |
 |---|---|---|
 | `payments` | sender, receiver, amount, currency, status, number and time of the last send, next step and its time, claim, reason, `cancelled_by` | the id of the transfer |
-| `cancellation_requests` | the payment, the reason, `requested_by`, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times | its own id, and the payment is unique |
+| `cancellation_requests` | the reason, `requested_by`, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times, and the id of the message to the bank, which is unique | the id of the payment |
 | `returns` | the payment, the amount, the reason, and when the transfer side has saved it | the payment |
 | `bank_messages` | the payment, the id and the code of each webhook message, and of each answer that disagrees. No name and no account number | its own id. The id of a webhook message is unique, and an answer to a call has none |
 
