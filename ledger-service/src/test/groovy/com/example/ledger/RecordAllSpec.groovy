@@ -69,6 +69,19 @@ class RecordAllSpec extends LedgerSpecification {
         ['too_much', 'nobody', 'nothing'].every { recorded(id(it)) == [] }
     }
 
+    def "the statement that looks for earlier payments is closed, so PostgreSQL prepares it once and uses it again"() {
+        given:
+        def alice = newAccount(USD: 100)
+
+        when: "more often than the 5 times after which the driver keeps a statement"
+        10.times { saved(send("kept_$it", alice, 1)) }
+
+        then:
+        JdbcClient.create(writers[0].connection)
+                .sql("SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%JOIN ledger_entries debit%' AND statement NOT LIKE '%pg_prepared%'")
+                .query(Integer).single() == 1
+    }
+
     def "money that arrives can be spent later in the same group, and not earlier"() {
         given:
         def (alice, bob) = [newAccount(USD: 100), newAccount(USD: 0)]
