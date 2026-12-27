@@ -38,6 +38,15 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
         return state instanceof Accepted || state instanceof NeverArrived;
     }
 
+    boolean neverArrived() {
+        return state instanceof NeverArrived;
+    }
+
+    /** The bank has the payment after all, so it gets one new message. */
+    CancellationRequest arrived(Instant now) {
+        return state instanceof NeverArrived(CancellationMessage message, var _) ? with(new Sent(message.second(now))) : this;
+    }
+
     /** The last message that went out, or the request when there is none. */
     Instant lastSentAt() {
         CancellationMessage message = state.message();

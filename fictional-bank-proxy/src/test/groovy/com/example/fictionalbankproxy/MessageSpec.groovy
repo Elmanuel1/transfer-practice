@@ -22,6 +22,7 @@ import java.util.concurrent.CountDownLatch
 
 import static com.example.fictionalbank.FictionalBank.after
 import static com.example.fictionalbank.FictionalBank.cutsTheConnection
+import static com.example.fictionalbank.FictionalBank.notFound
 import static com.example.fictionalbank.FictionalBank.says
 import static com.example.fictionalbank.FictionalBank.takes
 
@@ -273,6 +274,14 @@ class MessageSpec extends FictionalBankSpecification {
         'its time is 5 minutes in the future' | Duration.ofSeconds(302)  | FictionalBank.WEBHOOK_KEY
     }
 
+    def "a signed message with the time #time is refused with 401"() {
+        expect:
+        FictionalBank.post(app.messagePort(), '{}', time) == 401
+
+        where:
+        time << ['now', '9' * 18, '9' * 30]
+    }
+
     def "a message without a signature is refused with 401"() {
         when:
         def call = new URI("http://127.0.0.1:${app.messagePort()}/bank-messages").toURL().openConnection() as HttpURLConnection
@@ -326,6 +335,43 @@ class MessageSpec extends FictionalBankSpecification {
 
         where:
         named << [true, false]
+    }
+
+    def "a status that was asked for before the bank accepted a cancellation does not cancel the payment"() {
+        given:
+        def open = new CountDownLatch(1)
+        sentRequest()
+        bank.onStatus(id, after(open, notFound()))
+        timePasses(TRUSTED_AFTER)
+        soon.eventually { assert bank.questions(id).size() == 2 }
+
+        when:
+        report(message('CANCELLATION', 'CNCL'))
+        open.countDown()
+
+        then:
+        settled(1, 3)
+        row().status == 'IN_PROGRESS'
+        request().status == 'ACCEPTED'
+    }
+
+    def "when the bank reports a payment that it said it never had, it gets one new cancellation request at once"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, *([says(200, [status: 'RJCR', reasonCode: 'NOOR'])] * 2))
+        bank.onStatus(id, notFound())
+        app.calls.requestCancellation(RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(money()).build())
+        settled(1, 1)
+
+        when: "it reports it twice"
+        report(status('PDNG'))
+        settled(1, 2)
+        report(status('PDNG'))
+
+        then:
+        settled(1, 2)
+        bank.cancellations(id)*.body*.cancellationRequestId.toUnique().size() == 2
+        request().subMap('status', 'messages') == [status: 'REJECTED', messages: 2]
     }
 
     def "an answer to #what is saved, and changes nothing"() {
