@@ -15,6 +15,9 @@ containers=("$CLIENTS" "$FIRST" "$SECOND")
 # The server that takes writes.
 SERVER=$FIRST
 PORT=$FIRST_PORT
+# Where an app that starts finds its jar and the ledger. A test can change them.
+JARS=.
+LEDGER_SERVERS=127.0.0.1:$FIRST_PORT,127.0.0.1:$SECOND_PORT
 
 # shellcheck source=load/wait.sh
 source load/wait.sh
@@ -24,6 +27,8 @@ is_true() { [ "$(sql -c "$1")" = t ]; }
 
 stop_apps() {
     [ "${#pids[@]}" = 0 ] || kill "${pids[@]}" 2> /dev/null || true
+    # A frozen one stops only once it runs again.
+    [ "${#pids[@]}" = 0 ] || kill -CONT "${pids[@]}" 2> /dev/null || true
     # The next ones need the same ports.
     [ "${#pids[@]}" = 0 ] || wait "${pids[@]}" 2> /dev/null || true
 }
@@ -58,8 +63,8 @@ start_the_database() { # [setting of PostgreSQL...]
 
 start() { # <app> <port> <user>
     # The one with its version, and not the plain one or the one with test classes.
-    jar=$(ls "$1"/build/libs/"$1"-*[0-9].jar)
-    SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$FIRST_PORT,127.0.0.1:$SECOND_PORT/ledger" SPRING_DATASOURCE_USERNAME=$3 \
+    jar=$(ls "$JARS/$1/build/libs/$1"-*[0-9].jar)
+    SPRING_DATASOURCE_URL="jdbc:postgresql://$LEDGER_SERVERS/ledger" SPRING_DATASOURCE_USERNAME=$3 \
         java -Xmx512m -jar "$jar" --spring.grpc.server.port="$2" --management.otlp.metrics.export.enabled=false \
         >> "$OUT/$1-$2.log" 2>&1 &
     pids[$2]=$!

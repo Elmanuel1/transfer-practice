@@ -1,5 +1,6 @@
 -- Each row is a problem: a transfer without its right end, money that the ledger moved for it and should not have, or the other way
 -- round, and a customer who was told something else. With too_late, a payment that was confirmed too late may be rejected.
+-- With old_version, a customer may be told PENDING, as the version before IN_PROGRESS does.
 WITH transfer AS (
     SELECT transfers.id, quote_id, transfers.status, transfers.reason_code, transfers.waiting_for, quotes.message AS kind,
            quotes.account_id AS sender, quotes.receiver_account_id AS receiver,
@@ -37,7 +38,8 @@ WHERE (CASE told.status
            WHEN 'EXPIRED' THEN transfer.id IS NULL AND quotes.expires_at <= to_timestamp(told.answered_at / 1000.0)
            WHEN 'TOO_EXPENSIVE' THEN transfer.reason_code = 'AM04'
            ELSE told.transfer_id = transfer.id
-                AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED'))
+                AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED')
+                     OR (told.status = 'SCHEDULED' AND starts_with(told.kind, 'later_')) OR (:old_version AND told.status = 'PENDING'))
        END) IS NOT TRUE
 UNION ALL
 SELECT 'nobody was told of it', kind, transfer.id, transfer.status, NULL

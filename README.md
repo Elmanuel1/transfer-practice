@@ -326,8 +326,12 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `database_killed` | PostgreSQL dies, with both databases |
 | `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
 | `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |
+| `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |
+| `network_cut` | Nothing arrives between the apps and PostgreSQL, and nobody gets an error |
+| `payment_day` | Some payments are for a later day. The day comes while `scheduler` is dead |
+| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first |
 
-A fault lasts 20 seconds, apart from the last one. The apps have their normal settings, but wait for less long before they try again.
+A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
 
 ```bash
 load/faults.sh ledger_killed

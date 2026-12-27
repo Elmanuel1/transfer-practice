@@ -18,7 +18,9 @@ VALUES ('inside', 'COMPLETED', NULL),
        ('settled', 'SETTLED', NULL),
        ('rejected', 'REJECTED', 'AC01'),
        ('returned', 'RETURNED', 'AC04'),
-       ('too_expensive', 'REJECTED', 'AM04');
+       ('too_expensive', 'REJECTED', 'AM04'),
+       ('later_inside', 'COMPLETED', NULL),
+       ('later_settled', 'SETTLED', NULL);
 CREATE TABLE movements (kind TEXT, from_account TEXT, to_account TEXT, amount NUMERIC, currency TEXT);
 INSERT INTO movements
 VALUES ('inside', 'SENDER', 'RECEIVER', 10.00, 'USD'),
@@ -36,4 +38,10 @@ VALUES ('inside', 'SENDER', 'RECEIVER', 10.00, 'USD'),
        ('returned', 'SENDER', 'in_transit', 10.00, 'USD'),
        ('returned', 'SENDER', 'fee_income', 0.10, 'USD'),
        ('returned', 'in_transit', 'bank_clearing_PARTNER', 10.00, 'USD'),
-       ('returned', 'bank_clearing_PARTNER', 'SENDER', 10.00, 'USD');
+       ('returned', 'bank_clearing_PARTNER', 'SENDER', 10.00, 'USD'),
+       ('later_inside', 'SENDER', 'in_transit', 10.00, 'USD'),
+       ('later_inside', 'SENDER', 'fee_income', 0.10, 'USD'),
+       ('later_inside', 'in_transit', 'RECEIVER', 10.00, 'USD'),
+       ('later_settled', 'SENDER', 'in_transit', 10.00, 'USD'),
+       ('later_settled', 'SENDER', 'fee_income', 0.10, 'USD'),
+       ('later_settled', 'in_transit', 'bank_clearing_PARTNER', 10.00, 'USD');
