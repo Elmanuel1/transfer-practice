@@ -547,7 +547,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | Around it | the standby, when there is one: connected, and how far behind | not connected: payments wait |
 | | lag of Debezium and of the consumer, size of the kept log, free disk of the database | the lag grows for 5 minutes, or the disk is 80% full |
 
-- **What should wake a person** is the part "Customers", a writer that is missing, and a standby that payments wait for. The rest explains why.
+- **What calls a person** is in [ALERTS.md](../../ALERTS.md), with its limits and the repairs. This page explains why, so some of its limits are lower.
 - **The numbers are first guesses.** They are set again after the first weeks of real traffic.
 - **The database, Kafka and Debezium** are not our apps. Whoever runs them sends their metrics.
 
