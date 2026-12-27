@@ -54,7 +54,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B43 | While a return is not confirmed by the transfer side, the scheduler shall find it at the proxy every 5 minutes, and confirm it once it is saved. |
 | B44 | The proxy shall write no name, address, account number or key to a log. |
 | B45 | The metrics of the proxy shall show the payments by result, the sends by number, the duration of a call, the state of the breaker, the payments past a limit, and the answers that disagree. |
-| B46 | The proxy shall confirm nothing that it saved before the commit is safe on a standby, when there is one. |
+| B46 | When there is a standby, the proxy shall answer with a saved state only after the standby has it. This holds for a repeat and for `Find` too. |
 | B47 | When the proxy gets a webhook message, it shall answer with success only after the message is saved, and with an error when it cannot save it. |
 | B48 | If money comes back for a payment that is `NOT_PAID` or `CANCELLED`, then the proxy shall list no return, save the message, and call a person. |
 
@@ -79,7 +79,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | C15 | When a payment did not happen because the customer cancelled it, the transfer service shall show `CANCELLED` with the reason `CUST`. |
 | C16 | If the bank paid although the customer cancelled, then the transfer service shall show `SETTLED`, with `cancellation` as `REJECTED`. |
 | C17 | If an answer of the bank names an unknown payment, or another amount, then the proxy shall change nothing, and call a person. |
-| C18 | While a send to the bank may still be on its way, the proxy shall not send a cancellation request for that payment. |
+| C18 | The proxy shall send a cancellation request only when the bank has said that it has the payment, or when the time in which "not found" is not trusted has passed since the last send. |
 | C19 | When the proxy says that the bank refused a cancellation that the customer asked for, the transfer service shall show `cancellation` as `REJECTED`, and leave the transfer `IN_PROGRESS`. |
 | C20 | If the ledger refuses `SEND` of a transfer that the customer cancelled, then the transfer service shall show `REJECTED`, with `cancellation` as `REJECTED`. |
 | C21 | If a customer cancels a transfer that is `SCHEDULED` or `IN_PROGRESS`, and that waits for `PAY`, for `DELIVER`, or for `RETURN` after a failure, then the transfer service shall answer `202` with `cancellation` as `REJECTED`, and not call the proxy. |

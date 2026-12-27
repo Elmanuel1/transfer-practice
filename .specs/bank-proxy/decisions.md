@@ -100,13 +100,15 @@ The transfer says what happened to the money, and the proxy what happened to the
 
 ### What the customer sees
 
-| At the proxy | `status` | `cancellation` |
-|---|---|---|
-| anything that is not final | `IN_PROGRESS` | `REQUESTED` after a cancellation, until it is decided. `REJECTED` when it is refused |
-| paid | `SETTLED` | `REJECTED`, if one was requested |
-| not paid or not sent, and not because of a cancellation | `REJECTED`, with all the money back, also the fee | `REJECTED`, if one was requested |
-| not paid or not sent, because of a cancellation of the customer | `CANCELLED`, with all the money back, also the fee | `ACCEPTED` |
-| paid, and then sent back | `RETURNED`, with the money back but not the fee | `REJECTED`, if one was requested |
+The status changes only once the ledger has recorded what follows. Until then it stays as it was:
+
+| At the proxy | `status`, before the ledger has recorded it | `status` after that | `cancellation` |
+|---|---|---|---|
+| anything that is not final | `IN_PROGRESS` | | `REQUESTED` after a cancellation, until it is decided. `REJECTED` when it is refused |
+| paid | `IN_PROGRESS` | `SETTLED` | `REJECTED`, if one was requested |
+| not paid, or cancelled for another reason than a request of the customer | `IN_PROGRESS` | `REJECTED`, with all the money back, also the fee | `REJECTED`, if one was requested |
+| cancelled because the customer asked | `IN_PROGRESS` | `CANCELLED`, with all the money back, also the fee | `REQUESTED`, and then `ACCEPTED` |
+| paid, and then sent back | `SETTLED` | `RETURNED`, with the money back but not the fee | `REJECTED`, if one was requested |
 
 No status of the proxy is shown.
 
@@ -232,8 +234,9 @@ A cancellation request is a new message with its own id. It also has the id of t
 - **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that on the same request, and the transfer becomes `CANCELLED` if it succeeds.
   When only the proxy asked, the customer sees no cancellation.
 - **One request for each payment.** Europe's rules for instant payments allow one recall. A unique key on the id of the payment holds that.
-- **A cancellation cannot overtake the payment.** A worker needs the claim to call the bank. The claim of a send ends when its answer is saved, or after 60 seconds, and no call lasts that long. So the request
-  leaves only when no send is on its way.
+- **A cancellation cannot overtake the payment.** The request leaves once the bank has said that it has the payment, or else 3 minutes after the last send, the time after which its
+  ["not found" is trusted](#when-not-found-is-trusted). Our own time limit is no proof, because a call that we gave up on can still arrive. The claim on the row keeps our own workers apart.
+  A bank that gets a payment even later is the accepted risk that is named there.
 - **While the request is `PENDING` or `ACCEPTED`, the payment is not sent again.** After `RJCR` it can be, or a payment that got lost on the way would never end.
 - **The first answer to a request counts.** A later one that disagrees is saved, and a person is told. The status of the payment still decides about the money.
 - **The amount and the id in an answer must match the payment.** Otherwise nothing changes, and a person is told.
@@ -287,6 +290,8 @@ let `IN_PROGRESS` wait for `SEND_TO_BANK` and `RESULT`. The table `bank_events` 
 
 **A confirmed commit must not be lost,** because the proxy gives money back when its own row says that nothing was sent. So the rule of [the ledger](../ledger-service/decisions.md) holds here too: with a standby, a commit waits
 for it, and the app sets `synchronous_commit` to `on` for its own connections.
+**An answer that only reads waits too,** a repeat of `Send` as well as `Find`. After a restart, a commit that the standby does not have yet can be read. So such an answer first writes a small message to the log of PostgreSQL, as in the
+ledger, and commits it.
 
 **Returns:** a `SETTLED` transfer waits for nothing, so no job would ask for a lost message about its return. So the job asks each proxy for the returns that the transfer side has not confirmed, and confirms each one after it is saved.
 

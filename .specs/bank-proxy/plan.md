@@ -52,7 +52,7 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
   The test of its migrations joins the matrix in `build.yml` and `security-scan.yml`.
 - Module `bank-proxy` in the package `com.example.bankproxy`, with a test app. The types `Payment.*`, `LockedPayment`, the ids and the secret types. The app sets `synchronous_commit` for its connections.
   Each new module joins `architecture/build.gradle` in the pull request that adds it, with a run of the rules for its base package.
-  Two rules of the build for this module: no `default` in a `switch` over a sealed type, and no use of a class of an app. **Statements for `Send`:** 1 `INSERT ... ON CONFLICT DO NOTHING`, and 1 `SELECT` only for a repeat.
+  Two rules of the build for this module: no `default` in a `switch` over a sealed type, and no use of a class of an app. **Statements for `Send`:** 1 `INSERT ... ON CONFLICT DO NOTHING`. Only for a repeat, 1 `SELECT` and 1 message to the log of PostgreSQL, so that the commit waits for the standby. `Find` has the same two.
 
 ### 3. A payment goes to the bank, and a lost one again
 
