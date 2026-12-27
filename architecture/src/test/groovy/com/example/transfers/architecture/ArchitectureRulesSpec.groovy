@@ -179,6 +179,9 @@ class ArchitectureRulesSpec extends Specification {
             classes().should(notInjectClock())
                     .as('No injected Clock or InstantSource; the time, or what reads it, is an argument'),
 
+            noClasses().that().resideInAPackage("${BANK_PROXY}..").should().dependOnClassesThat(OF_AN_APP)
+                    .as('The library of the proxies uses no class of an app'),
+
             classes().that().areAnnotatedWith(MAPSTRUCT_MAPPER).should().beInterfaces()
                     .as('MapStruct mappers are interfaces'),
 

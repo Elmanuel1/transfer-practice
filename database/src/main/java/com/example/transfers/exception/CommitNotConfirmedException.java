@@ -1,10 +1,10 @@
-package com.example.ledger.exception;
+package com.example.transfers.exception;
 
 import java.sql.SQLWarning;
 
 /**
  * The commit came back with a warning, such as when someone cancels the wait for the standby. What it was saving may be saved
- * or not, and a repeat finds out. This instance is still the writer.
+ * or not, and a repeat finds out.
  */
 public final class CommitNotConfirmedException extends RuntimeException {
 

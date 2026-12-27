@@ -18,6 +18,10 @@ class ArchitecturePredicates {
     static final String BASE_PACKAGE = System.getProperty('architecture.basePackage')
     // Every app uses this one, whatever its base package.
     static final String DATABASE_PACKAGE = 'com.example.transfers.database'
+    // The library that the proxy of every bank uses, and the shared modules it may use itself.
+    static final String BANK_PROXY = 'com.example.bankproxy'
+    static final List<String> SHARED_WITH_BANK_PROXY = [BANK_PROXY, 'com.example.bank.generated', DATABASE_PACKAGE,
+                                                        'com.example.transfers.exception', 'com.example.transfers.models.currency']
     static final List<String> LAYERS = ['apis', 'services', 'repositories', 'models']
     static final List<String> SHARED = ['exception', 'config', 'database', 'clients']
     static final String DSL_CONTEXT = 'org.jooq.DSLContext'
@@ -101,10 +105,14 @@ class ArchitecturePredicates {
 
     static final List<String> CLIENT_LIBRARIES = ['java.net.http', 'okhttp3', 'retrofit2', 'org.apache.hc', 'software.amazon.awssdk',
                                                   'com.google.cloud', 'com.azure', 'com.stripe', 'io.grpc', 'com.google.protobuf',
-                                                  'com.example.ledger.generated']
+                                                  'com.example.ledger.generated', 'com.example.bank.generated']
 
     static final DescribedPredicate<JavaClass> VENDOR_CLIENT = javaClass('HTTP or vendor client libraries') {
         CLIENT_LIBRARIES.any { library -> it.packageName.startsWith(library) }
+    }
+
+    static final DescribedPredicate<JavaClass> OF_AN_APP = javaClass('classes of an app') {
+        it.packageName.startsWith('com.example.') && !SHARED_WITH_BANK_PROXY.any { shared -> it.packageName.startsWith(shared) }
     }
 
     static final DescribedPredicate<JavaClass> WEB = javaClass('controllers or web types') {

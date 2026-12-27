@@ -1,0 +1,172 @@
+// What the transfer apps can ask the proxy of a bank. Clients and the server are never updated at the same moment, so a
+// field number is never used again, and a field is never removed or changed.
+
+syntax = "proto3";
+
+package bank.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "BankProto";
+option java_package = "com.example.bank.generated";
+
+// Each call can be repeated. The payment id is the id of the transfer. A call that is wrong fails with INVALID_ARGUMENT, and
+// one that got no answer from the database with UNAVAILABLE. Both change nothing that the caller can rely on.
+service BankPayments {
+  // Answers once the payment is saved, and does not wait for the bank. The same payment again sends nothing new, and gets
+  // the payment as it is now. The same id with another amount, currency or receiver fails with ALREADY_EXISTS.
+  rpc Send(SendRequest) returns (SendResponse);
+
+  rpc Find(FindRequest) returns (FindResponse);
+
+  // Stops a payment that was not sent. One that was sent stays as it is.
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+
+  // Stops a payment that was not sent, or asks the bank to cancel one that was.
+  rpc RequestCancellation(RequestCancellationRequest) returns (RequestCancellationResponse);
+
+  // The money that came back and that nobody has confirmed yet, the oldest first.
+  rpc FindReturns(FindReturnsRequest) returns (FindReturnsResponse);
+
+  // Says that a return is saved, so FindReturns leaves it out from then on.
+  rpc ConfirmReturn(ConfirmReturnRequest) returns (ConfirmReturnResponse);
+}
+
+message SendRequest {
+  string payment_id = 1;
+  // What the receiver gets.
+  Money amount = 2;
+  Sender sender = 3;
+  Receiver receiver = 4;
+  // What the sender wants the receiver to read. It can be empty.
+  string message = 5;
+}
+
+message SendResponse {
+  Payment payment = 1;
+}
+
+message FindRequest {
+  // At most 100.
+  repeated string payment_ids = 1;
+}
+
+message FindResponse {
+  // One for each id, in the same order.
+  repeated Payment payments = 1;
+}
+
+message CancelRequest {
+  string payment_id = 1;
+  // Saved when the proxy does not have the payment, so that an answer of the bank can be checked.
+  Money amount = 2;
+}
+
+message CancelResponse {
+  Payment payment = 1;
+}
+
+message RequestCancellationRequest {
+  string payment_id = 1;
+  // As in CancelRequest.
+  Money amount = 2;
+}
+
+message RequestCancellationResponse {
+  Payment payment = 1;
+}
+
+message FindReturnsRequest {}
+
+message FindReturnsResponse {
+  // At most 100.
+  repeated Return returns = 1;
+}
+
+message ConfirmReturnRequest {
+  string payment_id = 1;
+}
+
+message ConfirmReturnResponse {}
+
+// The value is a decimal number as text, such as 10.50, because a floating point number cannot hold every amount. The
+// currency is an ISO 4217 code, such as USD.
+message Money {
+  string value = 1;
+  string currency = 2;
+}
+
+// Our customer. A bank needs the name and the address to check a payment for fraud and sanctions.
+message Sender {
+  string account_id = 1;
+  string name = 2;
+  string street = 3;
+  string postcode = 4;
+  string town = 5;
+  // An ISO 3166 code, such as NG.
+  string country = 6;
+}
+
+message Receiver {
+  string name = 1;
+  // A BIC.
+  string bank = 2;
+  // An IBAN or a local number.
+  string account_number = 3;
+}
+
+message Payment {
+  string payment_id = 1;
+  PaymentStatus status = 2;
+  // Why the bank did not pay, as an ISO 20022 code. Empty unless the status is NOT_PAID, and when the bank gave none.
+  string reason_code = 3;
+  // Set only when the status is CANCELLED.
+  CancelledBy cancelled_by = 4;
+  // Of the cancellation request, when there is one.
+  CancellationStatus cancellation = 5;
+}
+
+message Return {
+  string payment_id = 1;
+  Money amount = 2;
+  // An ISO 20022 code. Empty when the bank gave none.
+  string reason_code = 3;
+  google.protobuf.Timestamp received_at = 4;
+}
+
+enum PaymentStatus {
+  // Never a final answer. A client also treats a status that it does not know this way.
+  PAYMENT_STATUS_UNSPECIFIED = 0;
+  // The proxy has the payment, and did not try to send it.
+  PAYMENT_STATUS_PENDING = 1;
+  // The proxy sent it, or tried to, and does not know the end.
+  PAYMENT_STATUS_IN_PROGRESS = 2;
+  // The next three are final.
+  PAYMENT_STATUS_PAID = 3;
+  PAYMENT_STATUS_NOT_PAID = 4;
+  PAYMENT_STATUS_CANCELLED = 5;
+  // Only for Find: the proxy does not have it.
+  PAYMENT_STATUS_MISSING = 6;
+}
+
+enum CancelledBy {
+  CANCELLED_BY_UNSPECIFIED = 0;
+  // The customer asked for it.
+  CANCELLED_BY_CUSTOMER = 1;
+  // It was not sent in time.
+  CANCELLED_BY_TIME_LIMIT = 2;
+  // The bank could not be reached.
+  CANCELLED_BY_BANK_UNAVAILABLE = 3;
+  // The bank did not have it after the last send.
+  CANCELLED_BY_NOT_FOUND = 4;
+}
+
+enum CancellationStatus {
+  // Nobody asked for a cancellation.
+  CANCELLATION_STATUS_UNSPECIFIED = 0;
+  CANCELLATION_STATUS_PENDING = 1;
+  CANCELLATION_STATUS_ACCEPTED = 2;
+  // The bank refused, or takes no cancellation requests.
+  CANCELLATION_STATUS_REJECTED = 3;
+}

@@ -1,0 +1,30 @@
+// The proxy of a bank, without anything that belongs to a certain bank. The app of a bank imports BankProxyConfig and
+// bank-proxy.properties, and adds how its bank talks.
+
+dependencies {
+    implementation project(':bank-api')
+    implementation project(':database')
+    // The currencies.
+    implementation project(':ledger-model')
+    implementation libs.spring.boot.starter.grpc.server
+    implementation libs.spring.boot.starter.jdbc
+    runtimeOnly libs.postgresql
+
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.grpc.server.test
+    testImplementation libs.spring.boot.starter.jdbc.test
+    testImplementation testFixtures(project(':database'))
+    // Only the tests create the tables themselves. For a deployment, the image of flyway/bank does.
+    testImplementation libs.flyway.database.postgresql
+}
+
+// A new state of a payment does not compile until every switch says what it means there.
+pmd {
+    ruleSetFiles = files("$rootDir/config/pmd/rules.xml", "$rootDir/config/pmd/no-default.xml")
+}
+
+processTestResources {
+    from(rootProject.file('flyway/bank')) {
+        into 'db/bank'
+    }
+}

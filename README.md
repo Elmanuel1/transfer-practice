@@ -42,7 +42,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | Module | What it is |
 |---|---|
 | `ledger-model` | The currencies with their decimals, the banks, and the id of a balance: an account and a currency |
-| `database` | The block that opens a database transaction, and the proof that one is open |
+| `database` | The block that opens a database transaction, the proof that one is open, and `ConfirmedTransactionManager`, which counts a commit only once the standby has it |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service`, `transfer-consumer` and `scheduler` call it |
 | `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
@@ -57,6 +57,8 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` uses it |
+| `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
+| `bank-proxy` | The library for the proxy of a bank: it saves a payment once, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
@@ -66,15 +68,17 @@ database of their own. They have no login and no encryption yet, so they listen 
 
 ## The databases
 
-`ledger-service` and `ledger-reader` share a database, and the other apps share another one. Each database has its own migrations and its own
+`ledger-service` and `ledger-reader` share a database, and the other apps share another one. The proxy of a bank has a database of its own,
+on another PostgreSQL server, because the users below already need nearly all connections of one. Each database has its own migrations and its own
 image, which creates and changes the tables, and exits:
 
 | Database | Migrations | Image |
 |---|---|---|
 | transfers | `flyway/transfers` | `transfer-migrations` |
 | ledger | `flyway/ledger` | `ledger-migrations` |
+| each bank | `flyway/bank` | `bank-migrations` |
 
-Both images come from `flyway/Dockerfile`: the official Flyway image with the SQL files of one database, and without the
+The images come from `flyway/Dockerfile`: the official Flyway image with the SQL files of one database, and without the
 parts for databases other than PostgreSQL. They take `FLYWAY_URL`, `FLYWAY_USER` and `FLYWAY_PASSWORD`.
 
 The migrations and the apps are deployed separately, each on its own schedule. No app starts, stops or waits for a
@@ -87,6 +91,7 @@ migration. So two rules hold for every change of the tables:
 ```bash
 docker build -t transfer-migrations -f flyway/Dockerfile flyway/transfers
 docker build -t ledger-migrations -f flyway/Dockerfile flyway/ledger
+docker build -t bank-migrations -f flyway/Dockerfile flyway/bank
 ```
 
 Run each with the address and the user of its own database:
@@ -100,6 +105,7 @@ Without Docker, the [Flyway command line](https://documentation.red-gate.com/fly
 ```bash
 flyway -locations=filesystem:flyway/transfers migrate
 flyway -locations=filesystem:flyway/ledger migrate
+flyway -locations=filesystem:flyway/bank migrate
 ```
 
 The users, their passwords and their permissions are created outside this repository. The migrations of each database
@@ -114,6 +120,7 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
+| the proxy of a bank | `payments` | `payments` | none |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
 
@@ -376,6 +383,7 @@ the deployment deletes them after a set time.
 | A possible null dereference | `gradle/nullaway.gradle` |
 | A call to an API marked for removal | `gradle/removal-warnings.gradle` |
 | A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code | `config/pmd/rules.xml` |
+| A `default` in a `switch` of the library for the proxies, so a new state cannot be forgotten | `config/pmd/no-default.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |

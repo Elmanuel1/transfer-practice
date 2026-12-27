@@ -1,9 +1,9 @@
 package com.example.ledger.database;
 
-import com.example.ledger.exception.CommitNotConfirmedException;
 import com.example.ledger.exception.WriterLockLostException;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.exception.CommitNotConfirmedException;
 import java.sql.SQLWarning;
 import java.time.Duration;
 import java.util.function.Function;
