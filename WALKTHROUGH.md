@@ -232,6 +232,10 @@ A job of `scheduler` asks every 5 minutes what the ledger has for each request t
 transfer moves on. After 15 minutes that is too late for a payment that a bank has to send today: its money goes back, and the transfer is `REJECTED`. One for a later day stays `SCHEDULED`. When it never got the payment, the job sends it again. After 15 minutes the ledger closes a payment that it does not have, and the transfer is
 `REJECTED`. Only looking is not enough: the first call could still arrive after the look, and take money for a transfer that we reported as rejected.
 
+**The proxy of a bank does not answer. Can the money go back while the bank pays?**
+No. The money goes back only when the proxy says that the payment is cancelled or was not paid, and the proxy says so only after its bank confirmed it. Without an answer the transfer
+waits, `transfer-consumer` tries again, and a job asks every 5 minutes. A person is called when that takes too long.
+
 **A bank reports a return while the ledger is being asked. Is it lost?**
 No. The answer is saved into the row as it is then, under its lock, and not into the copy from before the call. So the transfer becomes `SETTLED` and waits for the return.
 

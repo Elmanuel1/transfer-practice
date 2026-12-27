@@ -17,6 +17,7 @@ dependencies {
     testImplementation project(':cache')
     testImplementation project(':circuit-breaker')
     testImplementation project(':bank-client')
+    testImplementation project(':bank-payment')
     testImplementation project(':bank-proxy')
     testImplementation project(':fictional-bank-proxy')
     testImplementation libs.archunit

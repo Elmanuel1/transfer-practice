@@ -40,4 +40,27 @@ public record WaitingForBank(BankTransfer.InProgress payment, BankRequest reques
                 ? new WaitingForBank(payment.withCancellation(Cancellation.REQUESTED), request, since)
                 : this;
     }
+
+    /** The proxy sent it, or tried to. When its bank refused to cancel it, the wish of the customer ends here. */
+    public WaitingForBank sent(boolean cancellationRejected, Instant now) {
+        BankTransfer.InProgress after = cancellationRejected ? withoutOpenWish() : payment;
+        return new WaitingForBank(after, BankRequest.RESULT, request == BankRequest.RESULT ? since : now);
+    }
+
+    public WaitingTransfer paid(Instant now) {
+        return new WaitingTransfer.Deliver(withoutOpenWish(), now);
+    }
+
+    /** The money goes back, and not because the customer wanted it. */
+    public WaitingTransfer notPaid(@Nullable String reasonCode, Instant now) {
+        return new WaitingTransfer.Return(withoutOpenWish(), reasonCode, now);
+    }
+
+    public WaitingTransfer cancelledByCustomer(Instant now) {
+        return new WaitingTransfer.Return(payment.withCancellation(Cancellation.REQUESTED), null, now);
+    }
+
+    private BankTransfer.InProgress withoutOpenWish() {
+        return cancellation() == Cancellation.REQUESTED ? payment.withCancellation(Cancellation.REJECTED) : payment;
+    }
 }

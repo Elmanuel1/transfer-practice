@@ -38,7 +38,7 @@ class RequestListener {
             return;
         }
         try {
-            handler.handle(message.id());
+            handler.handle(message.id(), message.request());
             // An Error would stop the listener, and the next instance would stop at the same message.
         } catch (RuntimeException | Error failure) {
             if (!topic.equals(topics.names().getLast())) {

@@ -26,7 +26,7 @@ class RequestListenerSpec extends Specification {
         listener.receive(new WaitingRequest('tr', 'DELIVER'), 'requests')
 
         then:
-        1 * handler.handle('tr')
+        1 * handler.handle('tr', 'DELIVER')
         exhausted('DELIVER') == 0
         exhausted('RETURN') == 0
     }
@@ -55,7 +55,7 @@ class RequestListenerSpec extends Specification {
 
     def "after #failure.class.simpleName on #topic, the request goes to the next topic, without the text of the failure"() {
         given:
-        handler.handle('tr') >> { throw failure }
+        handler.handle('tr', 'DELIVER') >> { throw failure }
 
         when:
         listener.receive(new WaitingRequest('tr', 'DELIVER'), topic)
@@ -73,7 +73,7 @@ class RequestListenerSpec extends Specification {
 
     def "after #failure.class.simpleName at the last try, the request is counted and not tried again"() {
         given:
-        handler.handle('tr') >> { throw failure }
+        handler.handle('tr', 'DELIVER') >> { throw failure }
 
         when:
         listener.receive(new WaitingRequest('tr', 'DELIVER'), TOPICS.last())

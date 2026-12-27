@@ -10,7 +10,6 @@ import com.example.transfers.BothSides
 import com.example.transfers.PostgresDatabase
 import com.example.transfers.Samples
 import com.example.transfers.clients.LedgerRequestMapper
-import com.example.transfers.config.RequestHandler
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.RequestTooRecentException
@@ -18,12 +17,10 @@ import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
-import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.Transfer
-import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -60,7 +57,7 @@ class WaitingTransferHandlerSpec extends Specification {
     }
 
     @Autowired
-    RequestHandler handler
+    WaitingTransferHandler handler
 
     @Autowired
     TransferService transfers
@@ -92,7 +89,7 @@ class WaitingTransferHandlerSpec extends Specification {
         expect:
         handler.topic() == 'transfers.public.transfers'
         handler.delays() == [Duration.ofSeconds(30), Duration.ofMinutes(3)]
-        handler.requests() == ['PAY', 'SEND', 'DELIVER', 'RETURN'] as Set
+        handler.requests() == ['PAY', 'SEND', 'DELIVER', 'RETURN', 'SEND_TO_BANK', 'RESULT'] as Set
     }
 
     def "a payment inside moves the money once, however often its message arrives"() {
@@ -101,7 +98,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def before = [usd('acc_1'), usd('acc_2')]
 
         when:
-        3.times { handler.handle(id) }
+        3.times { handle(id) }
 
         then:
         transfers.find(id) instanceof CompletedTransfer
@@ -115,26 +112,11 @@ class WaitingTransferHandlerSpec extends Specification {
         def moved = usd('acc_1')
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         transfers.find(id) instanceof CompletedTransfer
         usd('acc_1') == moved
-    }
-
-    def "the message of a transfer that waits for its bank changes nothing, and the ledger is not asked"() {
-        given:
-        def id = waiting { transferId, quote ->
-            new WaitingForBank(new BankTransfer.InProgress(transferId, quote, quote.price()), BankRequest.SEND_TO_BANK, ago(6))
-        }
-        def before = [transfers.find(id), usd('acc_1')]
-
-        when:
-        handler.handle(id)
-
-        then:
-        [transfers.find(id), usd('acc_1')] == before
-        LedgerApps.JDBC.sql('SELECT count(*) FROM ledger_transactions WHERE client_id = ?').param(id).query(Integer).single() == 0
     }
 
     def "a request that the ledger cannot do keeps waiting, and its message is not tried again"() {
@@ -148,7 +130,7 @@ class WaitingTransferHandlerSpec extends Specification {
         logger.addAppender(log)
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         noExceptionThrown()
@@ -170,7 +152,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def instances = Executors.newFixedThreadPool(2)
 
         when:
-        (1..2).collect { instances.submit { together.await(); handler.handle(id) } }*.get()
+        (1..2).collect { instances.submit { together.await(); handle(id) } }*.get()
 
         then:
         transfers.find(id) instanceof BankTransfer.InProgress
@@ -186,7 +168,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def before = usd('acc_1')
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         thrown(RequestTooRecentException)
@@ -203,7 +185,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def before = usd('acc_1')
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         transfers.find(id) instanceof WaitingTransfer
@@ -216,7 +198,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def before = [usd('acc_1'), usd('acc_2')]
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AM04' }
@@ -230,7 +212,7 @@ class WaitingTransferHandlerSpec extends Specification {
         update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(0)) }
 
         when:
-        handler.handle(id)
+        handle(id)
 
         then:
         transfers.find(id) instanceof BankTransfer.Settled
@@ -249,7 +231,7 @@ class WaitingTransferHandlerSpec extends Specification {
         } else {
             update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(age)) }
         }
-        handler.handle(id)
+        handle(id)
 
         then: "a clock that is ahead, the last case, counts as no time"
         timer.count() == before[0] + 1
@@ -267,7 +249,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     def "a message about a transfer that does not exist fails, so it is tried again"() {
         when:
-        handler.handle('missing')
+        handler.handle('missing', 'PAY')
 
         then:
         thrown(TransferNotFoundException)
@@ -292,7 +274,7 @@ class WaitingTransferHandlerSpec extends Specification {
             }
         }
         hasLock.await(10, TimeUnit.SECONDS)
-        def carriedOut = instances.submit { handler.handle(id) }
+        def carriedOut = instances.submit { handle(id) }
 
         then: "the handler waits for the row"
         new PollingConditions(timeout: 10).eventually {
@@ -309,7 +291,7 @@ class WaitingTransferHandlerSpec extends Specification {
         usd('acc_1') == [held[0] - 10.1, held[1]]
 
         when: "the message of its next request"
-        handler.handle(id)
+        handle(id)
 
         then:
         with(transfers.find(id) as BankTransfer.Returned) { reasonCode() == 'AC04' }
@@ -319,10 +301,16 @@ class WaitingTransferHandlerSpec extends Specification {
         instances?.shutdownNow()
     }
 
+    /** With the message that the row sends as it is now. */
+    private void handle(String id) {
+        def waitsFor = jdbc.sql('SELECT waiting_for FROM transfers WHERE id = ?').param(id).query(String).optional()
+        handler.handle(id, waitsFor.orElse('PAY'))
+    }
+
     /** Held for a bank, and waiting for nothing. */
     private String sent() {
         def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(6)) }
-        handler.handle(id)
+        handle(id)
         id
     }
 

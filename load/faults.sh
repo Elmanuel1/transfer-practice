@@ -72,6 +72,9 @@ fi
 transfers() { sql -d transfers "$@"; }
 is_true_of_transfers() { [ "$(transfers -c "$1")" = t ]; }
 
+# No transfer waits for a bank yet. The payments that this test saves at the bank belong to none, so the consumer does not hear of them.
+NO_PAYMENTS_TOPIC=no-payments
+
 # The same settings as in production, but it waits for less long before it tries again and before it asks what became of a request.
 starts=0
 start_app() { # <app>
@@ -79,14 +82,16 @@ start_app() { # <app>
     case $1 in
         transfer-service) settings+=("--server.port=$API_PORT") ;;
         transfer-consumer) settings+=(--retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 "--transfer-consumer.retry-delays=2s,5s"
-            --manual-confirm.take-money-limit=5m) ;;
-        scheduler) settings+=(--transfers.send-due-every=5s --manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m) ;;
+            --manual-confirm.take-money-limit=5m "--transfer-consumer.payment-topics.PARTNER=$NO_PAYMENTS_TOPIC") ;;
+        scheduler) settings+=(--transfers.send-due-every=5s --manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m
+            --bank-payment.every=5s) ;;
     esac
     starts=$((starts + 1))
     local log=$OUT/$1-$starts.log
     SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/transfers" SPRING_DATASOURCE_USERNAME=postgres \
         SPRING_DATA_REDIS_URL=redis://127.0.0.1:56379 SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 \
         LEDGER_CLIENT_WRITER_TARGET=dns:///ledger-service:19090 LEDGER_CLIENT_READER_TARGET=dns:///ledger-reader:19091 \
+        BANK_CLIENT_PARTNER_TARGET=static://127.0.0.1:9095 BANK_CLIENT_NORTH_TARGET=static://127.0.0.1:1 \
         java -Xmx384m "-Djdk.net.hosts.file=$HOSTS" -jar "$(ls "$JARS/$1/build/libs/$1"-*[0-9].jar)" "${settings[@]}" > "$log" 2>&1 &
     pids[$1]=$!
     until_true grep -q 'Started .*Application in' "$log"

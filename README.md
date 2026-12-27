@@ -32,6 +32,13 @@ export LEDGER_CLIENT_WRITER_TARGET=static://127.0.0.1:9090
 export LEDGER_CLIENT_READER_TARGET=static://127.0.0.1:9091
 ```
 
+`scheduler` and `transfer-consumer` also need the proxy of each bank. They start and do their other work while a proxy is down:
+
+```bash
+export BANK_CLIENT_PARTNER_TARGET=static://127.0.0.1:9095
+export BANK_CLIENT_NORTH_TARGET=static://127.0.0.1:9095
+```
+
 A customer has an account with the same id in both databases. The one of the transfers has the person and the bank, and the one of the ledger
 has the balances.
 
@@ -49,14 +56,15 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do |
 | `core` | The transfer rules and their database code. It never runs alone |
 | `transfer-service` | The app that customers and banks call |
-| `scheduler` | The app that sends scheduled transfers on their payment date, and asks the ledger about transfers that wait for long. It has no web server |
+| `scheduler` | The app that sends scheduled transfers on their payment date, asks the ledger and the banks about transfers that wait for long, and takes the money that a bank sends back. It has no web server |
 | `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app can have several, each with a topic of its own. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
-| `bank-client` | Calls the proxy of each bank, once and with a time limit for each call, and stops calling one that is down, while the others go on. An app has the `metrics` module, imports `BankProxyClientConfig` and `bank-client.properties`, and gives the address of each proxy |
+| `bank-client` | Calls the proxy of each bank, once and with a time limit for each call, and stops calling one that is down, while the others go on. An app has the `metrics` module, imports `BankProxyClientConfig` and `bank-client.properties`, and gives the address of each proxy in `BANK_CLIENT_PARTNER_TARGET` and `BANK_CLIENT_NORTH_TARGET`. `transfer-consumer` and `scheduler` do |
+| `bank-payment` | What `transfer-consumer` and `scheduler` do for a transfer that waits for its bank: ask its proxy, and save the answer. An app imports `BankPaymentConfig` and `bank-payment.properties` |
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client`, `bank-client` and `bank-proxy` use it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
 | `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, cancels it, takes the messages of the bank, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
@@ -118,7 +126,7 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 |---|---|---|---|
 | `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
 | `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
-| `transfer-consumer` | `quotes`, `transfers` | none | the same as `transfer-service` |
+| `transfer-consumer` | `quotes`, `transfers`, `users`, `accounts` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
@@ -126,7 +134,7 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. Only the proxy of a bank may delete, and only from `cancellation_requests`: a request of its own that never went to the bank, for a payment that the bank turns out to have.
 
-`transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic` and the ones for its retries, whose names
+`transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic`, the topic of each bank in `transfer-consumer.payment-topics.*`, and the ones for their retries, whose names
 begin with the same name and `-retry-`, and changes their settings and number of partitions. It reads as the consumer groups `transfer-consumer`,
 `transfer-consumer-retry-0` and `transfer-consumer-retry-1`.
 
@@ -323,7 +331,7 @@ or an account number. For `PARTNER`:
 | `COLUMNS` | `public.payments.id,public.payments.status` |
 | `TOPIC_PREFIX` | `partner`, or `north` for the other bank |
 
-The topic is then `partner.public.payments`, and the one for the heartbeat `__debezium-heartbeat.partner`. Both are made by hand. Its user in PostgreSQL has
+The topic is then `partner.public.payments`, and the one for the heartbeat `__debezium-heartbeat.partner`. `transfer-consumer` makes the first one when it starts, and the second one is made by hand. Its user in PostgreSQL has
 `SELECT (id, status) ON payments`. All that is written above holds for this slot too, with its own name. After a lost slot, step 3 is:
 
 ```sql

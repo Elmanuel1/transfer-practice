@@ -19,7 +19,7 @@ The database is PostgreSQL. Without its address no app starts. The migrations cr
 own accounts for bank clearing, fees and exchange, but no customers. No request creates a customer. In the database of the transfers, insert a row in
 `users` and one in `accounts`. In the ledger, insert one in `accounts` with the same id, and one in `balances` for each currency.
 
-`transfer-service`, `scheduler` and `transfer-consumer` need the addresses of the ledger, see [README.md](README.md). Without them they do not start.
+`transfer-service`, `scheduler` and `transfer-consumer` need the addresses of the ledger, and the last two also those of the proxies of the banks, see [README.md](README.md). Without them they do not start.
 
 The tests start a PostgreSQL 17 in Docker with [Testcontainers](https://java.testcontainers.org). So Docker has to run. Each module
 has a container of its own, with at most 512 MB of memory, and it is removed when the tests end. Each transfer app
@@ -124,7 +124,7 @@ transfer; the services pass its `tx` along.
 receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, omitted_fields, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation)`, `bank_events(bank + event_id primary key)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet, or `SEND_TO_BANK` or `RESULT` while the proxy of a bank has to send the payment, or to say what became of it. No app fills in these two yet, and the job that asks the ledger leaves them out. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet, or `SEND_TO_BANK` or `RESULT` while the proxy of a bank has to send the payment, or to say what became of it. No app fills in these two for a new transfer yet, and the job that asks the ledger leaves them out. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used.
 
@@ -273,7 +273,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.save.duration` | How long a save took, by `result`: `saved`, `refused_by_check` or `failed`. The requests that are saved alone are in it too |
 | `ledger.writer.active` | 1 for the writer and 0 for the others, so the sum is normally 1. While the writer changes it can be 0 or 2 for a short time. An app sends for the last time when it begins to stop. So the last value of a writer that stops is 1, and what it saves after that is in no metric |
 
-| Metric of the requests to the ledger | What it is |
+| Metric of the requests to the ledger or to a bank | What it is |
 |---|---|
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
@@ -345,6 +345,32 @@ saved only if the transfer still waits for that request. Two instances at once d
 A person has to look at a request that takes money after 21 minutes, and at one that records a result after 11: its limit of 15 or 5 minutes, and 6 more so that the job
 had its turn. Each run starts with counting them and writes the number in one `ERROR`, so a ledger that is down does not hold up the report. The settings are
 `manual-confirm.*`.
+
+**Waiting for a bank**: a transfer whose money is in transit waits for `SEND_TO_BANK` until the proxy of its bank sent the payment, and then for `RESULT`. `transfer-consumer` gives the payment to the proxy,
+with the name and the address of the sender, and asks it again when the proxy sends a message about it. A message is only a hint: what counts is what the proxy answers then. The first final answer changes the
+transfer, under the lock of its row, and a later one finds nothing to do. No transaction is open during a call. What each answer means:
+
+| The proxy | The transfer |
+|---|---|
+| saved the payment, and did not send it | keeps waiting for `SEND_TO_BANK` |
+| sent it, or tried to | waits for `RESULT` |
+| says that the bank paid | waits for `DELIVER` |
+| says that the bank did not pay | waits for `RETURN`, and ends as `REJECTED` with the reason of the bank |
+| cancelled it because the customer asked | waits for `RETURN`, and ends as `CANCELLED` |
+| cancelled it for another reason | waits for `RETURN`, and ends as `REJECTED`: `AB03` for the time limit, `AB07` when the bank was down, `AB06` when the bank never had it |
+| says that the bank refused to cancel | keeps waiting, with `cancellation` as `REJECTED` |
+| does not answer | keeps waiting, and the message is tried again |
+| answers with an error, or does not know a payment that it said it sent | keeps waiting, with an `ERROR` in the log. No money moves until a person has looked |
+
+Three jobs of `scheduler` run every 5 minutes. They also run while the ledger is down, and the first two are there once for each bank:
+
+| Job | What it does |
+|---|---|
+| results | Asks the proxy about each transfer that has waited for 5 minutes, up to 100 in one call. When the proxy does not have a payment, the transfer is saved again as it is, so `transfer-consumer` sends it. After 10 minutes of `SEND_TO_BANK` it is not sent any more: the job asks the proxy to cancel it, and the money goes back only when the proxy says `CANCELLED`. While a customer waits for a cancellation, it asks for that instead |
+| returns | Takes the money that the bank sent back after it had paid. It saves the return, and then confirms it to the proxy, which lists it until then. Another amount than the bank got, or an unknown transfer, is an `ERROR`, and is not confirmed |
+| overdue | Counts the transfers that wait for `SEND_TO_BANK` for more than 10 minutes or for `RESULT` for more than 30, and writes the number in an `ERROR` |
+
+The settings are `bank-payment.*`.
 
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.

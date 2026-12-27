@@ -250,9 +250,10 @@ INSERT INTO balances (account_id, currency, starting_balance, balance) VALUES ('
 SQL
 start_app ledger-service ledger
 until_true grep -q 'This instance is the writer' "$OUT/ledger-service.log"
-# It only records, so nothing answers for the reader.
+# It only records, so nothing answers for the reader, and no transfer goes to a bank.
 start_app transfer-consumer transfers --spring.kafka.bootstrap-servers=127.0.0.1:59092 --retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 \
-    --ledger.client.writer-target=static://127.0.0.1:9090 --ledger.client.reader-target=static://127.0.0.1:1
+    --ledger.client.writer-target=static://127.0.0.1:9090 --ledger.client.reader-target=static://127.0.0.1:1 \
+    --bank-client.partner-target=static://127.0.0.1:1 --bank-client.north-target=static://127.0.0.1:1
 save paid_at_once
 until_true is_true "SELECT count(*) = 13 AND bool_and(status = 'COMPLETED' AND waiting_for IS NULL) FROM transfers"
 [ "$(ledger -c 'SELECT count(*) = 13 AND count(DISTINCT client_id) = 13 FROM ledger_transactions')" = t ] || fail 'the ledger does not have each payment once'

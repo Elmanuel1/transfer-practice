@@ -28,6 +28,7 @@ import com.example.transfers.services.waitingtransfer.WaitingTransferService
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -57,6 +58,7 @@ class ManualConfirmSpec extends Specification {
     }
 
     @Autowired
+    @Qualifier('confirmJob')
     Job job
 
     @Autowired

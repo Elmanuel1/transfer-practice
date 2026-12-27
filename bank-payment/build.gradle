@@ -1,0 +1,10 @@
+// The payments that a bank has to make, for the apps that talk to its proxy. An app that does not has none of it, and needs no address of a proxy.
+
+dependencies {
+    api project(':core')
+    api project(':bank-client')
+    implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.validation
+    // An app that calls a bank has the metrics module itself.
+    compileOnly project(':metrics')
+}
