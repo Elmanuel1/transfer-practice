@@ -55,7 +55,7 @@ public interface TransferService {
      * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
      * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
      */
-    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant now);
+    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now);
 
     /** How many wait for this request since before the moment that counts for it. */
     int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore);

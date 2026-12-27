@@ -41,10 +41,11 @@ public record TransferRow(
             case SCHEDULED -> new ScheduledTransfer(transferId, quote);
             case CANCELLED -> new CancelledTransfer(transferId, quote);
             case COMPLETED -> new CompletedTransfer(transferId, quote, price);
-            case PENDING ->
+            // PENDING is a first request, made below. Without one, the version before IN_PROGRESS saved the row, and a bank has the payment.
+            case PENDING, IN_PROGRESS ->
                 returnReceived
                         ? new BankTransfer.ReturnedEarly(transferId, quote, price, reasonCode)
-                        : new BankTransfer.Pending(transferId, quote, price);
+                        : new BankTransfer.InProgress(transferId, quote, price);
             case SETTLED -> new BankTransfer.Settled(transferId, quote, price);
             case REJECTED -> new BankTransfer.Rejected(transferId, quote, price, reasonCode);
             case RETURNED -> new BankTransfer.Returned(transferId, quote, price, reasonCode);
@@ -77,7 +78,7 @@ public record TransferRow(
                     ScheduledTransfer _,
                     CancelledTransfer _,
                     CompletedTransfer _,
-                    BankTransfer.Pending _,
+                    BankTransfer.InProgress _,
                     BankTransfer.Settled _ -> null;
         };
     }

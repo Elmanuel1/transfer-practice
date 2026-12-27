@@ -122,7 +122,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     def "a request that the ledger cannot do keeps waiting, and its message is not tried again"() {
         given: "a payment that no send came before"
-        def id = waiting { transferId, quote -> new WaitingTransfer.Deliver(new BankTransfer.Pending(transferId, quote, quote.price()), ago(6)) }
+        def id = waiting { transferId, quote -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(6)) }
         def errors = registry.get('ledger.calls').tags('call', 'Record', 'result', 'error').counter()
         def before = [errors.count(), usd('acc_1')]
         def log = new ListAppender<ILoggingEvent>()
@@ -147,7 +147,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     def "two instances with the same message carry it out once"() {
         given:
-        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(6)) }
+        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(6)) }
         def before = usd('acc_1')
         def together = new CyclicBarrier(2)
         def instances = Executors.newFixedThreadPool(2)
@@ -156,7 +156,7 @@ class WaitingTransferHandlerSpec extends Specification {
         (1..2).collect { instances.submit { together.await(); handler.handle(id) } }*.get()
 
         then:
-        transfers.find(id) instanceof BankTransfer.Pending
+        transfers.find(id) instanceof BankTransfer.InProgress
         usd('acc_1') == [before[0], before[1] - 10.1]
 
         cleanup:
@@ -165,7 +165,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     def "a first request of #age seconds is left to the call that made it"() {
         given:
-        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(age)) }
+        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(age)) }
         def before = usd('acc_1')
 
         when:
@@ -182,7 +182,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     def "a first request that waits for more than 15 minutes is left to the job that can close it"() {
         given:
-        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(901)) }
+        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(901)) }
         def before = usd('acc_1')
 
         when:
@@ -228,7 +228,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
         when:
         if (id == null) {
-            id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(age)) }
+            id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(age)) }
         } else {
             update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(age)) }
         }
@@ -304,7 +304,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     /** Held for a bank, and waiting for nothing. */
     private String sent() {
-        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.Pending(transferId, quote, quote.price()), ago(6)) }
+        def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(6)) }
         handler.handle(id)
         id
     }

@@ -37,7 +37,7 @@ class LedgerDownSpec extends ApiSpecification {
         [get('/accounts/unknown'), get('/accounts/unknown/ledger'), createQuote(order('unknown', 10))]*.status.unique() == [404]
     }
 
-    def "a transfer #route is saved as #status, waits, and is not refused"() {
+    def "a transfer #route is saved as #status, waits, is not refused, and the customer sees #shown"() {
         given:
         def order = Samples.order('acc_1', 10, receiver, USD, LocalDate.now(ZoneOffset.UTC).plusDays(days))
         def quote = new Quote("qt_${UUID.randomUUID()}", UUID.randomUUID().toString(), bank, order, order, new Price(0.10, 1.0, 10, USD), Instant.now().plusSeconds(60))
@@ -49,17 +49,17 @@ class LedgerDownSpec extends ApiSpecification {
         def reply = createTransfer(quote.id())
 
         then:
-        reply.with { [it.status, it.body.status, it.body.failure] } == [201, status, null]
+        reply.with { [it.status, it.body.status, it.body.failure] } == [201, shown, null]
         createTransfer(quote.id()).body == reply.body
-        jdbc.sql('SELECT waiting_for FROM transfers WHERE id = ?').param(reply.body.id).query(String).single() == request
+        jdbc.sql('SELECT status, waiting_for FROM transfers WHERE id = ?').param(reply.body.id).query().singleRow() == [status: status, waiting_for: request]
 
         and: "the second time is only a look at the transfer"
         calls.count() == before + 1
 
         where:
-        route            | receiver                              | bank         | days | status      | request
-        'inside'         | new Counterparty.OurAccount('acc_2')  | null         | 0    | 'PENDING'   | 'PAY'
-        'through a bank' | Samples.ADA                           | Bank.PARTNER | 0    | 'PENDING'   | 'SEND'
-        'for later'      | Samples.ADA                           | Bank.PARTNER | 2    | 'SCHEDULED' | 'SEND'
+        route            | receiver                              | bank         | days | status      | shown         | request
+        'inside'         | new Counterparty.OurAccount('acc_2')  | null         | 0    | 'PENDING'   | 'IN_PROGRESS' | 'PAY'
+        'through a bank' | Samples.ADA                           | Bank.PARTNER | 0    | 'PENDING'   | 'IN_PROGRESS' | 'SEND'
+        'for later'      | Samples.ADA                           | Bank.PARTNER | 2    | 'SCHEDULED' | 'SCHEDULED'   | 'SEND'
     }
 }

@@ -60,22 +60,22 @@ class WaitingTransferApiSpec extends ApiSpecification {
         [waiting.status().name(), waiting.request().name()] == [status, request]
 
         and: "the customer sees no failure, and the same quote finds the transfer again"
-        [get("/transfers/$id"), createTransfer(quoteId)].every { it.body.id == id && it.body.status == status && !it.body.failure }
+        [get("/transfers/$id"), createTransfer(quoteId)].every { it.body.id == id && it.body.status == (status == 'PENDING' ? 'IN_PROGRESS' : status) && !it.body.failure }
         balances(account) == [1000, 1000]
 
         where:
-        status      | request   | route                   | make
-        'PENDING'   | 'PAY'     | 'inside'                | { transferId, from, cost -> new FirstRequest.Pay(new CompletedTransfer(transferId, from, cost), SINCE) }
-        'PENDING'   | 'SEND'    | 'through a bank'        | { transferId, from, cost -> new FirstRequest.Send(new BankTransfer.Pending(transferId, from, cost), SINCE) }
-        'SCHEDULED' | 'SEND'    | 'inside'                | { transferId, from, cost -> new FirstRequest.Send(new ScheduledTransfer(transferId, from), SINCE) }
-        'SCHEDULED' | 'SEND'    | 'through a bank'        | { transferId, from, cost -> new FirstRequest.Send(new ScheduledTransfer(transferId, from), SINCE) }
-        'SCHEDULED' | 'DELIVER' | 'inside'                | { transferId, from, cost -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(transferId, from), cost, SINCE) }
-        'SCHEDULED' | 'RETURN'  | 'inside'                | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
-        'SCHEDULED' | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
-        'PENDING'   | 'DELIVER' | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.Pending(transferId, from, cost), SINCE) }
-        'PENDING'   | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04'), SINCE) }
-        'PENDING'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Pending(transferId, from, cost), 'AC04', SINCE) }
-        'SETTLED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
+        status        | request   | route                   | make
+        'PENDING'     | 'PAY'     | 'inside'                | { transferId, from, cost -> new FirstRequest.Pay(new CompletedTransfer(transferId, from, cost), SINCE) }
+        'PENDING'     | 'SEND'    | 'through a bank'        | { transferId, from, cost -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, from, cost), SINCE) }
+        'SCHEDULED'   | 'SEND'    | 'inside'                | { transferId, from, cost -> new FirstRequest.Send(new ScheduledTransfer(transferId, from), SINCE) }
+        'SCHEDULED'   | 'SEND'    | 'through a bank'        | { transferId, from, cost -> new FirstRequest.Send(new ScheduledTransfer(transferId, from), SINCE) }
+        'SCHEDULED'   | 'DELIVER' | 'inside'                | { transferId, from, cost -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(transferId, from), cost, SINCE) }
+        'SCHEDULED'   | 'RETURN'  | 'inside'                | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
+        'SCHEDULED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
+        'IN_PROGRESS' | 'DELIVER' | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(transferId, from, cost), SINCE) }
+        'IN_PROGRESS' | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04'), SINCE) }
+        'IN_PROGRESS' | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.InProgress(transferId, from, cost), 'AC04', SINCE) }
+        'SETTLED'     | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
     }
 
     def "a transfer that the ledger could not save waits, and its money moves later, once"() {
@@ -88,7 +88,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
         def reply = createTransfer(quoteId)
 
         then: 'the same quote finds the transfer again'
-        reply.with { [it.status, it.body.status, it.body.failure] } == [201, 'PENDING', null]
+        reply.with { [it.status, it.body.status, it.body.failure] } == [201, 'IN_PROGRESS', null]
         createTransfer(quoteId).body == reply.body
         [balances(from), balances(to)] == [[1000, 1000], [0, 0]]
 
@@ -97,7 +97,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         then:
         thrown(LedgerDidNotAnswerException)
-        get("/transfers/${reply.body.id}").body.status == 'PENDING'
+        get("/transfers/${reply.body.id}").body.status == 'IN_PROGRESS'
 
         when:
         LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
@@ -150,12 +150,12 @@ class WaitingTransferApiSpec extends ApiSpecification {
         then: 'the customer sees no change yet, and the reason of the bank waits too'
         replies*.status == [200, 200]
         (transfers.find(id) as WaitingTransfer).request().name() == request
-        get("/transfers/$id").body.with { [it.status, it.failure] } == ['PENDING', null]
+        get("/transfers/$id").body.with { [it.status, it.failure] } == ['IN_PROGRESS', null]
         balances(account) == [1000, 899]
 
         and: 'no other event can apply now, also when it says the same'
         bankEventOnly(id, 'REJECTED').with { [it.status, it.body.detail] } ==
-                [409, "Transfer $id is PENDING and waits for $request, so REJECTED can never apply".toString()]
+                [409, "Transfer $id is IN_PROGRESS and waits for $request, so REJECTED can never apply".toString()]
 
         when:
         carryOut(id)
@@ -166,7 +166,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         where:
         event      | request   | status     | reason | balance
-        'SETTLED'  | 'DELIVER' | 'SETTLED'  | null   | 899
+        'SETTLED'     | 'DELIVER' | 'SETTLED'  | null   | 899
         'REJECTED' | 'RETURN'  | 'REJECTED' | 'AC01' | 1000
     }
 
@@ -202,7 +202,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         then:
         replies*.status == [200, 200, 200]
-        transfers.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['PENDING', 'DELIVER', true]
+        transfers.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['IN_PROGRESS', 'DELIVER', true]
         balances(account) == held
 
         when:

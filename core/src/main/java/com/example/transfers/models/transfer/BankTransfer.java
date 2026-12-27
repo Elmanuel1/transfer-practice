@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
  */
 public sealed interface BankTransfer extends Transfer {
 
-    record Pending(String id, Quote quote, Price price)
+    record InProgress(String id, Quote quote, Price price)
             implements BankTransfer, HeldTransfer, UnsettledTransfer, ReturnableTransfer {
 
         @Override
         public TransferStatus status() {
-            return TransferStatus.PENDING;
+            return TransferStatus.IN_PROGRESS;
         }
 
         Settled settle() {
@@ -43,7 +43,7 @@ public sealed interface BankTransfer extends Transfer {
 
         @Override
         public TransferStatus status() {
-            return TransferStatus.PENDING;
+            return TransferStatus.IN_PROGRESS;
         }
 
         /** The ledger gives the money to the bank first. Then it waits to go back to the sender. */
@@ -89,16 +89,16 @@ public sealed interface BankTransfer extends Transfer {
     @Override
     default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
         return switch (this) {
-            case Pending pending ->
+            case InProgress inProgress ->
                 switch (event) {
-                    case SETTLED -> new WaitingTransfer.Deliver(pending, now);
-                    case REJECTED -> new WaitingTransfer.Return(pending, reasonCode, now);
-                    case RETURNED -> pending.returnEarly(reasonCode);
+                    case SETTLED -> new WaitingTransfer.Deliver(inProgress, now);
+                    case REJECTED -> new WaitingTransfer.Return(inProgress, reasonCode, now);
+                    case RETURNED -> inProgress.returnEarly(reasonCode);
                 };
             case ReturnedEarly returnedEarly ->
                 switch (event) {
                     case SETTLED -> new WaitingTransfer.Deliver(returnedEarly, now);
-                    case REJECTED, RETURNED -> throw notApplicable("PENDING with a return received", event);
+                    case REJECTED, RETURNED -> throw notApplicable(status() + " with a return received", event);
                 };
             case Settled settled ->
                 switch (event) {

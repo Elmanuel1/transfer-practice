@@ -43,7 +43,7 @@ class SchedulerApplicationSpec extends Specification {
 
         expect:
         new PollingConditions(timeout: 10).eventually {
-            assert transfers.find(due).status() == TransferStatus.PENDING
+            assert transfers.find(due).status() == TransferStatus.IN_PROGRESS
         }
         transfers.find(later).status() == TransferStatus.SCHEDULED
         BothSides.agree(jdbc, LedgerApps.JDBC)

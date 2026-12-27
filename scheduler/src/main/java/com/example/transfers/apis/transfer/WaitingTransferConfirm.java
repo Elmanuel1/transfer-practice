@@ -49,7 +49,7 @@ class WaitingTransferConfirm implements ConfirmHandler {
             for (WaitingTransfer asked : page) {
                 try {
                     transfers
-                            .saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), Instant.now())
+                            .saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), closeBefore, Instant.now())
                             .ifPresent(saved -> durations.answered(asked.request().name(), asked.since()));
                 } catch (RuntimeException exception) {
                     log.atError().addKeyValue("transfer_id", asked.id()).setCause(exception).log(
