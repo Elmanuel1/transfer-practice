@@ -4,8 +4,10 @@ import com.example.bankproxy.clients.SavedSend
 import com.example.bankproxy.config.BankProxyProperties
 import com.example.bankproxy.exception.TimeLimitException
 import com.example.bankproxy.models.payment.ClaimedPayment
+import com.example.bankproxy.models.payment.NextCall
 import com.example.bankproxy.models.payment.Payment
 import com.example.bankproxy.models.payment.PaymentId
+import com.example.bankproxy.models.payment.PaymentInstruction
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.SendCount
 import com.example.transfers.database.Committed
@@ -59,14 +61,14 @@ class SendLimitSpec extends Specification {
     private static SavedSend savedBefore(Duration age) {
         def now = Instant.now()
         // Only the payment itself matters here, and not what is in it.
-        def order = new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null, null, null)
-        def claimed = new ClaimedPayment(new Payment.InProgress(order, new SendCount(1, now, now), now), now, now)
+        def order = new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, new PaymentInstruction(null, null, null))
+        def claimed = new ClaimedPayment(new Payment.InProgress(order, new SendCount(1, now, now), null, new NextCall(NextCall.Kind.FIND_STATUS, now)), now, now)
         new SavedSend(new Committed(claimed, System.nanoTime() - age.toNanos()))
     }
 
     private static BankProxyProperties settings(int claim, int trusted) {
         def seconds = { Duration.ofSeconds(it) }
         new BankProxyProperties(URI.create('http://bank'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
-                seconds(trusted), seconds(300), [seconds(1800)])
+                seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180))
     }
 }

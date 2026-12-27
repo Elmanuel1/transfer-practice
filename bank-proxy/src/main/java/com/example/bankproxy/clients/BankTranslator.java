@@ -1,10 +1,12 @@
 package com.example.bankproxy.clients;
 
+import com.example.bankproxy.models.payment.CancellationMessage;
+import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.SendReply;
 import com.example.bankproxy.models.payment.StatusReply;
-import org.jspecify.annotations.Nullable;
 
 /**
  * How one bank talks: all that the app of a bank adds, together with its settings. A response that it cannot read is no answer, and
@@ -12,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  */
 public interface BankTranslator {
 
-    BankRequest toSend(PaymentOrder order);
+    BankRequest toSend(PaymentOrder order, PaymentInstruction instruction);
 
     SendReply readSendReply(BankResponse response);
 
@@ -20,6 +22,10 @@ public interface BankTranslator {
 
     StatusReply readStatusReply(BankResponse response);
 
-    /** The payment that the response is about, or null when the bank does not name it. */
-    @Nullable PaymentId readPaymentId(BankResponse response);
+    /** The bank gets the same message again when it did not answer, so its id has to be in there. */
+    BankRequest toCancellationRequest(PaymentOrder order, CancellationMessage message);
+
+    CancellationReply readCancellationReply(BankResponse response);
+
+    AnswerReference readReference(BankResponse response);
 }

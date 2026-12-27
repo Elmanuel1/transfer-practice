@@ -29,6 +29,9 @@ import org.springframework.validation.annotation.Validated;
  * @param notFoundTrustedAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two questions about a payment that has no result
  * @param overdueAfter how long after the first send a person is told that there is no result
+ * @param takesCancellationRequests whether this bank can be asked to cancel a payment
+ * @param cancellationStatusEvery the time between two questions right after a cancellation request
+ * @param cancellationStatusFor how long after a cancellation request the questions come that often
  */
 @Validated
 @ConfigurationProperties("bank-proxy")
@@ -43,7 +46,10 @@ public record BankProxyProperties(
         @Min(1) @Max(3) int maxSends,
         @NotNull Duration notFoundTrustedAfter,
         @NotNull @DurationMin(millis = 1) Duration statusEvery,
-        @NotEmpty List<@NotNull Duration> overdueAfter) {
+        @NotEmpty List<@NotNull Duration> overdueAfter,
+        @NotNull Boolean takesCancellationRequests,
+        @NotNull @DurationMin(millis = 1) Duration cancellationStatusEvery,
+        @NotNull Duration cancellationStatusFor) {
 
     @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
     boolean isEncryptedOrLocal() {
@@ -57,6 +63,6 @@ public record BankProxyProperties(
             throw new TimeLimitException(longestCall, claimFor, notFoundTrustedAfter);
         }
         // A send is saved first, and can reach the bank until its call ends.
-        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter);
+        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter, takesCancellationRequests, cancellationStatusEvery, cancellationStatusFor);
     }
 }

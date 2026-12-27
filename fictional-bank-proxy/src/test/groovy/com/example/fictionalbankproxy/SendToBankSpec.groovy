@@ -152,10 +152,10 @@ class SendToBankSpec extends FictionalBankSpecification {
         when:
         timePasses(TRUSTED_AFTER)
 
-        then: "no fourth one, but the questions go on every 5 minutes"
-        settled(3, 6)
-        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 3]
-        nextCheckIsIn(290_000, 300_000)
+        then: "no fourth one. The bank never had it, and says so to a cancellation request too"
+        settled(3, 7)
+        bank.cancellations(id)*.body.reasonCode == ['TECH']
+        row().subMap('status', 'sends', 'cancelled_by') == [status: 'CANCELLED', sends: 3, cancelled_by: 'NOT_FOUND']
         bank.sends(id)*.paymentId == [id] * 3
     }
 
@@ -203,7 +203,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         told == [33, 723]
-        errors().every { it.startsWith("Payment $id has no result since ") }
+        errors().every { it.startsWith("Payment $id has no result for a long time") }
 
         when: "the bank answers after all"
         bank.payments[id] = [paymentId: id, status: 'ACSC']
@@ -316,7 +316,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
-        soon.eventually { assert app.worker().statusChecks.free.availablePermits() == 200 }
+        soon.eventually { assert app.worker().questions.free.availablePermits() == 200 }
 
         then:
         soon.eventually {

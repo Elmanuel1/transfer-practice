@@ -28,24 +28,33 @@ public sealed interface StatusCheck {
         private NotFound() {}
     }
 
+    /** The bank has it, and does not say yet how it ends. */
+    final class AtBank implements StatusCheck {
+        private AtBank() {}
+    }
+
     final class Undecided implements StatusCheck {
         private Undecided() {}
     }
 
     /**
      * Right after a send, "not found" can mean that the bank still works on it, and after a second one, "failed" can be about the
-     * first. So both count only when the question was asked late enough.
+     * first. So both count only when the question was asked late enough. Without a send there is nothing to wait for.
      */
-    static StatusCheck of(ClaimedPayment asked, StatusReply reply, RetryPolicy policy) {
-        SendCount count = asked.payment().count();
-        boolean lateEnough = !asked.claimedAt().isBefore(policy.trustedFrom(count));
+    static StatusCheck of(ClaimedPayment<?> asked, StatusReply reply, RetryPolicy policy) {
+        boolean lateEnough =
+                switch (asked.payment()) {
+                    case StoppedPayment _ -> true;
+                    case Payment.InProgress payment -> !asked.claimedAt().isBefore(policy.trustedFrom(payment.count()));
+                };
+        boolean sentOnce = asked.payment() instanceof Payment.InProgress payment && payment.count().sends() == 1;
         return switch (reply) {
             case StatusReply.Paid _ -> new Paid();
-            case StatusReply.Failed failed when lateEnough || count.sends() == 1 -> new Failed(failed.reasonCode());
+            case StatusReply.Failed failed when lateEnough || sentOnce -> new Failed(failed.reasonCode());
             case StatusReply.NotFound _ when lateEnough -> new NotFound();
+            case StatusReply.InProgress _ -> new AtBank();
             case StatusReply.Failed _,
                     StatusReply.NotFound _,
-                    StatusReply.InProgress _,
                     StatusReply.UnknownCode _,
                     StatusReply.NoAnswer _ -> new Undecided();
         };

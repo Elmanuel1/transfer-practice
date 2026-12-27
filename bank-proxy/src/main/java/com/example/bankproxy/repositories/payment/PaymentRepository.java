@@ -12,7 +12,10 @@ import org.jspecify.annotations.Nullable;
 
 public interface PaymentRepository {
 
-    /** Lets a worker send it at once. False, and nothing is saved, when there is a payment with this id already. */
+    /**
+     * Its first call to the bank is due at once: the send, or the question for the status when it has no instruction. False, and
+     * nothing is saved, when there is a payment with this id already.
+     */
     boolean insert(DbTransaction tx, Payment.Pending payment);
 
     /** The ones that exist, in any order. */
@@ -21,16 +24,15 @@ public interface PaymentRepository {
     /** One that is due to be sent, and that nobody else has locked. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx);
 
-    /** One whose status is due to be asked for, and that nobody else has locked or claimed. */
-    Optional<LockedPayment<Payment.InProgress>> findNextToCheckForUpdate(DbTransaction tx);
+    /** One that the bank is due to be asked about, and that nobody else has locked or claimed. */
+    Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx);
 
     LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id);
 
-    void updateClaim(DbTransaction tx, LockedPayment<?> locked, ClaimedPayment claimed);
+    /** With its cancellation request. Without a claim, another instance can take the payment when its next call is due. */
+    void updateOpen(DbTransaction tx, LockedPayment<?> locked, Payment.Open payment, @Nullable Instant claimedUntil);
 
-    /** Ends the claim, so another instance can take the payment when its next check is due. */
-    void updateNextCheck(DbTransaction tx, LockedPayment<?> locked, Payment.InProgress payment);
-
+    /** With its cancellation request. */
     void updateResult(DbTransaction tx, LockedPayment<?> locked, Payment.Final result);
 
     /** An answer of the bank that disagrees with the result, for a person. */
@@ -64,9 +66,13 @@ public interface PaymentRepository {
             return now;
         }
 
-        /** False once somebody else took the payment after this claim ran out, or gave it a result. */
-        public boolean isClaimedBy(ClaimedPayment claimed) {
-            return claimed.claimedUntil().equals(claimedUntil);
+        public @Nullable Instant claimedUntil() {
+            return claimedUntil;
+        }
+
+        /** Null once somebody else took the payment after this claim ran out, or gave it a result. */
+        public Payment.@Nullable Open openFor(ClaimedPayment<?> claimed) {
+            return claimed.claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open ? open : null;
         }
     }
 }

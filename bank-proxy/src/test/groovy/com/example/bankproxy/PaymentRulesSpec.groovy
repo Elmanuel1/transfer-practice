@@ -61,7 +61,7 @@ class PaymentRulesSpec extends Specification {
                 told << now + call
             }
             payment = payment.decide(StatusCheck.of(asked, new StatusReply.NoAnswer(), policy), saved, policy).payment()
-            now = Duration.between(SENT, payment.nextCheckAt()).toSeconds() + late
+            now = Duration.between(SENT, payment.nextCall().at()).toSeconds() + late
         }
 
         then: "at the first answer after each limit, and at most once more"
@@ -90,11 +90,11 @@ class PaymentRulesSpec extends Specification {
 
     private static RetryPolicy policy(int trusted, int statusEvery) {
         new RetryPolicy(3, Duration.ofSeconds(trusted), Duration.ofSeconds(statusEvery),
-                [HALF_AN_HOUR, TWELVE_HOURS].collect { Duration.ofSeconds(it) })
+                [HALF_AN_HOUR, TWELVE_HOURS].collect { Duration.ofSeconds(it) }, true, Duration.ofSeconds(10), Duration.ofSeconds(180))
     }
 
     private static Payment.InProgress payment(RetryPolicy policy = POLICY) {
-        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null, null, null)).send(SENT, policy)
+        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)).send(SENT, policy)
     }
 
     private static StatusCheck check(Payment.InProgress payment, int askedAt, StatusReply reply) {

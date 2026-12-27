@@ -1,0 +1,541 @@
+package com.example.fictionalbankproxy
+
+import com.example.bank.generated.CancelRequest
+import com.example.bank.generated.CancellationStatus
+import com.example.bank.generated.CancelledBy
+import com.example.bank.generated.Money
+import com.example.bank.generated.Payment
+import com.example.bank.generated.PaymentStatus
+import com.example.bank.generated.RequestCancellationRequest
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import spock.lang.AutoCleanup
+import spock.lang.Shared
+
+import java.util.concurrent.CountDownLatch
+
+import static com.example.fictionalbank.FictionalBank.after
+import static com.example.fictionalbank.FictionalBank.cutsTheConnection
+import static com.example.fictionalbank.FictionalBank.notFound
+import static com.example.fictionalbank.FictionalBank.says
+import static com.example.fictionalbank.FictionalBank.takes
+
+// Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
+class CancelSpec extends FictionalBankSpecification {
+
+    @Shared
+    @AutoCleanup
+    ProxyApp app = new ProxyApp(bank.url())
+
+    def "a payment that the proxy #has is cancelled by #who once the bank does not have it, and never sent when it comes later"() {
+        given:
+        if (has == 'has not sent') {
+            saveUnsent()
+        }
+
+        when:
+        def answer = this."$call"()
+
+        then:
+        answer.status == PaymentStatus.PAYMENT_STATUS_PENDING
+        answer.cancellation == CancellationStatus.CANCELLATION_STATUS_PENDING
+        settled(0, 1)
+        row().subMap('status', 'cancelled_by', 'next_call') == [status: 'CANCELLED', cancelled_by: who, next_call: null]
+        request().subMap('status', 'requested_by', 'messages') == [status: 'ACCEPTED', requested_by: who, messages: 0]
+
+        when: "the payment comes after all"
+        def late = app.calls.send(payment(id)).payment
+        sleep(300)
+
+        then:
+        late.status == PaymentStatus.PAYMENT_STATUS_CANCELLED
+        late.cancelledBy == CancelledBy.valueOf("CANCELLED_BY_$who")
+        late.cancellation == CancellationStatus.CANCELLATION_STATUS_ACCEPTED
+        settled(0, 1)
+        bank.cancellations(id).empty
+
+        where:
+        has             | call                  | who
+        'has not sent'  | 'cancel'              | 'TIME_LIMIT'
+        'has not sent'  | 'requestCancellation' | 'CUSTOMER'
+        'does not know' | 'cancel'              | 'TIME_LIMIT'
+        'does not know' | 'requestCancellation' | 'CUSTOMER'
+    }
+
+    def "while the bank does not answer, an unsent payment stays open and is asked for every 10 seconds, then every 5 minutes"() {
+        given:
+        bank.onStatus(id, noAnswer(), noAnswer())
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(0, 1)
+        row().status == 'PENDING'
+        nextCallIsIn(5_000, 10_000)
+
+        when:
+        timePasses('3 minutes')
+
+        then:
+        settled(0, 2)
+        row().status == 'PENDING'
+        nextCallIsIn(290_000, 300_000)
+
+        when:
+        timePasses('5 minutes')
+
+        then:
+        settled(0, 3)
+        row().status == 'CANCELLED'
+    }
+
+    def "a person is told 30 minutes after a cancellation that the bank does not answer"() {
+        given:
+        bank.onStatus(id, *([noAnswer()] * 3))
+        requestCancellation()
+        settled(0, 1)
+
+        when:
+        timePasses('26 minutes')
+        settled(0, 2)
+
+        then:
+        errors().empty
+
+        when:
+        timePasses('5 minutes')
+        settled(0, 3)
+
+        then:
+        errors() == ["Payment $id has no result for a long time".toString()]
+    }
+
+    def "when the bank has a payment that was never sent, a person is told, and no money goes back"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+        bank.onStatus(id, says(200, [status: 'PDNG']), says(200, [status: 'PDNG']))
+
+        when:
+        cancel()
+
+        then: "our own request is gone, because the bank never got it"
+        settled(0, 2)
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 3]
+        requests().empty
+        errors() == ["Payment $id is at the bank, and was never sent".toString()]
+
+        when: "the customer cancels it now"
+        requestCancellation()
+
+        then: "the bank gets the request, but 'failed' does not count yet"
+        settled(0, 3)
+        bank.cancellations(id).size() == 1
+        row().status == 'IN_PROGRESS'
+
+        when:
+        timePasses(TRUSTED_AFTER)
+
+        then:
+        settled(0, 4)
+        row().subMap('status', 'cancelled_by') == [status: 'CANCELLED', cancelled_by: 'CUSTOMER']
+    }
+
+    def "a customer's request goes on to the bank when that has a payment that was never sent"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(0, 2)
+        bank.cancellations(id)*.body.reasonCode == ['CUST']
+        errors().size() == 1
+
+        when:
+        timePasses(TRUSTED_AFTER)
+
+        then:
+        settled(0, 3)
+        row().subMap('status', 'cancelled_by') == [status: 'CANCELLED', cancelled_by: 'CUSTOMER']
+    }
+
+    def "a sent payment is cancelled when the bank accepts, and its status says so too"() {
+        given:
+        inProgress()
+
+        when:
+        def answer = requestCancellation()
+
+        then:
+        answer.status == PaymentStatus.PAYMENT_STATUS_IN_PROGRESS
+        answer.cancellation == CancellationStatus.CANCELLATION_STATUS_PENDING
+        settled(1, 1)
+        row().subMap('status', 'cancelled_by', 'reason_code') == [status: 'CANCELLED', cancelled_by: 'CUSTOMER', reason_code: null]
+        request().subMap('status', 'answer', 'messages') == [status: 'ACCEPTED', answer: 'CNCL', messages: 1]
+        bank.cancellations(id)*.body == [[cancellationRequestId: request().message_id, paymentId: id, amount: '10.50', currency: 'USD', reasonCode: 'CUST']]
+    }
+
+    def "after an accepted cancellation, #status does not give the money back yet"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, says(200, [status: 'CNCL']))
+        bank.onStatus(id, answer)
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(1, 1)
+        row().status == 'IN_PROGRESS'
+        nextCallIsIn(5_000, 10_000)
+
+        where:
+        status        | answer
+        'in progress' | says(200, [status: 'PDNG'])
+        'no answer'   | noAnswer()
+        'not found'   | notFound()
+    }
+
+    def "a payment that was paid all the same is paid, and the request is refused"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, says(200, [status: bankSays]))
+        bank.payments[id] = [paymentId: id, status: status, reasonCode: reason]
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(1, 1)
+        row().subMap('status', 'reason_code') == [status: saved, reason_code: reason]
+        request().status == 'REJECTED'
+
+        where:
+        bankSays | status | reason | saved
+        'CNCL'   | 'ACSC' | null   | 'PAID'
+        'PDCR'   | 'ACSC' | null   | 'PAID'
+        'PDCR'   | 'RJCT' | 'AC04' | 'NOT_PAID'
+    }
+
+    def "without an answer, the same request goes to the bank again after 5 minutes"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, cutsTheConnection(false))
+        bank.onStatus(id, *([says(200, [status: 'PDNG'])] * 2))
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(1, 1)
+        nextCallIsIn(5_000, 10_000)
+
+        when:
+        timePasses('4 minutes')
+
+        then: "only the status until then"
+        settled(1, 2)
+        bank.cancellations(id).size() == 1
+        nextCallIsIn(50_000, 60_000)
+
+        when:
+        timePasses('1 minute')
+
+        then:
+        settled(1, 3)
+        bank.cancellations(id)*.body*.cancellationRequestId == [request().message_id] * 2
+        row().status == 'CANCELLED'
+    }
+
+    def "a request that the bank has not decided is not sent again"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, says(200, [status: 'PDCR']))
+        requestCancellation()
+        settled(1, 1)
+
+        when:
+        timePasses('6 minutes')
+
+        then:
+        settled(1, 2)
+        bank.cancellations(id).size() == 1
+        row().status == 'IN_PROGRESS'
+        request().subMap('status', 'answer') == [status: 'PENDING', answer: 'PDCR']
+        nextCallIsIn(290_000, 300_000)
+    }
+
+    def "when the bank never had the payment, it is cancelled once that is sure, and not sent again"() {
+        given:
+        bank.onSend(id, cutsTheConnection(false))
+        app.calls.send(payment(id))
+        settled(1, 0)
+
+        when:
+        requestCancellation()
+
+        then: "too early to be sure"
+        settled(1, 1)
+        row().status == 'IN_PROGRESS'
+        request().subMap('status', 'answer', 'answer_reason_code') == [status: 'PENDING', answer: 'RJCR', answer_reason_code: 'NOOR']
+
+        when:
+        timePasses(TRUSTED_AFTER)
+
+        then:
+        settled(1, 2)
+        row().subMap('status', 'cancelled_by', 'sends') == [status: 'CANCELLED', cancelled_by: 'CUSTOMER', sends: 1]
+    }
+
+    def "when the payment arrives after the bank said that it never had it, the bank gets one new request, and no third"() {
+        given:
+        bank.onSend(id, cutsTheConnection(false))
+        app.calls.send(payment(id))
+        settled(1, 0)
+        bank.onCancellation(id, *([says(200, [status: 'RJCR', reasonCode: 'NOOR'])] * 2))
+        requestCancellation()
+        settled(1, 1)
+        def first = request().message_id
+
+        when:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+        timePasses('10 seconds')
+
+        then:
+        settled(1, 3)
+        bank.cancellations(id)*.body*.cancellationRequestId == [first, request().message_id]
+        request().subMap('status', 'messages') == [status: 'REJECTED', messages: 2]
+        request().message_id != first
+        row().status == 'IN_PROGRESS'
+
+        when:
+        timePasses('10 minutes')
+
+        then:
+        settled(1, 4)
+        bank.cancellations(id).size() == 2
+    }
+
+    def "after the bank refused, a payment that it does not have is sent again"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, says(200, [status: 'RJCR', reasonCode: 'LEGL']))
+
+        when:
+        def answer = { app.calls.requestCancellation(cancellation()).payment }
+        answer()
+
+        then:
+        settled(1, 1)
+        request().subMap('status', 'answer_reason_code') == [status: 'REJECTED', answer_reason_code: 'LEGL']
+        answer().cancellation == CancellationStatus.CANCELLATION_STATUS_REJECTED
+
+        when:
+        bank.payments.remove(id)
+        timePasses(TRUSTED_AFTER)
+
+        then:
+        settled(2, 2)
+        row().status == 'PAID'
+        bank.cancellations(id).size() == 1
+    }
+
+    def "a request that comes while the payment is on its way goes out once that call has ended"() {
+        given:
+        def open = new CountDownLatch(1)
+        bank.onSend(id, after(open, takes(result)))
+        app.calls.send(payment(id))
+        soon.eventually { assert bank.sends(id).size() == 1 }
+
+        when:
+        requestCancellation()
+        sleep(300)
+
+        then:
+        bank.cancellations(id).empty
+        request().status == 'PENDING'
+
+        when:
+        open.countDown()
+
+        then:
+        settled(1, questions)
+        bank.cancellations(id).size() == requests
+        row().status == saved
+        request().status == cancellation
+
+        where:
+        result | saved       | questions | requests | cancellation
+        'PDNG' | 'CANCELLED' | 1         | 1        | 'ACCEPTED'
+        'ACSC' | 'PAID'      | 0         | 0        | 'REJECTED'
+    }
+
+    def "a request that comes while the bank is asked for the status goes out after the answer"() {
+        given:
+        def open = new CountDownLatch(1)
+        inProgress()
+        bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
+        timePasses(TRUSTED_AFTER)
+        soon.eventually { assert bank.questions(id).size() == 1 }
+
+        when:
+        requestCancellation()
+        open.countDown()
+
+        then:
+        settled(1, 2)
+        bank.cancellations(id).size() == 1
+        row().status == 'CANCELLED'
+    }
+
+    def "Cancel changes nothing about a payment that was sent"() {
+        given:
+        inProgress()
+
+        when:
+        def answer = cancel()
+
+        then:
+        answer.status == PaymentStatus.PAYMENT_STATUS_IN_PROGRESS
+        answer.cancellation == CancellationStatus.CANCELLATION_STATUS_UNSPECIFIED
+        requests().empty
+    }
+
+    def "a payment with a result is not cancelled any more"() {
+        given:
+        app.calls.send(payment(id))
+        settled(1, 0)
+
+        when:
+        def answers = [requestCancellation(), cancel()]
+
+        then:
+        answers*.status == [PaymentStatus.PAYMENT_STATUS_PAID] * 2
+        requests().empty
+    }
+
+    def "#calls make one request, with its first time, and #who as where it came from"() {
+        given:
+        bank.onStatus(id, *([noAnswer()] * 3))
+        this."${calls[0]}"()
+        settled(0, 1)
+        def before = request()
+
+        when:
+        calls.drop(1).each { this."$it"() }
+
+        then:
+        request() == before + [requested_by: who, reason_code: who == 'CUSTOMER' ? 'CUST' : 'TECH']
+        row().status == 'PENDING'
+
+        where:
+        calls                                                       | who
+        ['cancel', 'cancel']                                        | 'TIME_LIMIT'
+        ['cancel', 'requestCancellation']                           | 'CUSTOMER'
+        ['requestCancellation', 'cancel', 'requestCancellation']    | 'CUSTOMER'
+    }
+
+    def "the customer's request takes over the one of the proxy, and the bank gets one"() {
+        given: "a bank that does not have the payment after the last send, and does not decide"
+        bank.onSend(id, *([cutsTheConnection(false)] * 3))
+        bank.onCancellation(id, says(200, [status: 'PDCR']))
+        app.calls.send(payment(id))
+        settled(1, 0)
+        [2, 3].each {
+            timePasses(TRUSTED_AFTER)
+            settled(it, it - 1)
+        }
+        timePasses(TRUSTED_AFTER)
+        settled(3, 4)
+
+        when:
+        requestCancellation()
+
+        then:
+        request().subMap('requested_by', 'reason_code', 'messages') == [requested_by: 'CUSTOMER', reason_code: 'TECH', messages: 1]
+        bank.cancellations(id).size() == 1
+    }
+
+    def "an answer about #what does not count, and a person is told"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, says(200, [status: 'CNCL'] + wrong))
+        bank.onStatus(id, says(200, [status: 'PDNG']))
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(1, 1)
+        request().subMap('status', 'answer') == [status: 'PENDING', answer: null]
+        errors().size() == 1
+
+        where:
+        what               | wrong
+        'another payment'  | [paymentId: 'x']
+        'another request'  | [cancellationRequestId: 'x']
+        'another amount'   | [amount: '10.51']
+        'another currency' | [currency: 'EUR']
+        'an unknown code'  | [status: 'WHAT']
+    }
+
+    def "a cancellation with another amount is refused"() {
+        given:
+        inProgress()
+
+        when:
+        app.calls.requestCancellation(cancellation('10.51'))
+
+        then:
+        def refused = thrown(StatusRuntimeException)
+        refused.status.code == Status.Code.ALREADY_EXISTS
+        requests().empty
+    }
+
+    /** The client asks a second time by itself when a connection ends without an answer. After an error page it does not. */
+    private static Closure noAnswer() {
+        says(500, 'error')
+    }
+
+    private Payment cancel() {
+        app.calls.cancel(CancelRequest.newBuilder().setPaymentId(id).setAmount(cancellation().amount).build()).payment
+    }
+
+    private Payment requestCancellation() {
+        app.calls.requestCancellation(cancellation()).payment
+    }
+
+    private RequestCancellationRequest cancellation(String amount = '10.50') {
+        RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(Money.newBuilder().setValue(amount).setCurrency('USD')).build()
+    }
+
+    private void inProgress() {
+        bank.onSend(id, takes('PDNG'))
+        app.calls.send(payment(id))
+        settled(1, 0)
+    }
+
+    /** One whose send is not due yet, so no instance takes it before the cancellation comes. */
+    private void saveUnsent() {
+        jdbc.sql("""
+                INSERT INTO payments (id, amount, currency, sender_account_id, sender_name, sender_street, sender_postcode, sender_town, sender_country,
+                    receiver_name, receiver_bank, receiver_account_number, message, status, next_call, next_call_at)
+                VALUES (?, 10.50, 'USD', 'acc_1', 'Alice Sender', '1 Main Street', '100001', 'Lagos', 'NG', 'Bob Receiver', 'ABCDUS33', '0123456789',
+                    'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(id).update()
+    }
+
+    private List<Map<String, Object>> requests() {
+        jdbc.sql('SELECT * FROM cancellation_requests WHERE payment_id = ?').param(id).query().listOfRows()
+    }
+
+    private Map<String, Object> request() {
+        requests().first()
+    }
+
+    private boolean nextCallIsIn(long least, long most) {
+        def millis = row().next_call_at.time - System.currentTimeMillis()
+        millis > least && millis <= most + 100
+    }
+}

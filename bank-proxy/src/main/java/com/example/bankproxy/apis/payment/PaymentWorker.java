@@ -3,6 +3,7 @@ package com.example.bankproxy.apis.payment;
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.services.payment.PaymentService;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -13,32 +14,35 @@ import org.springframework.stereotype.Component;
 class PaymentWorker implements DisposableBean {
 
     private final DueWork<SavedSend> sends;
-    private final DueWork<ClaimedPayment> statusChecks;
+    private final DueWork<ClaimedPayment<Payment.Open>> questions;
     private final BankProxyProperties properties;
 
     PaymentWorker(PaymentService payments, BankProxyProperties properties) {
         this.properties = properties;
         sends = new DueWork<>("sends", properties.openCalls(), payments::saveNextSend, payments::send);
-        statusChecks = new DueWork<>(
-                "status checks", properties.openCalls(), payments::claimNextStatusCheck, payments::checkStatus);
+        questions = new DueWork<>("questions", properties.openCalls(), payments::claimNextQuestion, payments::ask);
     }
 
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")
     void callBank() {
         send();
-        statusChecks.start();
+        ask();
     }
 
     void send() {
         sends.start();
     }
 
+    void ask() {
+        questions.start();
+    }
+
     @Override
     public void destroy() throws InterruptedException {
         sends.takeNoMore();
-        statusChecks.takeNoMore();
+        questions.takeNoMore();
         // Later than that, another instance takes the payment.
         sends.awaitOpenCalls(properties.claimFor());
-        statusChecks.awaitOpenCalls(properties.claimFor());
+        questions.awaitOpenCalls(properties.claimFor());
     }
 }

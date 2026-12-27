@@ -1,14 +1,22 @@
 package com.example.fictionalbankproxy.clients;
 
+import com.example.bankproxy.clients.AnswerReference;
 import com.example.bankproxy.clients.BankRequest;
 import com.example.bankproxy.clients.BankResponse;
 import com.example.bankproxy.clients.BankTranslator;
 import com.example.bankproxy.config.BankProxyProperties;
+import com.example.bankproxy.models.payment.CancellationAnswer.Code;
+import com.example.bankproxy.models.payment.CancellationMessage;
+import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.PersonalData;
+import com.example.bankproxy.models.payment.Receiver;
 import com.example.bankproxy.models.payment.SendReply;
+import com.example.bankproxy.models.payment.Sender;
 import com.example.bankproxy.models.payment.StatusReply;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
 class FictionalBankMapper implements BankTranslator {
 
     private static final String PAYMENTS = "/payments";
+    private static final String CANCELLATION_REQUESTS = "/cancellation-requests";
     private static final int OK = 200;
     private static final int NOT_FOUND = 404;
 
@@ -42,28 +51,61 @@ class FictionalBankMapper implements BankTranslator {
 
     record ReceiverBody(String name, String bank, String accountNumber) {}
 
+    record CancellationBody(String cancellationRequestId, String paymentId, String amount, String currency, String reasonCode) {}
+
     /** The bank can leave out each of them. */
-    record AnswerBody(@Nullable String paymentId, @Nullable String status, @Nullable String reasonCode) {}
+    record AnswerBody(
+            @Nullable String paymentId,
+            @Nullable BigDecimal amount,
+            @Nullable String currency,
+            @Nullable String cancellationRequestId,
+            @Nullable String status,
+            @Nullable String reasonCode) {}
 
     @Override
-    public BankRequest toSend(PaymentOrder order) {
-        PersonalData message = order.message();
+    public BankRequest toSend(PaymentOrder order, PaymentInstruction instruction) {
+        Sender sender = instruction.sender();
+        Receiver receiver = instruction.receiver();
+        PersonalData message = instruction.message();
         PaymentBody body = new PaymentBody(
                 order.id().value(),
                 order.amount().toPlainString(),
                 order.currency().name(),
                 new SenderBody(
-                        order.sender().name().value(),
-                        order.sender().street().value(),
-                        order.sender().postcode().value(),
-                        order.sender().town().value(),
-                        order.sender().country()),
+                        sender.name().value(),
+                        sender.street().value(),
+                        sender.postcode().value(),
+                        sender.town().value(),
+                        sender.country()),
                 new ReceiverBody(
-                        order.receiver().name().value(),
-                        order.receiver().bank(),
-                        order.receiver().accountNumber().value()),
+                        receiver.name().value(), receiver.bank(), receiver.accountNumber().value()),
                 message == null ? null : message.value());
         return signed("POST", PAYMENTS, json.writeValueAsString(body));
+    }
+
+    @Override
+    public BankRequest toCancellationRequest(PaymentOrder order, CancellationMessage message) {
+        CancellationBody body = new CancellationBody(
+                message.id().value(),
+                order.id().value(),
+                order.amount().toPlainString(),
+                order.currency().name(),
+                message.reasonCode());
+        return signed("POST", CANCELLATION_REQUESTS, json.writeValueAsString(body));
+    }
+
+    @Override
+    public CancellationReply readCancellationReply(BankResponse response) {
+        AnswerBody answer = read(response).orElse(null);
+        if (answer == null || answer.status() == null || response.status() != OK) {
+            return new CancellationReply.NoAnswer();
+        }
+        return switch (answer.status()) {
+            case "CNCL" -> CancellationReply.of(Code.CNCL, answer.reasonCode());
+            case "RJCR" -> CancellationReply.of(Code.RJCR, answer.reasonCode());
+            case "PDCR" -> CancellationReply.of(Code.PDCR, answer.reasonCode());
+            default -> new CancellationReply.UnknownCode(answer.status());
+        };
     }
 
     @Override
@@ -102,8 +144,11 @@ class FictionalBankMapper implements BankTranslator {
     }
 
     @Override
-    public @Nullable PaymentId readPaymentId(BankResponse response) {
-        return read(response).map(AnswerBody::paymentId).map(PaymentId::new).orElse(null);
+    public AnswerReference readReference(BankResponse response) {
+        return read(response)
+                .map(answer -> new AnswerReference(
+                        answer.paymentId(), answer.amount(), answer.currency(), answer.cancellationRequestId()))
+                .orElse(new AnswerReference(null, null, null, null));
     }
 
     private Optional<AnswerBody> read(BankResponse response) {

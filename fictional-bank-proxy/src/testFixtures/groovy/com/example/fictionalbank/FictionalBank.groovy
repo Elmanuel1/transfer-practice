@@ -29,12 +29,13 @@ class FictionalBank implements AutoCloseable {
     final Queue<String> taken = new ConcurrentLinkedQueue<>()
 
     private final Map<String, Queue<Closure>> sendAnswers = new ConcurrentHashMap<>()
+    private final Map<String, Queue<Closure>> cancellationAnswers = new ConcurrentHashMap<>()
     private final Map<String, Queue<Closure>> statusAnswers = new ConcurrentHashMap<>()
     private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
 
     FictionalBank() {
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
-        ['/payments', '/api/payments'].each { path -> server.createContext(path) { answer(it) } }
+        ['/payments', '/api/payments', '/cancellation-requests'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
     }
 
@@ -52,8 +53,17 @@ class FictionalBank implements AutoCloseable {
         statusAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
 
+    /** What the bank does with the next requests to cancel this payment, one for each. After them, it cancels what it has not paid. */
+    void onCancellation(String id, Closure... answers) {
+        cancellationAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
+    }
+
+    List<Map> cancellations(String id) {
+        requests.findAll { it.body.cancellationRequestId && it.paymentId == id }
+    }
+
     List<Map> sends(String id) {
-        requests.findAll { it.method == 'POST' && it.paymentId == id }
+        requests.findAll { it.method == 'POST' && !it.body.cancellationRequestId && it.paymentId == id }
     }
 
     List<Map> questions(String id) {
@@ -130,12 +140,23 @@ class FictionalBank implements AutoCloseable {
                 return
             }
             requests << [method: call.requestMethod, paymentId: id, body: content, at: System.nanoTime()]
-            def next = (sent ? sendAnswers : statusAnswers)[id]?.poll()
-            (next ?: (sent ? takes('ACSC') : truth()))(this, call, id)
+            def cancels = content.cancellationRequestId
+            def next = (cancels ? cancellationAnswers : sent ? sendAnswers : statusAnswers)[id]?.poll()
+            (next ?: (cancels ? decides() : sent ? takes('ACSC') : truth()))(this, call, id)
         } catch (IOException ignored) {
             // The proxy has closed the connection.
         } finally {
             call.close()
+        }
+    }
+
+    private static Closure decides() {
+        return { FictionalBank bank, HttpExchange call, String id ->
+            def status = bank.payments[id]?.status
+            if (status == 'PDNG') {
+                bank.payments[id] = [paymentId: id, status: 'RJCT', reasonCode: 'CUST']
+            }
+            json(call, 200, [paymentId: id] + (status == 'ACSC' ? [status: 'RJCR', reasonCode: 'LEGL'] : status ? [status: 'CNCL'] : [status: 'RJCR', reasonCode: 'NOOR']))
         }
     }
 

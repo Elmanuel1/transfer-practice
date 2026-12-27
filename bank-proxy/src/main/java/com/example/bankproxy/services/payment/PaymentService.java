@@ -22,9 +22,15 @@ public interface PaymentService {
     /** Gives the payment to the bank, and saves what the bank says. */
     void send(SavedSend send);
 
-    /** Takes a payment whose status is due to be asked for. Empty when there is none. */
-    Optional<ClaimedPayment> claimNextStatusCheck();
+    /** Takes a payment that the bank is due to be asked about. Empty when there is none. */
+    Optional<ClaimedPayment<Payment.Open>> claimNextQuestion();
 
-    /** Asks the bank for the status and saves it. When the bank does not have the payment, it is sent again. */
-    void checkStatus(ClaimedPayment claimed);
+    /** Asks the bank for the status, or for a cancellation, and saves the answer. A payment that the bank does not have can be sent again. */
+    void ask(ClaimedPayment<Payment.Open> claimed);
+
+    /** Stops a payment that was not sent, also when it comes later. One that was sent stays as it is. */
+    Payment cancelUnsent(PaymentOrder order);
+
+    /** Stops a payment that was not sent, or lets the bank be asked to cancel one that was. */
+    Payment requestCancellation(PaymentOrder order);
 }

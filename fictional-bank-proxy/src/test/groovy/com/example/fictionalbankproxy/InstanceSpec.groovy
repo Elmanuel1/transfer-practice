@@ -110,7 +110,7 @@ class InstanceSpec extends FictionalBankSpecification {
         when:
         def worker = app.worker()
         def stop = CompletableFuture.runAsync { app.close() }
-        soon.eventually { assert worker.sends.threads.shutdown && worker.statusChecks.threads.shutdown }
+        soon.eventually { assert worker.sends.threads.shutdown && worker.questions.threads.shutdown }
 
         then:
         !stop.done

@@ -121,9 +121,9 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
-| the proxy of a bank | `payments` | `payments`, `bank_messages` | `payments` (`status`, `reason_code`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`) |
+| the proxy of a bank | `payments`, `cancellation_requests` | `payments`, `cancellation_requests`, `bank_messages` | `cancellation_requests`, `payments` (`status`, `reason_code`, `cancelled_by`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`) |
 
-`ledger-service` also needs `USAGE` on the sequence `outside_account_number`. No permission lets an app delete a row.
+`ledger-service` also needs `USAGE` on the sequence `outside_account_number`. Only the proxy of a bank may delete, and only from `cancellation_requests`: a request of its own that never went to the bank, for a payment that the bank turns out to have.
 
 `transfer-consumer` also has a user in Kafka. It reads, makes and sends to the topic in `transfer-consumer.topic` and the ones for its retries, whose names
 begin with the same name and `-retry-`, and changes their settings and number of partitions. It reads as the consumer groups `transfer-consumer`,

@@ -60,11 +60,16 @@ abstract class FictionalBankSpecification extends Specification {
     /** Moves all times of the payment back, as if so much time had passed. */
     void timePasses(String time, String paymentId = id) {
         jdbc.sql("""
+                WITH request AS (
+                    UPDATE cancellation_requests
+                    SET requested_at = requested_at - time.passed, sent_at = sent_at - time.passed, decided_at = decided_at - time.passed
+                    FROM (SELECT CAST(? AS INTERVAL) AS passed) time
+                    WHERE payment_id = ?)
                 UPDATE payments
                 SET first_sent_at = first_sent_at - time.passed, last_sent_at = last_sent_at - time.passed,
                     next_call_at = next_call_at - time.passed, claimed_until = claimed_until - time.passed
                 FROM (SELECT CAST(? AS INTERVAL) AS passed) time
-                WHERE id = ?""").params(time, paymentId).update()
+                WHERE id = ?""").params(time, paymentId, time, paymentId).update()
     }
 
     /** Waits until no instance works on the payment, after the bank got so many sends and questions about it. */
