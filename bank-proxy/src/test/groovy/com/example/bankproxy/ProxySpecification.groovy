@@ -14,7 +14,8 @@ import org.springframework.test.context.DynamicPropertySource
 import spock.lang.Specification
 
 // Calls the running app over the network, as the transfer apps do.
-@SpringBootTest(classes = TestBankApplication)
+// Nothing here takes the metrics, and an export that fails would write an error to the log.
+@SpringBootTest(classes = TestBankApplication, properties = 'management.otlp.metrics.export.enabled=false')
 abstract class ProxySpecification extends Specification {
 
     @DynamicPropertySource

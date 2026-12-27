@@ -130,7 +130,6 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public void send(SavedSend send) {
         ClaimedPayment<Payment.InProgress> claimed = send.claimed();
-        paymentLog.send(claimed.id(), claimed.payment().count().sends());
         SendReply reply = bank.send(send);
         saveAnswer(claimed, payment -> payment.contradiction(reply.result()), (payment, now) -> inProgress(payment).decide(reply, now));
     }
@@ -142,7 +141,7 @@ class PaymentServiceImpl implements PaymentService {
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
             paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
             CancellationReply reply = bank.requestCancellation(payment.order(), message);
-            saveAnswer(claimed, locked -> reply.contradiction(locked.cancellation(), message), (locked, now) -> inProgress(locked).decide(reply, now));
+            saveAnswer(claimed, locked -> reply.contradiction(locked.cancellation(), message), (locked, now) -> claimed.decide(inProgress(locked), reply, now));
             return;
         }
         StatusReply reply = bank.findStatus(payment.order());
