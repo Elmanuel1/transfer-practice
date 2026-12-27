@@ -12,15 +12,15 @@ WITH transfer AS (
            CASE to_account WHEN 'SENDER' THEN sender WHEN 'RECEIVER' THEN receiver ELSE to_account END AS to_account_id,
            amount, currency
     FROM transfer
-    -- When it was rejected too late, all of its money came back, or none was taken.
-    JOIN movements ON movements.kind = CASE WHEN rejected_too_late THEN 'rejected' ELSE transfer.kind END
+    -- When it was cancelled, all of its money came back. When it was rejected too late, that too, or none was taken.
+    JOIN movements ON movements.kind = CASE WHEN rejected_too_late OR transfer.status = 'CANCELLED' THEN 'rejected' ELSE transfer.kind END
     WHERE NOT rejected_too_late OR EXISTS (SELECT FROM in_ledger WHERE client_id = transfer.id)
 )
 SELECT 'wrong end' AS problem, kind, transfer.id, transfer.status, transfer.reason_code
 FROM transfer
-JOIN ends USING (kind)
 WHERE waiting_for IS NOT NULL
-   OR (NOT rejected_too_late AND (transfer.status, transfer.reason_code) IS DISTINCT FROM (ends.status, ends.reason_code))
+   OR (NOT rejected_too_late AND NOT EXISTS (
+       SELECT FROM ends WHERE (ends.kind, ends.status, ends.reason_code) IS NOT DISTINCT FROM (transfer.kind, transfer.status, transfer.reason_code)))
 UNION ALL
 SELECT 'not in the ledger', NULL, client_id, to_account_id, amount::TEXT
 FROM (SELECT * FROM expected EXCEPT ALL SELECT * FROM in_ledger) AS missing

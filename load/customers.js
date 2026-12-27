@@ -21,7 +21,7 @@ export const options = {
   thresholds: { dropped_iterations: ['count==0'] },
 };
 
-// The bank reads the kind in the message of a payment, and does what it says. See FictionalBank.
+// The bank reads the kind in the message of a payment, and does what it says. See FictionalBankApp.
 // What must become of each kind is in faults_setup.sql, with these amounts.
 const toCustomer = (id) => ({ counterparty: { accountId: id } });
 const toSomeoneOutside = () => ({ counterparty: { name: 'Bob', accountNumber: '0123456789', bank: 'NBNKUS33' } });
@@ -31,6 +31,7 @@ const KINDS = {
   settled: toSomeoneOutside,
   rejected: toSomeoneOutside,
   returned: toSomeoneOutside,
+  cancelled: toSomeoneOutside,
   too_expensive: (id) => ({ ...toCustomer(id), amount: 2000000 }),
 };
 if (LATER === 'true') {
@@ -91,5 +92,13 @@ export default function () {
   for (const answer of answers) {
     if (answer.status === 201) tell(quote.json('id'), answer.json('id'), answer.json('status'));
     else tell(quote.json('id'), '', refusals[answer.status] || `TRANSFER_${answer.status}`);
+  }
+
+  // Some cancel before the bank has the payment, some while it has it, and some just when it pays. A transfer that has ended is 409.
+  if (kind === 'cancelled' && answers.some(({ status }) => status === 201)) {
+    sleep(number % 3);
+    const transfer = answers.find(({ status }) => status === 201).json('id');
+    const cancelled = ask(`/transfers/${transfer}/cancellation-requests`, null, 1, ({ status }) => status === 202 || status === 409);
+    if (cancelled.length === 0) tell(quote.json('id'), transfer, 'NOT_CANCELLED');
   }
 }

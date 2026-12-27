@@ -3,6 +3,10 @@ name: Fault test
 # Not part of the build: it takes minutes. It also runs every night, because it depends on timing, and one run can miss a problem.
 on:
   workflow_dispatch:
+    inputs:
+      base:
+        description: 'The branch that has the version before, for the fault "update". Without it, the branch below the pull request, or main.'
+        default: ''
   schedule:
     - cron: '23 3 * * *'
   push:
@@ -20,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: fault-test-${{ github.ref }}
@@ -46,6 +51,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The update starts from the version that the branch below has.
+          fetch-depth: 0
+
+      - name: Find the branch below
+        if: matrix.fault == 'update'
+        run: |
+          [ -n "$BASE" ] || BASE=$(gh pr list --head "$GITHUB_REF_NAME" --json baseRefName --jq '.[0].baseRefName // "main"')
+          echo "BASE=origin/$BASE" >> "$GITHUB_ENV"
+        env:
+          BASE: ${{ inputs.base }}
+          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
