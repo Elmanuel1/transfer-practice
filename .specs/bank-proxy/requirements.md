@@ -88,7 +88,8 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | C23 | If a customer cancels a `SCHEDULED` transfer that waits for `RETURN` because the rate fell too far, then the transfer service shall answer `202`, and show `CANCELLED` with the reason `CUST` in the end. |
 | C24 | If the proxy has saved a cancellation request of its own when the customer cancels, then it shall send no second one, save `CUSTOMER` as where it came from, and answer with the state of the first. |
 | C25 | When the proxy cancels a payment without a saved send, it shall save a cancellation request, send no payment with that id from then on, and ask the bank for the status. It shall save `CANCELLED` only when the bank says "not found", which is trusted at once, because nothing was sent. If the bank gives no answer, then the proxy shall go on asking as in C18, and call a person 30 minutes and 12 hours after the request was saved. |
-| C26 | If the bank has a payment that the proxy has no saved send of, then the proxy shall save it as `IN_PROGRESS` with one send at that moment, give no money back, and call a person. A request of a customer then goes on as in C8 or C9, and any other becomes `REJECTED`. |
+| C26 | If the bank has a payment that the proxy has no saved send of, then the proxy shall save it as `IN_PROGRESS` with its last send at that moment, never send it, give no money back, and call a person. A request of a customer then goes on as in C8 or C9. Any other request never went to the bank, so the proxy shall remove it. A later "not found" is handled as after the last send (B6, B25). |
+| C27 | While a cancellation request is open, `Cancel` and a repeated `RequestCancellation` shall save nothing new, keep its times and where it came from, and get its state as the answer. Only a customer changes where it came from (C24). |
 
 ## Service levels
 

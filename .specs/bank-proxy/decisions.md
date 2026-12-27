@@ -212,9 +212,10 @@ A send, a result and a cancellation all lock the row of the payment first. So a 
 | The bank says | What happens |
 |---|---|
 | it does not have it | `CANCELLED`, and the money goes back. This "not found" needs no waiting time, because there is no send that could still arrive |
-| it has it | our own row is wrong. The payment becomes `IN_PROGRESS`, no money goes back, and a person is told. From then on it is handled like one that was sent |
+| it has it | our own row is wrong. The payment becomes `IN_PROGRESS`, no money goes back, and a person is told. The proxy never sends it, and asks for the status as after its last send. A request of the customer goes on to the bank, and one of ours is removed, because it never went there |
 | nothing | the proxy asks again, and the money stays. A person is told after 30 minutes, and after 12 hours |
 
+- **Asking again changes nothing.** While a request is open, a second call gets its state. The times of the alerts go on, and only a customer changes where the request came from.
 - **When the bank is down, the money waits for it.** That is the price of never giving money back on our own word alone.
 - **The call has the amount and the currency,** so that an answer about an id that the proxy did not know can be checked too.
 - **A `SCHEDULED` transfer before its date** was never given to a proxy, so no bank is asked.
@@ -351,6 +352,7 @@ long it does, and whether a repeat has a new time. Signal: a return in its settl
 | P5 | `CNCL` is confirmed with a status check | The same caution as for "failed", because both give money back |
 | P6 | The scheduled part of cancelling comes first | It needs no proxy |
 | P7 | The circuit breaker moves out of `ledger-client` into a module of its own | The proxy, its client and the ledger client need the same one |
+| P8 | "Not found" for a payment without a send is trusted at once | The 3 minutes are for a send that can still arrive, and here there is none |
 
 ## Out of scope
 

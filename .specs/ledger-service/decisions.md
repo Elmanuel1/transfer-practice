@@ -152,7 +152,7 @@ A payment has a result, or a person has it, within about **1 hour**. Each reques
 | Request | Limit | At the limit |
 |---|---|---|
 | Take the money: `SEND`, `PAY`, and `DELIVER` of a scheduled transfer | 15 minutes | A first request that the ledger does not have is closed: `REJECTED`. A bank payment of today that the ledger has recorded is given back, and is then `REJECTED`. Otherwise a person |
-| Give it to the proxy: `SEND_TO_BANK` | 10 minutes | A payment that was not sent yet is [cancelled](../bank-proxy/decisions.md#cancelling) at the proxy, and the money is returned. No answer: a person |
+| Give it to the proxy: `SEND_TO_BANK` | 10 minutes | A payment that was not sent yet is [stopped](../bank-proxy/decisions.md#cancelling) at the proxy, and the money is returned once the bank says that it does not have it. No answer: a person |
 | Wait for the bank: `RESULT` | 30 minutes | A person |
 | Record the result: `DELIVER`, `RETURN` | 5 minutes | A person, at the next run of the job |
 
