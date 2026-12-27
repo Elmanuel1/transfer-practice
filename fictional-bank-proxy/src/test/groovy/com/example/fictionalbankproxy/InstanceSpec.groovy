@@ -12,7 +12,6 @@ import static com.example.fictionalbank.FictionalBank.takes
 
 // The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
 // stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
-// An app that stops gets 0.2 seconds, and must still be waiting for the bank then.
 class InstanceSpec extends FictionalBankSpecification {
 
     def "two instances share the payments, and none is paid twice"() {
@@ -138,13 +137,19 @@ class InstanceSpec extends FictionalBankSpecification {
         app?.close()
     }
 
-    def "the app does not start when names would go to another machine without encryption"() {
+    def "the app does not start with the address '#url' of a bank"() {
         when:
-        new ProxyApp('http://bank.example')
+        new ProxyApp(url)
 
         then:
         def refused = thrown(BeanCreationException)
-        refused.rootCause.message.contains('bank-proxy.url must begin with https')
+        refused.rootCause.message.contains(reason)
+
+        where:
+        url                   | reason
+        'http://bank.example' | 'bank-proxy.url must begin with https'
+        'bank'                | 'bank-proxy.url must begin with https'
+        ''                    | 'must not be null'
     }
 
     def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {

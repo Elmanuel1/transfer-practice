@@ -71,13 +71,9 @@ class DueWork<T> implements Runnable {
         }
     }
 
+    /** A thread that is just looking for work still does what it finds. */
     void takeNoMore() {
-        taking.lock();
-        try {
-            threads.shutdown();
-        } finally {
-            taking.unlock();
-        }
+        threads.shutdown();
     }
 
     /** Lets the open calls end, with what they save. */

@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -46,7 +47,7 @@ public record BankProxyProperties(
 
     @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
     boolean isEncryptedOrLocal() {
-        return "https".equals(url.getScheme()) || List.of("127.0.0.1", "localhost", "[::1]").contains(url.getHost());
+        return url == null || "https".equals(url.getScheme()) || Set.of("127.0.0.1", "localhost", "[::1]").contains(String.valueOf(url.getHost()));
     }
 
     /** Checks the times that depend on each other. */
