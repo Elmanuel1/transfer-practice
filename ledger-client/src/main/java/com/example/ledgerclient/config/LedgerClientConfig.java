@@ -27,7 +27,7 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 public class LedgerClientConfig {
 
     @Bean
-    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerProperties limits, LedgerConfirmProperties confirm, Metrics metrics) {
+    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerProperties properties, LedgerConfirmProperties confirm, Metrics metrics) {
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
         LedgerClient ledger = new GrpcLedgerClient(
@@ -36,20 +36,20 @@ public class LedgerClientConfig {
                 confirm.deadline());
         return new CircuitBreakerLedgerClient(
                 ledger,
-                breaker("writer", limits.writerWait(), limits, metrics),
-                breaker("reader", limits.readerWait(), limits, metrics),
-                breaker("posted_balance", limits.readerWait(), limits, metrics),
+                breaker("writer", properties.writerWait(), properties, metrics),
+                breaker("reader", properties.readerWait(), properties, metrics),
+                breaker("posted_balance", properties.readerWait(), properties, metrics),
                 metrics);
     }
 
-    private static CircuitBreaker breaker(String target, Duration wait, BreakerProperties limits, Metrics metrics) {
+    private static CircuitBreaker breaker(String target, Duration wait, BreakerProperties properties, Metrics metrics) {
         CircuitBreaker breaker = CircuitBreaker.of(
                 target,
                 CircuitBreakerConfig.custom()
-                        .slidingWindowSize(limits.calls())
-                        .minimumNumberOfCalls(limits.calls())
-                        .failureRateThreshold(limits.failurePercent())
-                        .permittedNumberOfCallsInHalfOpenState(limits.testCalls())
+                        .slidingWindowSize(properties.calls())
+                        .minimumNumberOfCalls(properties.calls())
+                        .failureRateThreshold(properties.failurePercent())
+                        .permittedNumberOfCallsInHalfOpenState(properties.testCalls())
                         .waitDurationInOpenState(wait)
                         // A refusal or an error is an answer, so the ledger is up.
                         .recordResult(LedgerAnswer.NoAnswer.class::isInstance)
@@ -71,7 +71,7 @@ public class LedgerClientConfig {
                 case CLOSED_TO_OPEN ->
                     log.warn(
                             "This app stops calling the ledger ({}): at least {}% of the last {} calls got no answer",
-                            target, limits.failurePercent(), limits.calls());
+                            target, properties.failurePercent(), properties.calls());
                 case HALF_OPEN_TO_CLOSED -> log.info("This app calls the ledger again ({})", target);
                 default -> log.debug("The breaker of the ledger ({}): {}", target, change.getStateTransition());
             }

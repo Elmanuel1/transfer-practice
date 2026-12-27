@@ -12,10 +12,10 @@ import org.springframework.stereotype.Service;
 class LedgerServiceImpl implements LedgerService {
 
     private final LedgerRepository ledger;
-    private final ReaderProperties limits;
+    private final ReaderProperties properties;
 
     @Override
     public List<LedgerEntry> findEntriesBefore(String accountId, long entryId) {
-        return ledger.findEntriesBefore(accountId, entryId, limits.pageSize());
+        return ledger.findEntriesBefore(accountId, entryId, properties.pageSize());
     }
 }

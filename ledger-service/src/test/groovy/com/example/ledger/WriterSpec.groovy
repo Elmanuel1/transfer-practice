@@ -508,7 +508,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "a URL that changes #setting is refused at the start"() {
         when:
-        new WriterConnection(new DataSourceProperties(url: url(PostgresServer.port) + "&$setting=$value"), TestWriter.LIMITS)
+        new WriterConnection(new DataSourceProperties(url: url(PostgresServer.port) + "&$setting=$value"), TestWriter.TIMEOUTS)
 
         then:
         def refused = thrown(DatabaseUrlException)
@@ -534,7 +534,7 @@ class WriterSpec extends LedgerSpecification {
         def (asked, opened) = [PasswordAtLogin.ASKED.get(), OtherDriver.OPENED.get()]
 
         when: 'nothing makes the password'
-        new WriterConnection(new DataSourceProperties(url: address, username: user), TestWriter.LIMITS, 1).waitForLock()
+        new WriterConnection(new DataSourceProperties(url: address, username: user), TestWriter.TIMEOUTS, 1).waitForLock()
 
         then:
         def refused = thrown(CannotGetJdbcConnectionException)
@@ -542,7 +542,7 @@ class WriterSpec extends LedgerSpecification {
 
         when: 'the driver makes it'
         def lock = new WriterConnection(
-                new DataSourceProperties(url: login, username: user, driverClassName: OtherDriver.name), TestWriter.LIMITS, 1).waitForLock()
+                new DataSourceProperties(url: login, username: user, driverClassName: OtherDriver.name), TestWriter.TIMEOUTS, 1).waitForLock()
 
         then:
         lock.held

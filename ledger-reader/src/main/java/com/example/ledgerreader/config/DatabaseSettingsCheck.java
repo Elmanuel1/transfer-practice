@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 class DatabaseSettingsCheck {
 
-    DatabaseSettingsCheck(HikariDataSource database, ReaderProperties limits) {
+    DatabaseSettingsCheck(HikariDataSource database, ReaderProperties properties) {
         String url = database.getJdbcUrl();
         Properties wanted = database.getDataSourceProperties();
         Properties used = Driver.parseURL(url, wanted);
@@ -28,7 +28,7 @@ class DatabaseSettingsCheck {
         if (!wanted.stringPropertyNames().stream().allMatch(name -> Objects.equals(used.getProperty(name), wanted.getProperty(name)))) {
             throw new DatabaseSettingsException(Problem.URL_CHANGES_SETTINGS);
         }
-        if (limits.postedReads() >= database.getMaximumPoolSize()) {
+        if (properties.postedReads() >= database.getMaximumPoolSize()) {
             throw new DatabaseSettingsException(Problem.TOO_MANY_POSTED_READS);
         }
     }

@@ -44,11 +44,11 @@ public final class Batch {
      * Needs what is recorded for all payments of the batch, the balances of all their customers, and the account ids of the
      * people outside who have one.
      */
-    public Batch(PaymentHistory existingRecords, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
+    public Batch(PaymentHistory paymentHistory, List<AccountBalance> balances, Map<OutsideAccount, String> outsideAccounts) {
         balancesBefore = balances.stream().collect(Collectors.toMap(AccountBalance::id, Function.identity()));
         balancesNow = new HashMap<>(balancesBefore);
-        recordedPayments = new HashMap<>(existingRecords.payments());
-        refusalReasons = new HashMap<>(existingRecords.refusals());
+        recordedPayments = new HashMap<>(paymentHistory.payments());
+        refusalReasons = new HashMap<>(paymentHistory.refusals());
         this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 

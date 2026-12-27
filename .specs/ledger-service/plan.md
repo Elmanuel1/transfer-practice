@@ -381,7 +381,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** the sealed state `WaitingTransfer`. It has its request, the state before it and the state it becomes. `TransferMovement` needs both, because a
   scheduled transfer that is delivered gives back what was held and pays the receiver
-- **Changes:** `TransferRow.from` and `ReasonCodeList.failureOf` lose their `default`, so a state that they do not handle does
+- **Changes:** `TransferRow.from` and `ReasonCodeCatalog.failureOf` lose their `default`, so a state that they do not handle does
   not compile. A waiting scheduled transfer uses the rate in its row, not the one of the quote
 - **Rename:** `customerBalances()` becomes `accountBalances()`
 - **A bank event** for a waiting transfer finds its bank too. Otherwise it would get `404` in place of the `409` of L24
