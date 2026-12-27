@@ -28,9 +28,17 @@ stop_apps() {
     [ "${#pids[@]}" = 0 ] || wait "${pids[@]}" 2> /dev/null || true
 }
 
+show_logs() {
+    tail -n 30 "$OUT"/*.log || true
+    for container in "${containers[@]}"; do
+        echo "==> $container <=="
+        docker logs --tail 30 "$container" 2>&1 || true
+    done
+}
+
 stop_all() {
     status=$?
-    [ "$status" = 0 ] || tail -n 30 "$OUT"/*.log || true
+    [ "$status" = 0 ] || show_logs
     stop_apps
     docker rm -fv "${containers[@]}" > /dev/null 2>&1 || true
     docker volume rm "$SECOND" > /dev/null 2>&1 || true
