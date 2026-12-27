@@ -133,8 +133,9 @@ add_instance() { # <app> <address> <port that the apps use> <port of the instanc
     echo "$2 $1" >> "$HOSTS"
 }
 
-# Kafka refuses transfer-consumer to read, as after a mistake with its rights.
-change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 "$@" --deny-principal User:ANONYMOUS --operation Read --group '*' --topic '*'; }
+change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 --topic '*' --group '*' "$@"; }
+# Kafka refuses transfer-consumer to read, as after a mistake with its rights. Debezium only writes, so it goes on.
+REFUSE_TO_READ=(--deny-principal User:ANONYMOUS --operation Read)
 
 # The version that this one takes the place of: what main has, or on main what it had before.
 build_the_version_before() {
@@ -170,7 +171,7 @@ break_it() {
         answers_late) delay_answers ;;
         ledger_reader_killed) kill_app 9091 ;;
         kafka_killed) docker kill "$BROKER" ;;
-        kafka_denied) change_the_rights --add ;;
+        kafka_denied) change_the_rights --add "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker kill "$DEBEZIUM" ;;
         redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
         database_killed) docker kill "$SERVER" ;;
@@ -192,7 +193,7 @@ repair_it() {
         answers_late) stop_delaying_answers ;;
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
-        kafka_denied) change_the_rights --remove --force ;;
+        kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker start "$DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
         database_killed) docker start "$SERVER" ;;
@@ -268,6 +269,8 @@ docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/
 transfers < load/faults_setup.sql
 if [ "$FAULT" = kafka_denied ]; then
     start_kafka -e KAFKA_AUTHORIZER_CLASS_NAME=org.apache.kafka.metadata.authorizer.StandardAuthorizer -e KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND=true
+    # With one rule for a topic, Kafka refuses all that no rule allows.
+    change_the_rights --add --allow-principal 'User:*' --operation All > /dev/null
 else
     start_kafka
 fi
