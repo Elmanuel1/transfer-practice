@@ -137,6 +137,7 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
+        (request == 'RESULT' ? 1 : 0) * proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
         1 * proxies.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> new PaymentAnswer.Cancelled(CancelledBy.CUSTOMER)
         proxies.findReturns(_) >> []
         0 * proxies._
@@ -146,9 +147,9 @@ class BankPaymentJobSpec extends Specification {
         request << ['SEND_TO_BANK', 'RESULT']
     }
 
-    def "when the proxy cannot say what became of a payment it was given, a person is called and no money moves: #answer"() {
+    def "when the proxy cannot say what became of a payment it was given, a person is called and no money moves: #answer, cancelled by the customer: #wish"() {
         given:
-        def id = save(jdbc, [request: 'RESULT', minutes: 6])
+        def id = save(jdbc, [request: 'RESULT', minutes: 6, wish: wish])
         def before = version(jdbc, id)
         proxies.find(*_) >> [(id): answer]
         proxies.findReturns(_) >> []
@@ -157,12 +158,13 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
+        0 * proxies.requestCancellation(*_)
         version(jdbc, id) == before
         errors().size() == 1
         errors()[0].contains(id)
 
         where:
-        answer << [new PaymentAnswer.Missing(), new PaymentAnswer.Pending(), new PaymentAnswer.Error('another amount')]
+        [answer, wish] << [[new PaymentAnswer.Missing(), new PaymentAnswer.Pending(), new PaymentAnswer.Error('another amount')], [null, 'REQUESTED']].combinations()
     }
 
     def "a proxy that is down does not stop the other one, and no person is called"() {
@@ -214,8 +216,9 @@ class BankPaymentJobSpec extends Specification {
         errors() == ["1 transfers wait for $request for longer than its limit, a person has to look".toString()]
 
         where:
-        request  | limit
-        'RESULT' | 30
+        request        | limit
+        'SEND_TO_BANK' | 10
+        'RESULT'       | 30
     }
 
     def "money that comes back is saved once, and then confirmed: #status ends as #after"() {

@@ -14,7 +14,6 @@ import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.bankpayment.BankPayment;
 import com.example.transfers.models.transfer.BankRequest;
-import com.example.transfers.models.transfer.Cancellation;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferRow;
 import com.example.transfers.models.transfer.WaitingForBank;
@@ -48,8 +47,9 @@ class BankPaymentServiceImpl implements BankPaymentService {
             return;
         }
         WaitingForBank transfer = found.get().transfer();
-        if (isCancelledByCustomer(transfer)) {
-            saveAnswerOrFail(transfer, requestCancellation(transfer), now);
+        if (transfer.isCancelledByCustomer()) {
+            Map<String, PaymentAnswer> answers = ask(bankOf(transfer), List.of(transfer), sendLimit);
+            saveAnswerOrFail(transfer, Objects.requireNonNull(answers.get(transferId)), now);
             return;
         }
         if (transfer.request() == BankRequest.SEND_TO_BANK && !transfer.since().isBefore(sendLimit)) {
@@ -73,22 +73,28 @@ class BankPaymentServiceImpl implements BankPaymentService {
     @Override
     public Map<String, PaymentAnswer> ask(Bank bank, List<WaitingForBank> waiting, Instant sendLimit) {
         Map<String, PaymentAnswer> answers = new HashMap<>();
+        List<String> toFind = waiting.stream()
+                .filter(transfer -> transfer.request() == BankRequest.RESULT
+                        || !transfer.isCancelledByCustomer() && !transfer.since().isBefore(sendLimit))
+                .map(WaitingForBank::id)
+                .toList();
+        if (!toFind.isEmpty()) {
+            answers.putAll(proxies.find(bank, toFind));
+        }
+        // A proxy that lost a payment it had sent would cancel it as a new one, and the bank may still pay. So it must be in progress.
         waiting.stream()
-                .filter(BankPaymentServiceImpl::isCancelledByCustomer)
-                .forEach(transfer -> answers.put(transfer.id(), requestCancellation(transfer)));
+                .filter(WaitingForBank::isCancelledByCustomer)
+                .filter(transfer -> transfer.request() == BankRequest.SEND_TO_BANK
+                        || answers.get(transfer.id()) instanceof PaymentAnswer.InProgress(boolean rejected) && !rejected)
+                .forEach(transfer -> answers.put(
+                        transfer.id(),
+                        proxies.requestCancellation(
+                                bank, transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency())));
         waiting.stream()
                 .filter(transfer -> !answers.containsKey(transfer.id()))
-                .filter(transfer -> transfer.request() == BankRequest.SEND_TO_BANK && transfer.since().isBefore(sendLimit))
                 .forEach(transfer -> answers.put(
                         transfer.id(),
                         proxies.cancel(bank, transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency())));
-        List<String> others = waiting.stream()
-                .map(WaitingForBank::id)
-                .filter(id -> !answers.containsKey(id))
-                .toList();
-        if (!others.isEmpty()) {
-            answers.putAll(proxies.find(bank, others));
-        }
         return answers;
     }
 
@@ -155,11 +161,6 @@ class BankPaymentServiceImpl implements BankPaymentService {
         return payments.countWaiting(request, since);
     }
 
-    @Override
-    public Optional<Instant> findOldestWaitingSince(BankRequest request) {
-        return payments.findOldestWaitingSince(request);
-    }
-
     private void saveAnswerOrFail(WaitingForBank asked, PaymentAnswer answer, Instant now) {
         if (answer instanceof PaymentAnswer.NoAnswer(String cause)) {
             throw new BankProxyDidNotAnswerException(asked.id(), cause);
@@ -186,15 +187,6 @@ class BankPaymentServiceImpl implements BankPaymentService {
                     waiting.request(),
                     TransferRow.from(after).waitingFor());
         });
-    }
-
-    private PaymentAnswer requestCancellation(WaitingForBank transfer) {
-        return proxies.requestCancellation(
-                bankOf(transfer), transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency());
-    }
-
-    private static boolean isCancelledByCustomer(WaitingForBank transfer) {
-        return transfer.cancellation() == Cancellation.REQUESTED;
     }
 
     private static Bank bankOf(WaitingForBank transfer) {

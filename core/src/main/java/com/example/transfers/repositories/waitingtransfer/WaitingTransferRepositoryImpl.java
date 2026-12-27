@@ -23,7 +23,7 @@ class WaitingTransferRepositoryImpl implements WaitingTransferRepository {
     private final JdbcClient jdbc;
 
     @Override
-    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
+    public Optional<Instant> findOldestWaitingSince(String request) {
         return jdbc.sql(
                         """
                         SELECT waiting_since FROM transfers
@@ -31,7 +31,7 @@ class WaitingTransferRepositoryImpl implements WaitingTransferRepository {
                         ORDER BY waiting_since
                         LIMIT 1
                         """)
-                .param("request", request.name())
+                .param("request", request)
                 .query((row, rowNumber) ->
                         row.getObject("waiting_since", OffsetDateTime.class).toInstant())
                 .optional();

@@ -8,7 +8,6 @@ import com.example.transfers.models.transfer.BankRequest;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.WaitingForBank;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -68,14 +67,5 @@ class BankPaymentRepositoryImpl implements BankPaymentRepository {
                 .param("since", since.atOffset(ZoneOffset.UTC))
                 .query(Integer.class)
                 .single();
-    }
-
-    @Override
-    public Optional<Instant> findOldestWaitingSince(BankRequest request) {
-        return jdbc.sql("SELECT waiting_since FROM transfers WHERE waiting_for = :request ORDER BY waiting_since LIMIT 1")
-                .param("request", request.name())
-                .query((row, rowNumber) ->
-                        row.getObject("waiting_since", OffsetDateTime.class).toInstant())
-                .optional();
     }
 }
