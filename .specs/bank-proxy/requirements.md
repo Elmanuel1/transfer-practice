@@ -41,7 +41,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall let the transfer wait for `RESULT`, unless a result was saved before. While the proxy says `PENDING`, the transfer shall keep waiting for `SEND_TO_BANK`. |
 | B31 | If a result arrives while the transfer waits for `SEND_TO_BANK`, then the transfer service shall save what the transfer waits for next, as after `RESULT`. |
 | B32 | If a payment ends as `CANCELLED` or `NOT_PAID`, and not because of a cancellation of the customer, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
-| B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
+| B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again, and shall report neither `NOT_PAID` nor `CANCELLED` because of it. |
 | B34 | If a bank sends money back for a payment that is `IN_PROGRESS`, then the proxy shall save `PAID` and the return in one transaction. |
 | B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `CANCELLED`, and refuse a payment that comes later with that id. |
 | B36 | If more time than a setting has passed since a send was saved, then the proxy shall not call the bank for that send, and shall ask for the status. The setting shall be shorter than the claim, and than the time of B24. |
