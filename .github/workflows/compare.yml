@@ -1,0 +1,20 @@
+name: Compare
+on:
+  push:
+    branches: [try-skip-locked]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [bank, ledger]
+        delay: [none, network]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: compare/run.sh ${{ matrix.part }} ${{ matrix.delay }}
+      - if: always()
+        run: cat build/compare/report.md >> "$GITHUB_STEP_SUMMARY"
