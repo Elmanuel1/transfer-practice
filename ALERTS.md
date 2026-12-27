@@ -30,7 +30,7 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 
 | Alert | When |
 |---|---|
-| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day, or it is missing or no number for 5 minutes. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
+| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day. It is missing or no number together with the one of 11, which calls somebody. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
 | Two writers | the sum of `ledger.writer.active` is over 1 for 5 minutes |
 | An error in a log | `logback.events` with the level `error` grew in 10 minutes, and none of the alerts above is on. An `ERROR` always means that a person has to look |
 | Redis is down | `job.turns` with `redis-down` grew by 3 in 5 minutes, or `job.lease.renewal.failures` or `exchange.rates.invalidation.failures` grew |
@@ -132,8 +132,9 @@ Only `ledger-service` may change a balance. The payments go on, but the books ma
 1. When it has ended, start it. It goes on where it was.
 2. When the slot is `lost` or not there: [when the slot is lost](README.md#when-the-slot-is-lost).
 3. When it runs and sends nothing, run [debezium/alert.sql](debezium/alert.sql). When it answers "the publication": [when the publication changes](README.md#when-the-publication-changes).
-4. When that query finds nothing wrong, look at `SHOW synchronized_standby_slots`. Debezium waits for each slot that it names. The standby is down, or the server does not have
-   that slot, as after a takeover: [a standby that takes over](README.md#a-standby-that-takes-over). The log of PostgreSQL names the slot.
+4. Otherwise read the log of PostgreSQL:
+   - The publication does not exist: [when the publication changes](README.md#when-the-publication-changes). This also happens when somebody made it again.
+   - It names a slot of `synchronized_standby_slots`: the standby is down, or this server does not have that slot. See [a standby that takes over](README.md#a-standby-that-takes-over).
 
 ### Kafka
 
