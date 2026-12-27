@@ -109,7 +109,9 @@ Points are an estimate, with 4 as the most for one pull request.
 - **23:** the handler of `transfer-consumer` calls the ledger or the proxy, by what the row waits for. It may read `users` and `accounts`, for the name and address of the sender. Its tests save a waiting row themselves.
   **Statements for a payment:** those of a result in 22, and the first `SELECT` also reads the sender.
 - **24:** `FirstRequest.Send.recorded` and `ScheduledTransfer.send` lead to `SEND_TO_BANK`, and nothing else in the path changes. `load/bank_events.sql` leaves with the endpoints.
+  The fault `update` pays through the version before, whose bank payments then have no way to end. So it leaves the list of faults here.
 - **25:** the endpoint of 3 lets a transfer at the bank wait for the answer of the proxy. The consumer sees `cancellation` on the row, and calls the proxy.
+  The fault `update` comes back, because the version before is then 24.
 
 ### 26 and 27. The end
 

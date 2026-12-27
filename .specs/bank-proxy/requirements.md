@@ -21,7 +21,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
 | B11 | If a result arrives while the transfer still waits for `SEND_TO_BANK`, then the consumer shall accept it. |
 | B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report `NOT_SENT`. |
-| B13 | If the customer did not cancel, and a payment was not sent 10 minutes after `SEND_TO_BANK` began to wait, then the scheduler shall call `Cancel` of the proxy, and the money shall be returned only when the proxy says `NOT_SENT`. |
+| B13 | While no cancellation is `REQUESTED`, if a payment was not sent 10 minutes after `SEND_TO_BANK` began to wait, then the scheduler shall call `Cancel` of the proxy, and the money shall be returned only when the proxy says `NOT_SENT`. |
 | B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
 | B15 | When a bank reports a result to its webhook, the proxy shall check the signature, and handle the result as it handles a reply to a call. |
 | B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report `NOT_PAID` only when that says so too. If the payment was sent more than once, then the proxy shall treat "failed" as in progress until the time of B24 has passed since the last send. |
@@ -42,7 +42,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B31 | If a result arrives while the transfer waits for `SEND_TO_BANK`, then the transfer service shall save what the transfer waits for next, as after `RESULT`. |
 | B32 | If a payment ends as `NOT_SENT` or `NOT_PAID`, and not because of a cancellation of the customer, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
 | B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
-| B34 | If a bank sends money back before it has said "paid", then the proxy shall save `PAID` and the return in one transaction. |
+| B34 | If a bank sends money back for a payment that is `IN_PROGRESS`, then the proxy shall save `PAID` and the return in one transaction. |
 | B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `NOT_SENT`, and refuse a payment that comes later with that id. |
 | B36 | If more time than a setting has passed since a send was saved, then the proxy shall not call the bank for that send, and shall ask for the status. The setting shall be shorter than the claim, and than the time of B24. |
 | B37 | When the consumer gives a payment to the proxy, the proxy shall answer once the payment is saved, and shall not wait for the bank. |
