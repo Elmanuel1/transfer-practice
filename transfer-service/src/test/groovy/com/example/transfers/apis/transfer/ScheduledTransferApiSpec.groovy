@@ -3,6 +3,8 @@ package com.example.transfers.apis.transfer
 import com.example.transfers.ApiSpecification
 import com.example.transfers.Samples
 import com.example.transfers.exception.MissingExchangeRateException
+import com.example.transfers.models.transfer.BankRequest
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import org.springframework.beans.factory.annotation.Autowired
 
@@ -23,7 +25,6 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         expect: "the bank does not have it yet"
         get("/transfers/$id").body.with { [it.status, it.quote.paymentDate] } == ['SCHEDULED', today.plusDays(3).toString()]
         balances(account) == [1000, 899]
-        bankEvent(id, 'SETTLED').status == 404
 
         when: "the day before"
         sendDue(2)
@@ -36,8 +37,13 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         then:
         get("/transfers/$id").body.status == 'IN_PROGRESS'
+        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         balances(account) == [1000, 899]
-        bankEvent(id, 'SETTLED').status == 200
+
+        when:
+        bankReports(id, 'PAID')
+
+        then:
         balances(account) == [899, 899]
     }
 
@@ -140,7 +146,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         balances(account) == [1000, 899]
 
         when:
-        bankEvent(id, event)
+        bankReports(id, event)
 
         then:
         balances(account) == [balance, balance]
@@ -148,11 +154,11 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         where:
         event      | balance | cleared
-        'SETTLED'  | 899     | 90
-        'REJECTED' | 1000    | 0
+        'PAID'     | 899     | 90
+        'NOT_PAID' | 1000    | 0
     }
 
-    def "to someone outside, a rate that fell too far cancels it, and the bank cannot report on it"() {
+    def "to someone outside, a rate that fell too far cancels it, and no bank gets it"() {
         given:
         def account = newAccount(1000)
         def id = scheduled(account, Samples.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
@@ -164,7 +170,6 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         then:
         get("/transfers/$id").body.status == 'CANCELLED'
         balances(account) == [1000, 1000]
-        bankEvent(id, 'SETTLED').status == 404
     }
 
     def "a rate of #rate on the day is decided once: it waits for #request, and no later rate changes that"() {

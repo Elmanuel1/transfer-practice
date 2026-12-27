@@ -49,7 +49,7 @@ class PermissionsSpec extends Specification {
         expect:
         new PollingConditions(timeout: 20).eventually {
             assert state('inside') == [status: 'SCHEDULED', waiting_for: 'DELIVER', received_amount: 9.2]
-            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: null, received_amount: 9.2]
+            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: 'SEND_TO_BANK', received_amount: 9.2]
         }
     }
 

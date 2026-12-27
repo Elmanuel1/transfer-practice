@@ -1,7 +1,5 @@
 package com.example.transfers.models.transfer;
 
-import com.example.transfers.exception.BankEventNotApplicableException;
-import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
@@ -81,6 +79,11 @@ public sealed interface BankTransfer extends Transfer {
             return TransferStatus.SETTLED;
         }
 
+        @Override
+        public WaitingTransfer.Return returned(@Nullable String reasonCode, Instant now) {
+            return new WaitingTransfer.Return(this, reasonCode, now);
+        }
+
         Returned giveBack(@Nullable String reasonCode) {
             return new Returned(id, quote, price, reasonCode, cancellation);
         }
@@ -109,34 +112,5 @@ public sealed interface BankTransfer extends Transfer {
     @Override
     default boolean returnReceived() {
         return this instanceof ReturnedEarly || this instanceof Returned;
-    }
-
-    /** The state and the event are known only when the request arrives, so this decides at run time. */
-    @Override
-    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-        return switch (this) {
-            case InProgress inProgress ->
-                switch (event) {
-                    case SETTLED -> new WaitingTransfer.Deliver(inProgress, now);
-                    case REJECTED -> new WaitingTransfer.Return(inProgress, reasonCode, now);
-                    case RETURNED -> inProgress.returnEarly(reasonCode);
-                };
-            case ReturnedEarly returnedEarly ->
-                switch (event) {
-                    case SETTLED -> new WaitingTransfer.Deliver(returnedEarly, now);
-                    case REJECTED, RETURNED -> throw notApplicable(status() + " with a return received", event);
-                };
-            case Settled settled ->
-                switch (event) {
-                    case RETURNED -> new WaitingTransfer.Return(settled, reasonCode, now);
-                    case SETTLED, REJECTED -> throw notApplicable(status().name(), event);
-                };
-            case Rejected rejected -> throw notApplicable(rejected.status().name(), event);
-            case Returned returned -> throw notApplicable(returned.status().name(), event);
-        };
-    }
-
-    private BankEventNotApplicableException notApplicable(String state, BankEventType event) {
-        return new BankEventNotApplicableException(id(), state, event.name());
     }
 }

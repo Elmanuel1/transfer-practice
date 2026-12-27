@@ -212,15 +212,6 @@ class InternalTransferApiSpec extends ApiSpecification {
         createQuote(body).body.receivedCurrency == 'USD'
     }
 
-    def "a bank cannot report on a quote, or on a transfer inside"() {
-        given:
-        def from = newAccount(1000)
-
-        expect:
-        bankEvent(createQuote(order(from, 100)).body.id, 'SETTLED').status == 404
-        bankEvent(moveMoney(from, newAccount(0), 100).body.id, 'SETTLED').status == 404
-    }
-
     def "a received currency of #asked for a EUR account is #status"() {
         expect:
         createQuote(order(newAccount(1000), 100) + [counterparty: [accountId: 'acc_4'], receivedCurrency: asked]).status == status

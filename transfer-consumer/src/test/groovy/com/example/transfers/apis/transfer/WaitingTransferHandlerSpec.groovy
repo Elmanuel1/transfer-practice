@@ -14,13 +14,14 @@ import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.RequestTooRecentException
 import com.example.transfers.exception.TransferNotFoundException
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -155,7 +156,7 @@ class WaitingTransferHandlerSpec extends Specification {
         (1..2).collect { instances.submit { together.await(); handle(id) } }*.get()
 
         then:
-        transfers.find(id) instanceof BankTransfer.InProgress
+        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         usd('acc_1') == [before[0], before[1] - 10.1]
 
         cleanup:
@@ -209,7 +210,7 @@ class WaitingTransferHandlerSpec extends Specification {
         given:
         def id = sent()
         def held = usd('acc_1')
-        update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(0)) }
+        update(id) { waiting -> new WaitingTransfer.Deliver(waiting.payment(), ago(0)) }
 
         when:
         handle(id)
@@ -229,7 +230,7 @@ class WaitingTransferHandlerSpec extends Specification {
         if (id == null) {
             id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(age)) }
         } else {
-            update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(age)) }
+            update(id) { waiting -> new WaitingTransfer.Deliver(waiting.payment(), ago(age)) }
         }
         handle(id)
 
@@ -256,10 +257,10 @@ class WaitingTransferHandlerSpec extends Specification {
     }
 
     def "a return that arrives while the payment is carried out is kept, and follows"() {
-        given: "a bank event that has the row and is not saved yet"
+        given: "a return that has the row and is not saved yet"
         def id = sent()
         def held = usd('acc_1')
-        update(id) { pending -> new WaitingTransfer.Deliver(pending, ago(6)) }
+        update(id) { waiting -> new WaitingTransfer.Deliver(waiting.payment(), ago(6)) }
         def hasLock = new CountDownLatch(1)
         def finish = new CountDownLatch(1)
         def instances = Executors.newFixedThreadPool(2)
@@ -270,7 +271,7 @@ class WaitingTransferHandlerSpec extends Specification {
                 def waiting = transfers.findForUpdate(tx, id)
                 hasLock.countDown()
                 finish.await(20, TimeUnit.SECONDS)
-                transfers.update(tx, waiting.apply(BankEventType.RETURNED, 'AC04', Instant.now()))
+                transfers.update(tx, waiting.returned('AC04', Instant.now()))
             }
         }
         hasLock.await(10, TimeUnit.SECONDS)
@@ -307,7 +308,7 @@ class WaitingTransferHandlerSpec extends Specification {
         handler.handle(id, waitsFor.orElse('PAY'))
     }
 
-    /** Held for a bank, and waiting for nothing. */
+    /** The money is held, and the bank gets the payment next. */
     private String sent() {
         def id = waiting { transferId, quote -> new FirstRequest.Send(new BankTransfer.InProgress(transferId, quote, quote.price()), ago(6)) }
         handle(id)

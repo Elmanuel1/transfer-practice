@@ -1,7 +1,5 @@
 package com.example.transfers.models.transfer;
 
-import com.example.transfers.exception.BankEventTooEarlyException;
-import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
@@ -14,11 +12,6 @@ public sealed interface FirstRequest extends WaitingTransfer {
     default BankTransfer.Rejected refused(String reasonCode) {
         Cancellation decided = cancellation() == null ? null : Cancellation.REJECTED;
         return new BankTransfer.Rejected(id(), quote(), price(), reasonCode, decided);
-    }
-
-    @Override
-    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-        throw new BankEventTooEarlyException(id(), event.name());
     }
 
     record Pay(CompletedTransfer paid, Instant since) implements FirstRequest {
@@ -105,7 +98,13 @@ public sealed interface FirstRequest extends WaitingTransfer {
 
         @Override
         public Transfer recorded(Instant now) {
-            return cancellation() == null ? sent : giveBack(null, now);
+            if (cancellation() != null) {
+                return giveBack(null, now);
+            }
+            return switch (sent) {
+                case BankTransfer.InProgress inProgress -> new WaitingForBank(inProgress, BankRequest.SEND_TO_BANK, now);
+                case ScheduledTransfer scheduled -> scheduled;
+            };
         }
 
         /** No bank has it yet, so the money goes back. A scheduled transfer still has time until its payment date. */

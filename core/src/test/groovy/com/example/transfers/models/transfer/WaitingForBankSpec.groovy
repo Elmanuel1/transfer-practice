@@ -1,7 +1,5 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.exception.BankEventNotApplicableException
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.quote.QuoteRow
 import spock.lang.Specification
 
@@ -37,17 +35,6 @@ class WaitingForBankSpec extends Specification {
 
         where:
         request << BankRequest.values()
-    }
-
-    def "the bank event #event does not apply, because only its proxy says what became of it"() {
-        when:
-        waiting(BankRequest.RESULT, null).apply(event, null, NOW)
-
-        then:
-        thrown(BankEventNotApplicableException)
-
-        where:
-        event << BankEventType.values()
     }
 
     def "once the proxy sent it, it waits for the result: from #request, with #wish, a refused cancellation: #refused"() {

@@ -99,7 +99,7 @@ class ManualConfirmSpec extends Specification {
         job.run()
 
         then:
-        transfers.find(id) instanceof BankTransfer.InProgress
+        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         timer.count() == before[0] + 1
         (timer.totalTime(TimeUnit.MINUTES) - before[1]) as int == 6
     }

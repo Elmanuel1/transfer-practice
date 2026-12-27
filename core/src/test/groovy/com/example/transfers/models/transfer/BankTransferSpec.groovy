@@ -1,114 +1,81 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.Samples
-import java.time.Instant
-import java.time.LocalDate
-import com.example.transfers.exception.BankEventNotApplicableException
-import com.example.transfers.models.quote.Price
-import com.example.transfers.models.quote.Quote
+import com.example.transfers.exception.ReturnNotApplicableException
+import com.example.transfers.exception.TransferNotFoundException
+import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.quote.QuoteRow
+import com.example.transfers.models.transfer.WaitingTransfer.Deliver
+import com.example.transfers.models.transfer.WaitingTransfer.Return
 import spock.lang.Specification
 
-import static com.example.transfers.models.bankevent.BankEventType.*
-
-import static com.example.transfers.models.currency.Currency.*
+import static com.example.transfers.models.transfer.WaitingTransferSpec.INSIDE
+import static com.example.transfers.models.transfer.WaitingTransferSpec.NOW
+import static com.example.transfers.models.transfer.WaitingTransferSpec.OUTSIDE
+import static com.example.transfers.models.transfer.WaitingTransferSpec.QUOTED
+import static com.example.transfers.models.transfer.WaitingTransferSpec.SINCE
+import static com.example.transfers.models.transfer.WaitingTransferSpec.WAITING
 
 class BankTransferSpec extends Specification {
 
-    static final Price PRICE = new Price(3.00, 1.0, 300, USD)
-    static final Quote QUOTE =
-            Samples.quote(Samples.order('acc', 300, Samples.ADA, USD, LocalDate.of(2026, 1, 1)), PRICE)
+    static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', OUTSIDE, QUOTED)
+    static final BankTransfer.Settled SETTLED = new BankTransfer.Settled('tr', OUTSIDE, QUOTED, null)
 
-    static final Instant NOW = Instant.parse('2026-01-01T10:00:00Z')
-
-    // These six histories and the thirteen refusals below cover every state against every event type.
-    def "#events leaves the transfer #status"() {
-        given:
-        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
-
-        when:
-        events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
-
-        then:
-        transfer.status() == status
-
-        where:
-        events              | status
-        []                  | TransferStatus.IN_PROGRESS
-        [SETTLED]           | TransferStatus.SETTLED
-        [REJECTED]          | TransferStatus.REJECTED
-        [SETTLED, RETURNED] | TransferStatus.RETURNED
-        [RETURNED]          | TransferStatus.IN_PROGRESS
-        [RETURNED, SETTLED] | TransferStatus.RETURNED
-    }
-
-    def "a transfer restored from its row is in the same state after #events"() {
-        given:
-        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
-        events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
-
+    def "one that is #transfer.class.simpleName is read as it was saved"() {
         expect:
-        TransferRow.from(transfer).toTransfer(QuoteRow.from(QUOTE).toQuote()) == transfer
-        transfer.class == state
+        TransferRow.from(transfer).toTransfer(QuoteRow.from(OUTSIDE).toQuote()) == transfer
 
         where:
-        events              | state
-        []                  | BankTransfer.InProgress
-        [RETURNED]          | BankTransfer.ReturnedEarly
-        [SETTLED]           | BankTransfer.Settled
-        [REJECTED]          | BankTransfer.Rejected
-        [SETTLED, RETURNED] | BankTransfer.Returned
-        [RETURNED, SETTLED] | BankTransfer.Returned
+        transfer << [IN_PROGRESS, SETTLED,
+                     new BankTransfer.ReturnedEarly('tr', OUTSIDE, QUOTED, 'AC04', null),
+                     new BankTransfer.Rejected('tr', OUTSIDE, QUOTED, 'AC01', null),
+                     new BankTransfer.Returned('tr', OUTSIDE, QUOTED, 'AC04', null)]
     }
 
-    def "#event on a transfer that is #name asks the ledger for #request"() {
-        when:
-        def after = before.apply(event, 'AC04', NOW)
-
-        then:
-        after == next
-        (after instanceof WaitingTransfer ? after.request().name() : 'nothing') == request
-        after.status() == before.status()
+    def "money that comes back from the bank goes to the sender, after the bank got it: #name"() {
+        expect:
+        paid.returned('AC04', NOW) == next
+        ended(next) == new BankTransfer.Returned('tr', OUTSIDE, QUOTED, 'AC04', null)
 
         where:
-        name                    | before                                                    | event    | next                                             | request
-        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | SETTLED  | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
-        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | REJECTED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
-        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | RETURNED | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC04', null) | 'nothing'
-        'returned early'        | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC01', null) | SETTLED | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
-        'settled'               | new BankTransfer.Settled('tr', QUOTE, PRICE, null)              | RETURNED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
+        name                          | paid                           | next
+        'settled'                     | SETTLED                        | new Return(SETTLED, 'AC04', NOW)
+        'the ledger has not answered' | new Deliver(IN_PROGRESS, SINCE) | new Deliver(IN_PROGRESS.returnEarly('AC04'), SINCE)
     }
 
-    def "#next can never apply after #events"() {
-        given:
-        def transfer = new BankTransfer.InProgress('tr', QUOTE, PRICE)
-        events.each { transfer = recorded(transfer.apply(it, 'AC04', NOW)) }
-
+    def "no money can come back for a payment that is #transfer.class.simpleName and #status"() {
         when:
-        transfer.apply(next, null, NOW)
+        transfer.returned('AC04', NOW)
 
         then:
-        thrown(BankEventNotApplicableException)
+        def refused = thrown(ReturnNotApplicableException)
+        refused.message == "Transfer tr is $status, so its money cannot come back from the bank"
 
         where:
-        events              | next
-        [SETTLED]           | SETTLED
-        [SETTLED]           | REJECTED
-        [REJECTED]          | SETTLED
-        [REJECTED]          | REJECTED
-        [REJECTED]          | RETURNED
-        [RETURNED]          | RETURNED
-        [RETURNED]          | REJECTED
-        [SETTLED, RETURNED] | SETTLED
-        [SETTLED, RETURNED] | REJECTED
-        [SETTLED, RETURNED] | RETURNED
-        [RETURNED, SETTLED] | SETTLED
-        [RETURNED, SETTLED] | REJECTED
-        [RETURNED, SETTLED] | RETURNED
+        transfer << [IN_PROGRESS,
+                     new WaitingForBank(IN_PROGRESS, BankRequest.RESULT, SINCE),
+                     new BankTransfer.Rejected('tr', OUTSIDE, QUOTED, 'AC01', null),
+                     new BankTransfer.Returned('tr', OUTSIDE, QUOTED, 'AC04', null)] +
+                WAITING.findAll { it.key != 'IN_PROGRESS DELIVER' }.values()
+        status = transfer.status()
+    }
+
+    def "a bank has no part in a payment of another bank, inside, or before its payment date"() {
+        when:
+        transfer.sentThrough(bank)
+
+        then:
+        thrown(TransferNotFoundException)
+
+        where:
+        transfer                                      | bank
+        SETTLED                                       | Bank.NORTH
+        new CompletedTransfer('tr', INSIDE, QUOTED)   | Bank.PARTNER
+        new ScheduledTransfer('tr', OUTSIDE)          | Bank.PARTNER
+        new CancelledTransfer('tr', OUTSIDE, null)    | Bank.PARTNER
     }
 
     // What the transfer is when the ledger did all that it waits for.
-    private static Transfer recorded(Transfer transfer) {
-        transfer instanceof WaitingTransfer ? recorded(transfer.recorded(NOW)) : transfer
+    private static Transfer ended(Transfer transfer) {
+        transfer instanceof WaitingTransfer ? ended(transfer.recorded(NOW)) : transfer
     }
 }

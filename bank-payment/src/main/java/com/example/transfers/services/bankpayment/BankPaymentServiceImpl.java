@@ -10,7 +10,6 @@ import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.BankProxyDidNotAnswerException;
 import com.example.transfers.exception.ReturnDoesNotFitException;
 import com.example.transfers.models.bank.Bank;
-import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.bankpayment.BankPayment;
 import com.example.transfers.models.transfer.BankRequest;
@@ -139,7 +138,7 @@ class BankPaymentServiceImpl implements BankPaymentService {
                 throw new ReturnDoesNotFitException(
                         transfer.id(), price.receivedAmount(), price.receivedCurrency().name(), returned.amount(), returned.currency().name());
             }
-            transfers.update(tx, transfer.apply(BankEventType.RETURNED, returned.reasonCode(), now));
+            transfers.update(tx, transfer.returned(returned.reasonCode(), now));
             log.atInfo().addKeyValue("transfer_id", transfer.id()).log(
                     "The bank {} sent the money of transfer {} back: {}", bank, transfer.id(), returned.reasonCode());
             return true;
