@@ -374,6 +374,34 @@ class MessageSpec extends FictionalBankSpecification {
         request().subMap('status', 'messages') == [status: 'REJECTED', messages: 2]
     }
 
+    def "#reply to the first cancellation request, that comes after a second one is saved, does not count for the second"() {
+        given:
+        def open = new CountDownLatch(1)
+        inProgress()
+        bank.onCancellation(id, after(open, first), says(200, [status: 'CNCL']))
+        app.calls.requestCancellation(RequestCancellationRequest.newBuilder().setPaymentId(id).setAmount(money()).build())
+        soon.eventually { assert bank.cancellations(id).size() == 1 }
+
+        when:
+        report(message('CANCELLATION', 'RJCR', [reasonCode: 'NOOR']))
+        report(status('PDNG'))
+        bank.payments[id] = [paymentId: id, status: 'RJCT']
+        open.countDown()
+
+        then:
+        settled(1, 1)
+        bank.cancellations(id)*.body*.cancellationRequestId.toUnique().size() == 2
+        row().status == 'CANCELLED'
+        request().subMap('status', 'answer', 'messages') == [status: 'ACCEPTED', answer: 'CNCL', messages: 2]
+        errors() == told.collect { "Payment $id is IN_PROGRESS, and the bank says $it".toString() }
+
+        where:
+        reply                    | first                                             | told
+        'the same answer'        | says(200, [status: 'RJCR', reasonCode: 'NOOR']) | []
+        'an answer that differs' | says(200, [status: 'CNCL'])                       | ['CNCL']
+        'no answer'              | cutsTheConnection(false)                          | []
+    }
+
     def "an answer to #what is saved, and changes nothing"() {
         given:
         sentRequest()

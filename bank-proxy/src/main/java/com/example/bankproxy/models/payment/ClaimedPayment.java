@@ -1,6 +1,8 @@
 package com.example.bankproxy.models.payment;
 
 import java.time.Instant;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A payment that no other instance calls the bank for until the claim runs out. Every claim of a payment has another end, so an
@@ -10,6 +12,16 @@ public record ClaimedPayment<P extends Payment.Open>(P payment, Instant claimedA
 
     public PaymentId id() {
         return payment.order().id();
+    }
+
+    /** The reply is about the request that went out. A second request can be saved during the call, and still has to go out. */
+    public Decision decide(Payment.InProgress locked, CancellationReply reply, Instant now) {
+        return Objects.equals(sentRequest(locked), sentRequest(payment)) ? locked.decide(reply, now) : new Decision.AskAgain(locked);
+    }
+
+    private static @Nullable CancellationMessage sentRequest(Payment.Open payment) {
+        CancellationRequest request = payment.cancellation();
+        return request == null ? null : request.state().message();
     }
 
     /**
