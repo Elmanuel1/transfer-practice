@@ -144,15 +144,15 @@ check_who_asked_again() {
     esac
 }
 
-EVERY_TRANSFER_IS_DONE="SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id WHERE waiting_for IS NOT NULL
-    OR status IN ('PENDING', 'IN_PROGRESS') OR (status = 'SETTLED' AND message = 'returned'))"
+UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS') OR (status = 'SETTLED' AND message = 'returned'))"
+EVERY_TRANSFER_IS_DONE="SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id WHERE $UNFINISHED)"
 # A quote is made when a customer begins to ask, and is valid for 30 seconds.
-nothing_waits_from_before() { is_true_of_transfers "SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
-    WHERE waiting_for IS NOT NULL AND expires_at < to_timestamp($1 / 1000.0) + INTERVAL '30 seconds')"; }
+everything_from_before_is_done() { is_true_of_transfers "SELECT NOT EXISTS (SELECT FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
+    WHERE $UNFINISHED AND expires_at < to_timestamp($1 / 1000.0) + INTERVAL '30 seconds')"; }
 until_recovered() {
     local end=$((SECONDS + RECOVERY_SECONDS))
-    until nothing_waits_from_before "$repaired" 2> /dev/null; do
-        [ "$SECONDS" -lt "$end" ] || fail "transfers still wait $RECOVERY_SECONDS seconds after the repair"
+    until everything_from_before_is_done "$repaired" 2> /dev/null; do
+        [ "$SECONDS" -lt "$end" ] || fail "transfers are not done $RECOVERY_SECONDS seconds after the repair"
         sleep 0.5
     done
     recovered=$(now)
@@ -250,6 +250,7 @@ if [ "$FAULT" = none ]; then
     finds 'a customer who was told that a new quote has expired' "UPDATE told SET status = 'EXPIRED' WHERE transfer_id = '$id';
         DELETE FROM in_ledger WHERE client_id = '$id'; DELETE FROM transfers WHERE id = '$id'"
     finds 'a refusal of a payment that was made' "UPDATE told SET status = 'TOO_EXPENSIVE' WHERE transfer_id = $(one inside)"
+    finds 'a payment of another kind than the customer asked for' "UPDATE told SET kind = 'inside' WHERE transfer_id = $(one settled)"
     finds 'a customer without an answer' "INSERT INTO told VALUES ('inside', 'none', '', 'NO_ANSWER', 0, 0, 1)"
     finds 'a payment that was rejected too late without a reason to' \
         "UPDATE transfers SET status = 'REJECTED', reason_code = 'AB03' WHERE id = $(one settled)"
