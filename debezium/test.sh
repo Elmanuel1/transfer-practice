@@ -68,6 +68,7 @@ until_debezium_fails() {
     until_true is_stopped
     [ "$(docker inspect -f '{{.State.ExitCode}}' "$DEBEZIUM")" = 1 ] || fail 'Debezium stopped without an error'
 }
+gave_up_waiting() { grep -q 'Read timed out' <<< "$(docker logs "$DEBEZIUM" 2>&1)"; }
 is_stopped() { [ "$(docker inspect -f '{{.State.Running}}' "$DEBEZIUM")" = false ]; }
 
 make_topic() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:59092 --create --topic "$1" --partitions 1 > /dev/null; }
@@ -149,6 +150,14 @@ docker start "$FIRST" > /dev/null
 until_true sql -c 'SELECT 1'
 save crashed
 until_true was_told crashed
+! is_stopped || fail 'Debezium needed a restart'
+
+case_is 'a row that is saved after PostgreSQL gave no answer for a while, and no connection closed'
+docker pause "$FIRST" > /dev/null
+until_true gave_up_waiting
+docker unpause "$FIRST" > /dev/null
+save frozen
+until_true was_told frozen
 ! is_stopped || fail 'Debezium needed a restart'
 
 case_is 'a row that is saved while Kafka is away for 25 seconds'
@@ -248,7 +257,7 @@ until_true grep -q 'This instance is the writer' "$OUT/ledger-service.log"
 start_app transfer-consumer transfers --spring.kafka.bootstrap-servers=127.0.0.1:59092 --retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 \
     --ledger.client.writer-target=static://127.0.0.1:9090 --ledger.client.reader-target=static://127.0.0.1:1
 save paid_at_once
-until_true is_true "SELECT count(*) = 11 AND bool_and(status = 'COMPLETED' AND waiting_for IS NULL) FROM transfers"
-[ "$(ledger -c 'SELECT count(*) = 11 AND count(DISTINCT client_id) = 11 FROM ledger_transactions')" = t ] || fail 'the ledger does not have each payment once'
-[ "$(ledger -c "SELECT balance = 61 FROM balances WHERE account_id = 'acc_2'")" = t ] || fail 'the receiver has another balance'
+until_true is_true "SELECT count(*) = 12 AND bool_and(status = 'COMPLETED' AND waiting_for IS NULL) FROM transfers"
+[ "$(ledger -c 'SELECT count(*) = 12 AND count(DISTINCT client_id) = 12 FROM ledger_transactions')" = t ] || fail 'the ledger does not have each payment once'
+[ "$(ledger -c "SELECT balance = 62 FROM balances WHERE account_id = 'acc_2'")" = t ] || fail 'the receiver has another balance'
 echo 'All cases passed'
