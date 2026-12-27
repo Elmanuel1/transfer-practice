@@ -17,6 +17,7 @@ class BreakerSpec extends FictionalBankSpecification {
     def "while the bank is down, a payment is not sent, and after 5 minutes it is cancelled once the bank says that it does not have it"() {
         given: "a bank that answers no send, and no question"
         def others = (1..CALLS).collect { UUID.randomUUID().toString() }
+        def older = (1..2).collect { UUID.randomUUID().toString() }
         bank.isDown = true
         others.each { app.calls.send(payment(it)) }
         soon.eventually { assert warnings().any { it.startsWith('This app stops calling the bank') } }
@@ -24,9 +25,13 @@ class BreakerSpec extends FictionalBankSpecification {
         when:
         app.calls.send(payment(id))
         timePasses('4 minutes')
-        sleep(300)
+        older.each { stopped ->
+            app.calls.send(payment(stopped))
+            timePasses('5 minutes', stopped)
+            soon.eventually { assert row(stopped).next_call == 'FIND_STATUS' }
+        }
 
-        then: "it still waits, and no send is saved"
+        then: "older ones were stopped twice since then, but it still waits, and no send is saved"
         row().subMap('status', 'sends', 'next_call') == [status: 'PENDING', sends: 0, next_call: 'SEND']
 
         when:
@@ -42,16 +47,20 @@ class BreakerSpec extends FictionalBankSpecification {
 
         when:
         bank.isDown = false
-        [id, *others].each { timePasses(TRUSTED_AFTER, it) }
+        [id, *older, *others].each { timePasses(TRUSTED_AFTER, it) }
 
         then:
-        soon.eventually { assert row().subMap('status', 'cancelled_by', 'sends') == [status: 'CANCELLED', cancelled_by: 'BANK_UNAVAILABLE', sends: 0] }
-        bank.sends(id).empty
+        soon.eventually {
+            assert [id, *older].every {
+                row(it).subMap('status', 'cancelled_by', 'sends') == [status: 'CANCELLED', cancelled_by: 'BANK_UNAVAILABLE', sends: 0]
+            }
+        }
+        [id, *older].every { bank.sends(it).empty }
         soon.eventually { assert others.every { row(it).status == 'PAID' } }
         bank.taken.countBy { it }.every { it.value == 1 }
 
         and:
-        metric('bank.payments.results', 'status', 'CANCELLED', 'cancelled_by', 'BANK_UNAVAILABLE').counter().count() == 1
+        metric('bank.payments.results', 'status', 'CANCELLED', 'cancelled_by', 'BANK_UNAVAILABLE').counter().count() == 3
         metric('bank.payments.results', 'status', 'PAID').counter().count() == CALLS
         metric('bank.sends', 'number', '1').counter().count() + metric('bank.sends', 'number', '2').counter().count() >= CALLS
     }

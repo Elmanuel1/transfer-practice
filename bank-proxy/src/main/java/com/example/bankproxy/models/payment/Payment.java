@@ -94,6 +94,7 @@ public sealed interface Payment {
             return switch (reply) {
                 case SendReply.Paid _ -> new Decision.End(paid(now));
                 case SendReply.Failed _ when nextCall.kind() == NextCall.Kind.FIND_STATUS -> new Decision.AskAgain(with(NextCall.findStatus(now)));
+                case SendReply.InProgress _ when cancellation != null && cancellation.neverArrived() -> arrived(cancellation, now);
                 case SendReply.Failed _,
                         SendReply.InProgress _,
                         SendReply.UnknownCode _,
@@ -127,12 +128,13 @@ public sealed interface Payment {
                     new Decision.CallPerson(
                             with(policy.after(now, count, cancellation)),
                             "is not at the bank after the last send, and cannot be cancelled there");
-                case StatusCheck.AtBank _
-                when cancellation != null && cancellation.state() instanceof CancellationState.NeverArrived(var message, var _) ->
-                    new Decision.AskAgain(withRequest(
-                            order, count, cancellation.with(new CancellationState.Sent(message.second(now))), now));
+                case StatusCheck.AtBank _ when cancellation != null && cancellation.neverArrived() -> arrived(cancellation, now);
                 case StatusCheck.AtBank _, StatusCheck.Undecided _ -> askAgain(now, policy);
             };
+        }
+
+        private Decision arrived(CancellationRequest request, Instant now) {
+            return new Decision.AskAgain(withRequest(order, count, request.arrived(now), now));
         }
 
         private Decision askAgain(Instant now, RetryPolicy policy) {

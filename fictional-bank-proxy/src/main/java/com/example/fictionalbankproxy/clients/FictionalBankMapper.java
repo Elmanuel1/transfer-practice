@@ -23,6 +23,7 @@ import com.example.bankproxy.models.payment.SendReply;
 import com.example.bankproxy.models.payment.Sender;
 import com.example.bankproxy.models.payment.StatusReply;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
@@ -179,7 +180,11 @@ class FictionalBankMapper implements BankTranslator {
         if (time == null || signed == null || !signature.isFromBank(signed, time, body)) {
             throw new InvalidSignatureException();
         }
-        return Instant.ofEpochSecond(Long.parseLong(time));
+        try {
+            return Instant.ofEpochSecond(Long.parseLong(time));
+        } catch (NumberFormatException | DateTimeException _) {
+            throw new InvalidSignatureException();
+        }
     }
 
     @Override

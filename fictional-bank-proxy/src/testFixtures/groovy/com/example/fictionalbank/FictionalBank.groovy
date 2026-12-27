@@ -192,12 +192,12 @@ class FictionalBank implements AutoCloseable {
 
     /** Reports something to a proxy, as a bank does by itself. Returns the HTTP status of the answer. */
     static int report(int port, Map message, Instant time = Instant.now(), String key = WEBHOOK_KEY) {
-        post(port, JsonOutput.toJson(message), time, key)
+        post(port, JsonOutput.toJson(message), "$time.epochSecond", key)
     }
 
-    static int post(int port, String body, Instant time = Instant.now(), String key = WEBHOOK_KEY) {
+    static int post(int port, String body, String time = "${Instant.now().epochSecond}", String key = WEBHOOK_KEY) {
         def request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/bank-messages")).timeout(Duration.ofSeconds(10))
-                .header('X-Signature-Time', "$time.epochSecond").header('X-Signature', hmac(key, "$time.epochSecond\n$body"))
+                .header('X-Signature-Time', time).header('X-Signature', hmac(key, "$time\n$body"))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
     }
