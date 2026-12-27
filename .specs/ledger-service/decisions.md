@@ -52,8 +52,8 @@ A transfer can wait for one request to the ledger. The status and the request to
 | Status and request | Used when | The ledger moves the money | Becomes |
 |---|---|---|---|
 | `PENDING`, `PAY` | it stays inside, today | from the sender to the receiver | `COMPLETED` |
-| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `IN_PROGRESS`. When it is confirmed after more than 15 minutes, `RETURN` waits next, see [manual confirm](#manual-confirm) |
-| `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED` |
+| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `IN_PROGRESS`. When it is confirmed after more than 15 minutes, or the customer cancelled, `RETURN` waits next, see [manual confirm](#manual-confirm) |
+| `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED`. When the customer cancelled, `RETURN` waits next |
 | `SCHEDULED`, `DELIVER` | the date came, and it stays inside | from transit to the receiver | `COMPLETED` |
 | `SCHEDULED`, `RETURN` | the rate fell too far, or the customer cancelled | from transit back to the sender | `CANCELLED` |
 | `IN_PROGRESS`, `DELIVER` | the bank settled | from transit to the clearing account of the bank | `SETTLED`. After an early return, `RETURN` waits next |

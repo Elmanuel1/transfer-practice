@@ -31,7 +31,7 @@ public interface TransferService {
 
     /**
      * Saves that the customer wants to cancel, and returns the transfer as it is then. It decides from the transfer alone and
-     * calls nobody: when money has to go back, it waits, and {@link #carryOut} moves it. Asking again changes nothing.
+     * calls nobody: when money has to go back, it waits, and {@link #carryOut} moves it.
      */
     Transfer cancel(String id, Instant now);
 

@@ -73,7 +73,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 | R29 | A limit in percent on a fall of the rate, per transfer or as a setting: a later payment is then sent at the rate of the moment it is sent, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
 | R30 | A quote is a resource of its own: it never changes, and stays readable next to the rate that was used | asked |
 | R31 | An account holds one balance per currency. Money moves between them at a quoted rate; the wrong balance is never used | asked |
-| R32 | A customer can cancel a transfer until its money goes to the receiver or a payment is with a bank. All the money comes back, also the fee. Later, the request is accepted and the answer is `REJECTED` | asked |
+| R32 | A customer can cancel a transfer until its money goes to the receiver or a payment is with a bank. All the money comes back, also the fee. Later, but before the transfer has ended, the request is accepted and the answer is `REJECTED`. One that has ended is `409` | asked |
 
 **Quote, then transfer**: a quote says what the customer asked for and what it costs. It has its own table and
 endpoint, and moves no money. Sending its id creates the transfer. `Counterparty` is our own account or someone

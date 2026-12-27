@@ -69,8 +69,8 @@ public sealed interface Transfer
     }
 
     /**
-     * What the transfer is, or waits for, after the customer asked to cancel it. Asking again changes nothing. Refuses it when
-     * the transfer is finished, unless it was cancelled because the customer asked.
+     * What the transfer is, or waits for, after the customer asked to cancel it, once or again. Refuses it when the transfer
+     * is finished, unless it was cancelled because the customer asked.
      */
     default Transfer cancel(Instant now) {
         throw new TransferFinishedException(id(), status().name());
