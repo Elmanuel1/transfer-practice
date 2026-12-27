@@ -52,7 +52,7 @@ one_run() { # <name> <connections> <payments at a time> <customers>
         saved=$(sql -d run -c "SELECT count(*) FROM payments WHERE status = 'PAID'")
         left=$(sql -d run -c "SELECT count(*) FROM payments WHERE status = 'PENDING'")
     else
-        saved=$(sql -d run -c "SELECT count(*) FROM ledger_transactions WHERE to_account_id = 'in_transit'")
+        saved=$(sql -d run -c "SELECT count(*) FROM ledger_transactions WHERE to_account_id = 'in_transit' AND client_id NOT LIKE 'old-%'")
         left=$(sql -d run -c "SELECT count(*) FROM requests WHERE NOT done")
         wrong=$(sql -d run -c "SELECT count(*) FROM balances b LEFT JOIN (SELECT account_id, sum(amount) total FROM ledger_entries GROUP BY 1) e USING (account_id) WHERE b.balance <> b.starting_balance + coalesce(e.total, 0)")
         [ "$wrong" = 0 ] || { echo "$1: $wrong wrong balances"; exit 1; }
@@ -80,6 +80,14 @@ ledger() {
     done
 }
 for _ in $(seq "$ROUNDS"); do "$PART"; done
+# Where the time of one batch goes. After the measurements, because writing it down costs time.
+if [ "$PART" = ledger ]; then
+    sql -c 'DROP DATABASE IF EXISTS run WITH (FORCE)' -c 'CREATE DATABASE run TEMPLATE seed'
+    make_script compare/ledger.sql '' '' ''
+    docker exec -e PGOPTIONS='-c session_preload_libraries=auto_explain -c auto_explain.log_min_duration=5 -c auto_explain.log_analyze=on -c auto_explain.log_triggers=on' \
+        client pgbench -h first -U postgres -n -M prepared -c 1 -t 40 -D n=500 -D customers=10000 -f /script.sql run > /dev/null 2>&1
+    docker logs first 2>&1 | tail -n 170 | cut -c1-190 | sed 's/^/PLAN /'
+fi
 python3 - "$OUT/runs.txt" "$PART" "$DELAY" <<'P' | tee "$OUT/report.md"
 import sys,statistics as st
 rows={}

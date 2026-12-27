@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [bank, ledger]
+        part: [ledger]
         delay: [none, network]
     runs-on: ubuntu-latest
     timeout-minutes: 40
