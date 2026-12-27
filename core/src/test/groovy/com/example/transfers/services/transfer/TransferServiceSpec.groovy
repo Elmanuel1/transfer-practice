@@ -233,26 +233,6 @@ class TransferServiceSpec extends Specification {
         handled = calls ? 'carried out' : 'left to the job'
     }
 
-    def "#request is #described when the ledger does not have it"() {
-        given:
-        def limit = NOW - LIMIT
-        def answers = [tr: new LedgerAnswer.Missing()]
-
-        when:
-        def confirmed = service.confirm([waiting], limit)
-
-        then:
-        confirmed == answers
-        1 * ledger.confirm({ asked -> asked*.transferId() == ['tr'] && asked*.closeIfMissing() == [closed] }) >> { assert open == 0; answers }
-
-        where:
-        request                                | closed | waiting
-        'a first request of 15 minutes'        | false  | new FirstRequest.Send(IN_PROGRESS, NOW - LIMIT)
-        'a first request of over 15 minutes'   | true   | new FirstRequest.Send(IN_PROGRESS, NOW - LIMIT.plusMillis(1))
-        'a later request of a day'             | false  | new WaitingTransfer.Deliver(IN_PROGRESS, NOW - Duration.ofDays(1))
-        described = closed ? 'closed' : 'left open'
-    }
-
     def "money that the ledger took for a bank payment of #minutes minutes #described"() {
         given:
         def waiting = new FirstRequest.Send(IN_PROGRESS, NOW - Duration.ofMillis(millis))

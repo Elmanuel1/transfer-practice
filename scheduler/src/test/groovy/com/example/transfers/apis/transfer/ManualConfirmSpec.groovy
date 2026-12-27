@@ -20,6 +20,7 @@ import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
+import com.example.transfers.services.waitingtransfer.WaitingTransferService
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
@@ -255,7 +256,8 @@ class ManualConfirmSpec extends Specification {
     def "an answer that cannot be saved does not stop the next one"() {
         given:
         def broken = Mock(TransferService)
-        def confirm = new WaitingTransferConfirm(broken, new Metrics(new SimpleMeterRegistry()))
+        def waitingTransfers = Mock(WaitingTransferService)
+        def confirm = new WaitingTransferConfirm(waitingTransfers, broken, new Metrics(new SimpleMeterRegistry()))
         def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transfers.find(it) as WaitingTransfer }
         def recorded = new LedgerAnswer.Recorded()
         def (since, closeBefore) = [Instant.now(), Instant.now() - Duration.ofMinutes(15)]
@@ -264,11 +266,11 @@ class ManualConfirmSpec extends Specification {
         confirm.confirm(since, closeBefore, 2)
 
         then:
-        1 * broken.findWaiting(since, '', 2) >> [first, second]
-        1 * broken.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
+        1 * waitingTransfers.findWaiting(since, '', 2) >> [first, second]
+        1 * waitingTransfers.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
         1 * broken.saveAnswer(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
         1 * broken.saveAnswer(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
-        1 * broken.findWaiting(since, second.id(), 2) >> []
+        1 * waitingTransfers.findWaiting(since, second.id(), 2) >> []
     }
 
     private String waiting(int minutes, Closure<Transfer> make, Counterparty to = Samples.ADA, BigDecimal amount = 1) {

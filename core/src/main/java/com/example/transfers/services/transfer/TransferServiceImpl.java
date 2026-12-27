@@ -2,7 +2,6 @@ package com.example.transfers.services.transfer;
 
 import com.example.ledgerclient.clients.LedgerClient;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
-import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.clients.LedgerRequestMapper;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
@@ -11,7 +10,6 @@ import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.exception.RequestTooRecentException;
 import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.FirstRequest;
-import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
@@ -24,7 +22,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -121,11 +118,6 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
-        return transfers.findOldestWaitingSince(request);
-    }
-
-    @Override
     public Transfer find(String id) {
         return transfers.findById(id);
     }
@@ -138,26 +130,6 @@ class TransferServiceImpl implements TransferService {
     @Override
     public void update(DbTransaction tx, Transfer transfer) {
         transfers.update(tx, transfer);
-    }
-
-    @Override
-    public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
-        return transfers.findWaiting(since, afterId, size);
-    }
-
-    @Override
-    public Map<String, LedgerAnswer> confirm(List<WaitingTransfer> waiting, Instant closeBefore) {
-        return ledger.confirm(waiting.stream()
-                .map(transfer -> new RequestToConfirm(
-                        transfer.id(),
-                        LedgerRequestMapper.toRequest(transfer),
-                        transfer instanceof FirstRequest && transfer.since().isBefore(closeBefore)))
-                .toList());
-    }
-
-    @Override
-    public int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore) {
-        return transfers.countWaiting(request, takesMoneyBefore, recordsResultBefore);
     }
 
     @Override
