@@ -156,13 +156,13 @@ A payment has a result, or a person has it, within about **1 hour**. Each reques
 | Wait for the bank: `RESULT` | 30 minutes | A person |
 | Record the result: `DELIVER`, `RETURN` | 5 minutes | A person, at the next run of the job |
 
-- **Why the bank has the most:** a payment that was sent cannot safely be cancelled. We can only wait for the answer.
+- **Why the bank has the most:** we cannot stop a payment that was sent. Only the bank can, if it takes [cancellation requests](../bank-proxy/decisions.md#at-the-bank), so we wait for its answer.
 - **When it counts:** from the moment the request begins to wait. The job sees a limit at its next run, up to 5 minutes later.
 - **A scheduled transfer** begins at its payment date.
 
 The code of the rule is one module, `retries`. It has the listener, the retry topics, the limits, the job that asks, and the
 metrics. An app adds only what is its own: how to make the call, and how to ask. This plan builds the requests that go to
-the ledger. The proxy and the bank use the same module later.
+the ledger. From `transfer-consumer` to the proxy, the same module does it. The proxy keeps [its own times](../bank-proxy/decisions.md#decided-while-planning-open-to-veto) towards the bank.
 
 There is one retry topic for each delay. So the topics are the limit: after the last one there is nowhere to go. Every app
 that uses the module has its own topics. It gives the delays with its handler, because a bank needs longer ones.
@@ -422,7 +422,7 @@ One page, from what a customer sees down to the cause. Each row shows a signal, 
 | P5 | The limits on locks and connections of the database users come last | They are then set once, for the final tables and apps |
 | P6 | A repeat after `422` returns the rejected transfer | The API already returns the transfer as it is now for a repeated quote |
 | P7 | A first request that the ledger does not have is tried again for 15 minutes, and then closed | See [manual confirm](#manual-confirm) |
-| P8 | The retry rule is a module of its own from the start | The proxy needs the same rule, and two copies of it would drift apart |
+| P8 | The retry rule is a module of its own from the start | Calls to the proxy follow the same rule, and two copies of it would drift apart |
 | P9 | All tests with a database use a PostgreSQL in Docker | The lock, the saving statements and the publication exist only there |
 | P10 | Reads get a service of their own in the contract, `LedgerReader` | The two apps then share no method that one of them cannot answer |
 | P11 | At most 500 requests in a batch, 10,000 in the queue, 100,000 cached balances, 5 connections for each reader, and 50 for all of them | The first is the tested value. The connections of the readers are a setting |

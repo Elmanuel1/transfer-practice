@@ -33,14 +33,14 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B22 | The `bank-proxy` library shall have no code of a certain bank. The project of a bank shall add only its `BankTranslator` and its settings. |
 | B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
 | B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |
-| B25 | If the setting of a bank does not allow a cancellation request, then the proxy shall send none, go on polling, and call a person. |
+| B25 | If the bank does not have the payment after the last send, and no cancellation request can be sent, because of its setting or because one was refused, then the proxy shall go on polling, and call a person. |
 | B26 | When the transfer service cancels a payment that was not sent yet, the proxy shall save `NOT_SENT` without asking the bank, and refuse a payment with that id from then on. |
 | B27 | If the transfer service calls `Cancel` for a payment that was sent already, then the proxy shall change nothing, and answer with the status it has. |
-| B28 | When a bank sends money back, the proxy shall give the return to the transfer service, and repeat it with the retry rule until the transfer service has saved it. |
+| B28 | When a bank sends money back, the proxy shall save the return, and list it until the transfer side has confirmed it. |
 | B29 | While the proxy has a payment and never tried the bank, its status shall be `PENDING`. From the first send until the final result, it shall be `IN_PROGRESS`. |
 | B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall let the transfer wait for `RESULT`, unless a result was saved before. While the proxy says `PENDING`, the transfer shall keep waiting for `SEND_TO_BANK`. |
 | B31 | If a result arrives while the transfer waits for `SEND_TO_BANK`, then the transfer service shall save what the transfer waits for next, as after `RESULT`. |
-| B32 | If a payment was never sent, and the customer did not ask to cancel it, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
+| B32 | If a payment ends as `NOT_SENT` or `NOT_PAID`, and not because of a cancellation of the customer, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
 | B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
 | B34 | If a bank sends money back before it has said "paid", then the proxy shall save `PAID` and the return in one transaction. |
 | B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `NOT_SENT`, and refuse a payment that comes later with that id. |
@@ -60,22 +60,27 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | Id | Requirement |
 |---|---|
 | C1 | When a customer cancels a `SCHEDULED` transfer that waits for nothing, the transfer service shall let it wait for `RETURN`, and make it `CANCELLED` once the ledger has given back the money and the fee. |
-| C2 | If the ledger has not answered yet when the customer cancels, then the transfer service shall save the wish, and let `RETURN` follow once the ledger has recorded `SEND`. |
-| C3 | When a customer cancels a transfer twice, the transfer service shall give the same answer, and change nothing more. |
-| C4 | If a transfer has a final status, is `SETTLED`, or stays inside and is not scheduled for later, then the transfer service shall answer `409`, and change nothing. |
+| C2 | If the ledger has not answered `SEND` yet when the customer cancels, then the transfer service shall save the wish, and let `RETURN` follow once the ledger has recorded `SEND`, also when that is confirmed late. |
+| C3 | When a customer cancels a transfer again that is not finished, or that became `CANCELLED` because of the first time, the transfer service shall answer `202` with the transfer, and change nothing more. |
+| C4 | If a transfer is finished, and did not become `CANCELLED` because the customer asked, then the transfer service shall answer `409`, change nothing, and not call the proxy. Finished is every status but `SCHEDULED` and the ones that a customer sees as `IN_PROGRESS`. |
 | C5 | If a cancellation and the payment date meet, then only one of them shall take effect. |
 | C6 | When a customer cancelled a transfer that waits for `SEND_TO_BANK` or `RESULT`, the consumer shall call `RequestCancellation` of the proxy. The scheduler shall repeat it every 5 minutes until the proxy has answered. |
 | C7 | When the proxy gets `RequestCancellation` for a payment that was not sent, it shall save `NOT_SENT` without asking the bank. |
 | C8 | When the proxy gets `RequestCancellation` for a payment that was sent, and the bank takes cancellation requests, it shall save one request with an id of its own, and then send it to the bank. |
 | C9 | If the bank takes no cancellation requests, then the proxy shall answer that, and the transfer service shall show `cancellation` as `REJECTED`. |
-| C10 | While a payment has a cancellation request, the proxy shall not send the payment again. |
-| C11 | If the bank does not answer a cancellation request, then the proxy shall send it again every 5 minutes with the same id. |
-| C12 | When the bank answers `CNCL`, the proxy shall ask for the status, and save `NOT_PAID` only when that says neither "paid" nor "in progress". |
-| C13 | When the bank answers `RJCR`, the proxy shall save the request as `REJECTED`, and go on asking for the result. With the reason `NOOR` it shall call a person. |
+| C10 | While a cancellation request is `PENDING` or `ACCEPTED`, the proxy shall not send the payment again. |
+| C11 | If the bank does not answer a cancellation request, then the proxy shall send it again every 5 minutes with the same id. After `PDCR` it shall not send it again, and only ask for the status. |
+| C12 | When the bank answers `CNCL`, the proxy shall ask for the status, and save `NOT_PAID` only when that says "failed", or "not found" after the time in which that is not trusted. For any other answer, or none, it shall ask again. |
+| C13 | When the bank answers `RJCR`, the proxy shall save the request as `REJECTED`, and go on as without a request. With the reason `NOOR`, and no send left, it shall call a person. |
 | C14 | While the proxy has not said `NOT_SENT` or `NOT_PAID`, the transfer service shall not give the money of a payment in progress back. |
 | C15 | When a payment did not happen because the customer cancelled it, the transfer service shall show `CANCELLED` with the reason `CUST`. |
 | C16 | If the bank paid although the customer cancelled, then the transfer service shall show `SETTLED`, with `cancellation` as `REJECTED`. |
 | C17 | If an answer of the bank names an unknown payment, or another amount, then the proxy shall change nothing, and call a person. |
+| C18 | While a send to the bank may still be on its way, the proxy shall not send a cancellation request for that payment. |
+| C19 | When the proxy says that the bank refused the cancellation, the transfer service shall show `cancellation` as `REJECTED`, and leave the transfer `IN_PROGRESS`. |
+| C20 | If the ledger refuses `SEND` of a transfer that the customer cancelled, then the transfer service shall show `REJECTED`, with `cancellation` as `REJECTED`. |
+| C21 | If a customer cancels a transfer that is `IN_PROGRESS`, and that nothing can stop any more, then the transfer service shall answer `202` with `cancellation` as `REJECTED`, and not call the proxy. |
+| C22 | If the transfer waits for `RESULT`, and the proxy has no send of that payment, then the proxy shall change nothing, and the money shall stay in transit until a person has looked. |
 
 ## Service levels
 
