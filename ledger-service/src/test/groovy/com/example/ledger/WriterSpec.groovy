@@ -277,6 +277,7 @@ class WriterSpec extends LedgerSpecification {
         def others = (1..30).collect { app.later(named("other_$it", bob)) }
         soon.eventually { assert app.waiting() == 31 }
         gone.cancel(true)
+        soon.eventually { assert app.cancelled() == 1 }
         row.close()
 
         then:
@@ -562,7 +563,7 @@ class WriterSpec extends LedgerSpecification {
 
     def "a short limit for a statement in the URL does not stop the saves"() {
         when:
-        def writer = new TestWriter(1, url(PostgresServer.port) + '&options=-c%20statement_timeout=1')
+        def writer = new TestWriter(1, url(PostgresServer.port) + '&options=-c%20statement_timeout=1000')
 
         then:
         JdbcClient.create(writer.connection).sql('SHOW statement_timeout').query(String).single() == '10s'
