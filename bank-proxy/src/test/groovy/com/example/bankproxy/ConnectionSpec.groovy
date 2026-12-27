@@ -12,6 +12,7 @@ import spock.util.concurrent.PollingConditions
 
 import java.time.Duration
 
+// The second test starts an app of its own, because its connections have to end after 1 second and not after 5 minutes.
 class ConnectionSpec extends ProxySpecification {
 
     @Autowired
@@ -23,7 +24,7 @@ class ConnectionSpec extends ProxySpecification {
         server.keepalive.connection.gracePeriod == Duration.ofSeconds(10)
     }
 
-    def "a connection that is too old ends without a call that fails, and the next call opens another one"() {
+    def "a connection that is too old ends, and the next call opens another one"() {
         given:
         def app = new SpringApplicationBuilder(TestBankApplication).run(
                 "--spring.datasource.url=${BankDatabase.url()}", '--management.otlp.metrics.export.enabled=false',

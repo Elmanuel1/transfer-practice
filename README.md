@@ -99,7 +99,7 @@ migration. So two rules hold for every change of the tables:
 - An app that needs a new table or column is deployed after the migration that adds it.
 
 `transfer-consumer` and `scheduler` are deployed before the proxies when a call says something new. A proxy that does not know it yet ignores
-it, and one that needs it, as the name of the bank, refuses a call without it. The new instances of a proxy get calls within about 6 minutes, because
+it, and one that needs it, as the name of the bank, refuses a call without it. Going back is the other way round: the proxies first. The new instances of a proxy get calls within about 6 minutes, because
 each connection to a proxy ends then (`spring.grpc.server.keepalive.connection.max-age`), and the caller asks for the addresses again.
 
 ```bash

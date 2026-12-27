@@ -10,7 +10,9 @@ class TestCaller {
 
     static BankPaymentsGrpc.BankPaymentsBlockingStub of(Channel channel, String bank = 'PARTNER') {
         def headers = new Metadata()
-        headers.put(Metadata.Key.of('bank', Metadata.ASCII_STRING_MARSHALLER), bank)
+        if (bank != null) {
+            headers.put(Metadata.Key.of('bank', Metadata.ASCII_STRING_MARSHALLER), bank)
+        }
         BankPaymentsGrpc.newBlockingStub(channel).withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
     }
 }

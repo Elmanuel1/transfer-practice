@@ -54,13 +54,8 @@ class BankNameSpec extends ProxySpecification {
         find(id)*.status == [PAYMENT_STATUS_MISSING]
 
         where:
-        bank << ['NORTH', 'partner', '']
-    }
-
-    def "a call that names no bank is refused"() {
-        expect:
-        failure { BankPaymentsGrpc.newBlockingStub(channel).send(payment().build()) }.code == Status.Code.INVALID_ARGUMENT
-        find(id)*.status == [PAYMENT_STATUS_MISSING]
+        // The last one has no header at all.
+        bank << ['NORTH', 'partner', '', null]
     }
 
     def "a health check needs no bank"() {
