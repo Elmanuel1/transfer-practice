@@ -243,6 +243,7 @@ sleep 20
 # It runs and tries again for ever, because the log has rows from the time without a publication.
 ! is_stopped || fail 'Debezium stopped'
 ! was_told new_publication || fail 'Debezium did not need a new slot'
+grep -q 'publication "waiting_transfers" does not exist' <<< "$(docker logs "$SERVER" 2>&1)" || fail 'PostgreSQL does not say why'
 new_slot
 save_again no_publication
 save_again new_publication
