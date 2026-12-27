@@ -9,7 +9,6 @@ import com.example.transfers.models.transfer.WaitingForBank;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /** Gives payments to the proxies of the banks, and saves what became of them. */
 public interface BankPaymentService {
@@ -40,6 +39,4 @@ public interface BankPaymentService {
     boolean saveReturn(Bank bank, ReturnedPayment returned, Instant now);
 
     int countWaiting(BankRequest request, Instant since);
-
-    Optional<Instant> findOldestWaitingSince(BankRequest request);
 }

@@ -10,7 +10,7 @@ import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-/** Says how long transfers wait for their bank, and calls a person when that is too long. */
+/** Counts the transfers that wait too long for their bank, and calls a person. */
 @Slf4j
 @Component
 class OverduePaymentJob implements Job {
@@ -26,12 +26,6 @@ class OverduePaymentJob implements Job {
                     "transfer.requests.overdue",
                     "Requests that wait for longer than their limit, so a person has to look",
                     () -> countOverdue(request),
-                    "request",
-                    request.name());
-            metrics.age(
-                    "transfer.requests.oldest.age",
-                    "Time that the oldest request waits for its answer",
-                    () -> payments.findOldestWaitingSince(request).orElseGet(Instant::now),
                     "request",
                     request.name());
         }

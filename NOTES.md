@@ -272,7 +272,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | Metric of the requests to the ledger or to a bank | What it is |
 |---|---|
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
-| `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
+| `transfer.requests.duration` | Only for the ledger: how long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
 | `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
 | `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 

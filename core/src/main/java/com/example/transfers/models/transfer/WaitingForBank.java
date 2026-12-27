@@ -33,6 +33,10 @@ public record WaitingForBank(BankTransfer.InProgress payment, BankRequest reques
         return payment.cancellation();
     }
 
+    public boolean isCancelledByCustomer() {
+        return cancellation() == Cancellation.REQUESTED;
+    }
+
     /** The bank may still stop it, so the wish is saved. Once the bank refused, asking again changes nothing. */
     @Override
     public WaitingForBank cancel(Instant now) {
@@ -61,6 +65,6 @@ public record WaitingForBank(BankTransfer.InProgress payment, BankRequest reques
     }
 
     private BankTransfer.InProgress withoutOpenWish() {
-        return cancellation() == Cancellation.REQUESTED ? payment.withCancellation(Cancellation.REJECTED) : payment;
+        return isCancelledByCustomer() ? payment.withCancellation(Cancellation.REJECTED) : payment;
     }
 }

@@ -18,6 +18,4 @@ public interface BankPaymentRepository {
     List<WaitingForBank> findWaiting(Bank bank, Instant since, String afterId, int size);
 
     int countWaiting(BankRequest request, Instant since);
-
-    Optional<Instant> findOldestWaitingSince(BankRequest request);
 }

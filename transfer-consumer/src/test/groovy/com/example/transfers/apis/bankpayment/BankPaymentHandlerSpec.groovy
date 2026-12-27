@@ -134,6 +134,7 @@ class BankPaymentHandlerSpec extends Specification {
         transfers.handle(id, request)
 
         then:
+        (request == 'RESULT' ? 1 : 0) * proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
         1 * proxies.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> answer
         0 * proxies._
         state(jdbc, id) == after
@@ -141,10 +142,31 @@ class BankPaymentHandlerSpec extends Specification {
         where:
         request        | answer                                           || after
         'SEND_TO_BANK' | new PaymentAnswer.Cancelled(CancelledBy.CUSTOMER) || ['IN_PROGRESS', 'RETURN', 'REQUESTED', null]
+        'RESULT'       | new PaymentAnswer.Cancelled(CancelledBy.CUSTOMER) || ['IN_PROGRESS', 'RETURN', 'REQUESTED', null]
         'RESULT'       | new PaymentAnswer.InProgress(false)              || ['IN_PROGRESS', 'RESULT', 'REQUESTED', null]
         'RESULT'       | new PaymentAnswer.InProgress(true)               || ['IN_PROGRESS', 'RESULT', 'REJECTED', null]
         'RESULT'       | new PaymentAnswer.Paid()                         || ['IN_PROGRESS', 'DELIVER', 'REJECTED', null]
         'RESULT'       | new PaymentAnswer.NotPaid('AC04')                || ['IN_PROGRESS', 'RETURN', 'REJECTED', 'AC04']
+    }
+
+    def "a customer cancels one that was given to the proxy, and it says #answer: nothing is cancelled, and it is #after"() {
+        given:
+        def id = save(jdbc, [request: 'RESULT', wish: 'REQUESTED'])
+
+        when:
+        transfers.handle(id, 'RESULT')
+
+        then:
+        1 * proxies.find(PARTNER, [id]) >> [(id): answer]
+        0 * proxies._
+        state(jdbc, id) == after
+
+        where:
+        answer                             || after
+        new PaymentAnswer.Missing()        || ['IN_PROGRESS', 'RESULT', 'REQUESTED', null]
+        new PaymentAnswer.Pending()        || ['IN_PROGRESS', 'RESULT', 'REQUESTED', null]
+        new PaymentAnswer.Paid()           || ['IN_PROGRESS', 'DELIVER', 'REJECTED', null]
+        new PaymentAnswer.InProgress(true) || ['IN_PROGRESS', 'RESULT', 'REJECTED', null]
     }
 
     def "the message #status of a proxy is only a hint: #answer is what counts, and the transfer is #after"() {
