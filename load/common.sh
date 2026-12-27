@@ -38,6 +38,8 @@ show_logs() {
     tail -n 30 "$OUT"/*.log || true
     for container in "${containers[@]}"; do
         echo "==> $container <=="
+        # Kafka says why it stops long before its last lines.
+        docker logs "$container" 2>&1 | grep -m 5 -A 5 -E 'ERROR|FATAL' || true
         docker logs --tail 30 "$container" 2>&1 || true
     done
 }
