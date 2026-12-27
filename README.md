@@ -298,19 +298,23 @@ When Kafka comes back without its topics, every transfer that waits is still in 
 2. Restart every `transfer-consumer`. It makes its topics when it starts, and only then.
 3. Start Debezium again.
 
-The job of `scheduler` sends again what waited in the topics.
+The job of `scheduler` sends again what waited in the topics. A new transfer that is older than 15 minutes, and that the ledger does not have, is rejected.
 
 ### When the publication changes
 
-The publication `waiting_transfers` says which table Debezium reads. Debezium goes on running when it is wrong:
+The publication `waiting_transfers` says which table Debezium reads. A Debezium that runs goes on running when it is wrong:
 
-- **The table is not in it:** Debezium sends nothing, and no log says so. Add the table again, then do step 3 of a lost slot.
+- **The table is not in it:** Debezium leaves the changes out. Add the table again, then do step 3 of a lost slot.
 - **It was removed and made again:** Debezium tries again for ever and sends nothing. The log of PostgreSQL has the error. Stop Debezium, because
   a slot in use cannot be removed, and do all steps of a lost slot.
 
-`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot or the publication is lost, the disk
+A Debezium that starts without the publication ends, with "Publication autocreation is disabled".
+
+### The Debezium test
+
+`debezium/test.sh` uses a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot or the publication is lost, the disk
 is full, and a standby takes over. At the end
-`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
+`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. A Kafka that comes back empty is a case of [the fault test](#the-fault-test). It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
 change, and by hand: Actions, Debezium test, Run workflow.
 
 ## The load test of the ledger

@@ -231,6 +231,7 @@ sql -c 'ALTER PUBLICATION waiting_transfers ADD TABLE transfers (id, waiting_for
 save published_again
 until_true was_told published_again
 ! was_told not_published || fail 'it was sent without the publication'
+! is_stopped || fail 'Debezium stopped'
 save_again not_published
 until_true was_told not_published
 
