@@ -385,7 +385,7 @@ the deployment deletes them after a set time.
 `.github/workflows/security-scan.yml` looks for known vulnerabilities, HIGH and CRITICAL, that have a fix. It scans the
 libraries the apps ship, both images of the migrations and the one of Debezium, every day and when a pull request changes one of them. It is not
 part of the build: a vulnerability published today does not turn an unrelated pull request red. A red scan needs a newer
-library, or a newer image in `flyway/Dockerfile` or `debezium/Dockerfile`. A new build of the image takes the newest Linux packages.
+library, or a newer image or archive in `flyway/Dockerfile` or `debezium/Dockerfile`. A new build of the image takes the newest Linux packages.
 
 ## Add or change a dependency
 
