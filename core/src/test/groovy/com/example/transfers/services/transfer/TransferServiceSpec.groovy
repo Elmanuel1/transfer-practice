@@ -25,6 +25,7 @@ import spock.lang.Specification
 
 import java.time.Duration
 import java.time.Instant
+import java.time.InstantSource
 
 import static com.example.ledgerclient.models.ledger.LedgerAnswer.Reason.CLOSED
 import static com.example.ledgerclient.models.ledger.LedgerAnswer.Reason.INSUFFICIENT_FUNDS
@@ -35,6 +36,7 @@ class TransferServiceSpec extends Specification {
     static final Price PRICE = new Price(3, 1.0, 300, USD)
     static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
     static final Instant NOW = Instant.parse('2026-01-01T00:00:00Z')
+    static final InstantSource IN_TIME = InstantSource.fixed(IN_PROGRESS.quote().expiresAt().minusSeconds(1))
     static final Duration LIMIT = Duration.ofMinutes(15)
 
     def repository = Mock(TransferRepository)
@@ -54,7 +56,7 @@ class TransferServiceSpec extends Specification {
 
         when:
         try {
-            result = service.create('q', IN_PROGRESS.quote().expiresAt().minusSeconds(1))
+            result = service.create('q', IN_TIME)
         } catch (InsufficientFundsException refused) {
             result = refused.class
         }
@@ -99,7 +101,7 @@ class TransferServiceSpec extends Specification {
         repository.findByIdForUpdate(*_) >> IN_PROGRESS
 
         when:
-        service.create('q', IN_PROGRESS.quote().expiresAt().minusSeconds(1))
+        service.create('q', IN_TIME)
 
         then:
         1 * ledger.record(*_) >> { duringTheCall = [inserted, open]; new LedgerAnswer.Recorded() }
@@ -112,7 +114,7 @@ class TransferServiceSpec extends Specification {
         Transfer row = null
 
         when:
-        def created = service.create('q', IN_PROGRESS.quote().expiresAt().minusSeconds(1))
+        def created = service.create('q', IN_TIME)
 
         then:
         described == (created instanceof FirstRequest.Send ? 'waiting' : [created.status().name(), created.reasonCode()])
@@ -276,7 +278,7 @@ class TransferServiceSpec extends Specification {
         FirstRequest.Send saved = null
 
         when:
-        def created = service.create('q', rounded.plusNanos(999))
+        def created = service.create('q', InstantSource.fixed(rounded.plusNanos(999)))
 
         then:
         created.status() == TransferStatus.IN_PROGRESS

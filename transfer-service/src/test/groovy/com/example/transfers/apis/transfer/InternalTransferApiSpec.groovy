@@ -4,11 +4,20 @@ import com.example.transfers.Samples
 import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
+import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
+import org.springframework.beans.factory.annotation.Autowired
+import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CompletableFuture
+import java.util.function.Consumer
 
 class InternalTransferApiSpec extends ApiSpecification {
+
+    @Autowired
+    Database database
 
     def "a quote gives the price, with a fee of 1% rounded up, and moves no money"() {
         given:
@@ -83,6 +92,28 @@ class InternalTransferApiSpec extends ApiSpecification {
         createTransfer(expired).status == 409
         createTransfer(used).with { [it.status, it.body.id, it.body.status] } == [201, transfer.id, 'COMPLETED']
         balances(from) == [899, 899]
+    }
+
+    def "a request that came in time and waited until the quote had expired is refused, like the one after it"() {
+        given:
+        def from = newAccount(1000)
+        def quoted = quote(from, newAccount(0), 100).body.id
+        CompletableFuture<Reply> waiting = null
+
+        when:
+        database.inTransaction({ tx ->
+            jdbc.sql('SELECT id FROM quotes WHERE id = ? FOR UPDATE').param(quoted).query(String).single()
+            waiting = CompletableFuture.supplyAsync { createTransfer(quoted) }
+            new PollingConditions(timeout: 5).eventually {
+                assert jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+                        .query(Integer).single() == 1
+            }
+            jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(Instant.now().atOffset(ZoneOffset.UTC), quoted).update()
+        } as Consumer<DbTransaction>)
+
+        then:
+        [waiting.get().status, createTransfer(quoted).status] == [409, 409]
+        balances(from) == [1000, 1000]
     }
 
     def "the available balance must cover the amount and the fee when the quote is used, to the cent"() {

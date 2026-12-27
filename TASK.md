@@ -58,8 +58,8 @@ It says what the sender pays and what the receiver gets.
   more than the limit, or the receiver would get less than the smallest unit of the currency, nothing is sent and
   all the money comes back, also the fee. Status `CANCELLED`, and `failure` has the code `RATE_CHANGED`. The fee never
   changes. The rate is decided once. Until the money has moved, the transfer is still `SCHEDULED`, and shows the new price already when it goes to our account.
-- `409` for an expired quote, `404` for an unknown one, or `422` when the available balance does not cover the amount
-  and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
+- `409` for a quote that has expired when we get to the request, `404` for an unknown one, or `422` when the available
+  balance does not cover the amount and the fee. The transfer is then `REJECTED`, with `failure` code `AM04`. Sending the quote again returns that transfer, so a
   new try needs a new quote.
 - `201` also when the ledger does not answer in time. The transfer is then `IN_PROGRESS` or `SCHEDULED`, and its money may not have moved yet. The
   service keeps asking by itself until there is a final answer. The transfer can still become `REJECTED`: with `failure` code `AM04` when the

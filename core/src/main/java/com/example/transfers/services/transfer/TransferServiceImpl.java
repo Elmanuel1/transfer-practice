@@ -22,6 +22,7 @@ import com.example.transfers.services.quote.QuoteService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,14 +48,15 @@ class TransferServiceImpl implements TransferService {
     private final Database database;
 
     @Override
-    public Transfer create(String quoteId, Instant now) {
+    public Transfer create(String quoteId, InstantSource clock) {
         // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
         String id = UUID.randomUUID().toString();
         Transfer saved = database.inTransaction(tx -> {
             // The lock comes first: a second request for this quote waits here, then finds the transfer of the first.
             Quote quote = quotes.findForUpdate(tx, quoteId);
             return transfers.findByQuoteId(quoteId).orElseGet(() -> {
-                Transfer first = Transfer.start(id, quote, now);
+                // The wait for the lock counts too. A copy of this request may have been told that the quote has expired.
+                Transfer first = Transfer.start(id, quote, clock.instant());
                 transfers.insert(tx, first);
                 return first;
             });
@@ -65,7 +67,7 @@ class TransferServiceImpl implements TransferService {
         log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
         // The transfer is saved. Without an answer it keeps waiting, and transfer-consumer asks the ledger again.
         LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(first));
-        Transfer transfer = saveAnswer(first, answer, first.since(), now).orElseGet(() -> transfers.findById(id));
+        Transfer transfer = saveAnswer(first, answer, first.since(), first.since()).orElseGet(() -> transfers.findById(id));
         if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
             throw new InsufficientFundsException(
                     transfer.order().accountId(), transfer.order().currency().name());

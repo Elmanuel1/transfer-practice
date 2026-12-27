@@ -177,7 +177,7 @@ class ArchitectureRulesSpec extends Specification {
             OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED.as('java.time, not Date, Calendar or java.sql time types'),
 
             classes().should(notInjectClock())
-                    .as('No injected java.time.Clock; the caller reads the time once and passes it down'),
+                    .as('No injected Clock or InstantSource; the time, or what reads it, is an argument'),
 
             classes().that().areAnnotatedWith(MAPSTRUCT_MAPPER).should().beInterfaces()
                     .as('MapStruct mappers are interfaces'),

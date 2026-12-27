@@ -7,6 +7,7 @@ import com.example.transfers.models.transfer.WaitingTransfer
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Instant
+import java.time.InstantSource
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -283,7 +284,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': 0.80)
-        def transfer = transfers.create(quote.id, midnight.plusSeconds(5).toInstant())
+        def transfer = transfers.create(quote.id, InstantSource.fixed(midnight.plusSeconds(5).toInstant()))
 
         then:
         transfer.status().name() == 'COMPLETED'

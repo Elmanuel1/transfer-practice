@@ -3,7 +3,7 @@ package com.example.transfers.apis.transfer;
 import com.example.transfers.models.bankevent.ReasonCodes;
 import com.example.transfers.services.transfer.TransferService;
 import jakarta.validation.Valid;
-import java.time.Instant;
+import java.time.InstantSource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +25,7 @@ class TransferController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     TransferResponse create(@Valid @RequestBody CreateTransferRequest request) {
-        return TransferResponse.from(transfers.create(request.quoteId(), Instant.now()), reasonCodes);
+        return TransferResponse.from(transfers.create(request.quoteId(), InstantSource.system()), reasonCodes);
     }
 
     @GetMapping("/{id}")
