@@ -265,7 +265,7 @@ the account), 500 in each call to the ledger.
 
 **What input breaks it?**
 A very long ledger, because it is returned whole. A forged event, because nothing checks who sent it. A lock held
-longer than 10 seconds gives a `500`.
+longer than 2 seconds gives a `500`.
 
 **How do you add another bank?**
 Write its request record in `apis/bankevent`, with its own fields and statuses and a `toEvent` that turns them into our
