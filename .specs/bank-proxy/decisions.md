@@ -212,6 +212,19 @@ A send, a result and a cancellation all lock the row of the payment first. So a 
 - **Each answer has the state of the cancellation,** and whether the payment ended because of it. So the transfer knows whether to become `CANCELLED` or `REJECTED`. When the bank decides a cancellation,
   the row of the payment changes too, so that a message is sent.
 
+**Each cancellation says where it came from,** in `requested_by` on a cancellation request and in `cancelled_by` on the payment:
+
+| Value | Who, and when |
+|---|---|
+| `CUSTOMER` | the customer asked, before the send or after it |
+| `TIME_LIMIT` | our job, because the payment was not sent within 10 minutes |
+| `BANK_UNAVAILABLE` | the proxy, because the circuit breaker of the bank was open for all 3 tries |
+| `NOT_FOUND` | the proxy, because the bank did not have the payment after 3 sends |
+
+- **When the proxy asked first and the customer cancels then,** the request becomes one of the `CUSTOMER`, because the customer has to see how it ends.
+- **Whether it was stopped before a send or by the bank** is seen from the time of the last send, which is empty when there was none.
+- **The transfer** shows it by its reason: `CUST` for the customer, and `RATE_CHANGED` when the rate fell too far. The log line of each cancellation, and the metric, have the value too.
+
 ### At the bank
 
 A cancellation request is a new message with its own id. It also has the id of the payment, and so has each answer. That links them:
@@ -231,7 +244,7 @@ A cancellation request is a new message with its own id. It also has the id of t
 | nothing | stays `PENDING`, and is sent again every 5 minutes with the same id | stays `IN_PROGRESS` |
 
 - **Why the status is asked after `CNCL`:** the standard has one request for two cases. It stops a payment that was not processed, and asks for the money of one that was. Only the money itself, `pacs.004`, shows the second.
-- **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that on the same request, and the transfer becomes `CANCELLED` if it succeeds.
+- **The proxy may have asked already,** when the bank did not have the payment after 3 sends. When the customer cancels then, the proxy saves that in `requested_by` of the same request, and the transfer becomes `CANCELLED` if it succeeds.
   When only the proxy asked, the customer sees no cancellation.
 - **One request for each payment.** Europe's rules for instant payments allow one recall. A unique key on the id of the payment holds that.
 - **A cancellation cannot overtake the payment.** The request leaves once the bank has said that it has the payment, or else 3 minutes after the last send, the time after which its
@@ -280,8 +293,8 @@ New tables in the database of each proxy:
 
 | Table | Holds | Key |
 |---|---|---|
-| `payments` | sender, receiver, amount, currency, status, number and time of the last send, next step and its time, claim, reason | the id of the transfer |
-| `cancellation_requests` | the payment, the reason, whether the customer asked, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times | its own id, and the payment is unique |
+| `payments` | sender, receiver, amount, currency, status, number and time of the last send, next step and its time, claim, reason, `cancelled_by` | the id of the transfer |
+| `cancellation_requests` | the payment, the reason, `requested_by`, the status `PENDING`, `ACCEPTED` or `REJECTED`, the times | its own id, and the payment is unique |
 | `returns` | the payment, the amount, the reason, and when the transfer side has saved it | the payment |
 | `bank_messages` | the payment, the id and the code of each webhook message, and of each answer that disagrees. No name and no account number | its own id. The id of a webhook message is unique, and an answer to a call has none |
 

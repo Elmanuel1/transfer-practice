@@ -57,6 +57,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | B46 | When there is a standby, the proxy shall answer with a saved state only after the standby has it. This holds for a repeat and for `Find` too. |
 | B47 | When the proxy gets a webhook message, it shall answer with success only after the message is saved, and with an error when it cannot save it. |
 | B48 | If money comes back for a payment that is `NOT_PAID` or `CANCELLED`, then the proxy shall list no return, save the message, and call a person. |
+| B49 | When the proxy saves a payment as `CANCELLED`, it shall save where that came from: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE` or `NOT_FOUND`. It shall also give that in its answer, the log line and the metric. |
 
 ## Cancelling
 
@@ -85,7 +86,7 @@ The reasons are in [decisions.md](decisions.md), and the pull request of each re
 | C21 | If a customer cancels a transfer that is `SCHEDULED` or `IN_PROGRESS`, and that waits for `PAY`, for `DELIVER`, or for `RETURN` after a failure, then the transfer service shall answer `202` with `cancellation` as `REJECTED`, and not call the proxy. |
 | C22 | If the transfer waits for `RESULT`, and the proxy has no send of that payment, then the proxy shall change nothing, and the money shall stay in transit until a person has looked. |
 | C23 | If a customer cancels a `SCHEDULED` transfer that waits for `RETURN` because the rate fell too far, then the transfer service shall answer `202`, and show `CANCELLED` with the reason `CUST` in the end. |
-| C24 | If the proxy has sent a cancellation request of its own when the customer cancels, then it shall send no second one, save that the customer asked, and answer with the state of the first. |
+| C24 | If the proxy has sent a cancellation request of its own when the customer cancels, then it shall send no second one, save `CUSTOMER` as where it came from, and answer with the state of the first. |
 
 ## Service levels
 
