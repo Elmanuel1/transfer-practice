@@ -305,7 +305,8 @@ The job of `scheduler` sends again what waited in the topics.
 The publication `waiting_transfers` says which table Debezium reads. Debezium goes on running when it is wrong:
 
 - **The table is not in it:** Debezium sends nothing, and no log says so. Add the table again, then do step 3 of a lost slot.
-- **It was removed and made again:** Debezium tries again for ever and sends nothing. The log of PostgreSQL has the error. Do all steps of a lost slot.
+- **It was removed and made again:** Debezium tries again for ever and sends nothing. The log of PostgreSQL has the error. Stop Debezium, because
+  a slot in use cannot be removed, and do all steps of a lost slot.
 
 `debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot or the publication is lost, the disk
 is full, and a standby takes over. At the end
