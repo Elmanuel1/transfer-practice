@@ -228,9 +228,10 @@ not sent until the job below saves it again.
 The version without the proxies leaves a payment at a bank as a transfer that waits for nothing, and only its own `/bank-events` can finish it. This version has
 no such endpoint. Starting the new apps again or reading the log of PostgreSQL again does not help. So before you update a database that holds transfers:
 
-1. Take no new transfers, and let the old version finish the open ones.
-2. Stop every instance of the old version. One that still runs can leave another such transfer.
-3. Check that this finds `0`. If not, start the old version again, and finish them.
+1. Stop the old `scheduler`, because it sends scheduled transfers to a bank. The new one sends them later.
+2. Take no new transfers, but keep the old `transfer-service` running, because the banks report to it. Let it finish the open ones.
+3. Stop every instance of the old version. One that still runs can leave another such transfer.
+4. Check that this finds `0`. If not, start the old version again without its `scheduler`, and finish them.
 
 ```sql
 SELECT count(*) FROM transfers WHERE status IN ('PENDING', 'IN_PROGRESS') AND waiting_for IS NULL;
