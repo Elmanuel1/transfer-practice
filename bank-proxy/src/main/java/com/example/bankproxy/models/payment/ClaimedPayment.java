@@ -12,13 +12,17 @@ public record ClaimedPayment<P extends Payment.Open>(P payment, Instant claimedA
         return payment.order().id();
     }
 
-    /** What was saved during the call says already what the bank is asked next. Then only a result still counts. */
+    /**
+     * What was saved during the call says already what the bank is asked next. Then only "paid" and "not paid" still count: after
+     * an answer to a cancellation request, a payment is cancelled only by a status that was asked for later.
+     */
     public Decision decide(Payment.Open locked, StatusCheck check, Instant now, RetryPolicy policy) {
         // The bank reported a payment that we never sent. The check was asked before that, so it proves nothing about it.
         if (locked.status() != payment.status()) {
             return new Decision.AskAgain(locked);
         }
         Decision decision = locked.decide(check, now, policy);
-        return decision instanceof Decision.End || locked.nextCall().equals(payment.nextCall()) ? decision : new Decision.AskAgain(locked);
+        boolean stillCounts = decision instanceof Decision.End && !(decision.payment() instanceof Payment.Cancelled);
+        return stillCounts || locked.nextCall().equals(payment.nextCall()) ? decision : new Decision.AskAgain(locked);
     }
 }
