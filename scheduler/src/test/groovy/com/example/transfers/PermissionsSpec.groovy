@@ -86,8 +86,9 @@ class PermissionsSpec extends Specification {
         expect:
         def due = Duration.ofDays(31) + sinceMidnight
         age('transfers.oldest.age', 'state', 'due') in due.toSeconds()..due.toSeconds() + 30
+        // The clock of the database can be a little ahead.
         def atBank = Duration.ofDays(30)
-        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds()..atBank.toSeconds() + 30
+        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds() - 5..atBank.toSeconds() + 30
     }
 
     private Map<String, Object> state(String id) {

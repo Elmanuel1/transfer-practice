@@ -1,0 +1,50 @@
+-- The alerts of ALERTS.md that these metrics set off while something was broken. An app sends every 5 seconds here, so the limits are shorter.
+CREATE TEMP VIEW during AS SELECT * FROM samples WHERE at BETWEEN :broken AND :repaired;
+
+-- How much each counter grew. One that was not there before began at 0.
+CREATE TEMP VIEW growth AS
+SELECT app, name, tags, sum(now_at - coalesce(was_at, 0)) AS grew
+FROM (SELECT app, instance, name, tags, max(value) AS now_at FROM during GROUP BY app, instance, name, tags) AS now
+LEFT JOIN (SELECT instance, name, tags, max(value) AS was_at FROM samples WHERE at < :broken GROUP BY instance, name, tags) AS was
+    USING (instance, name, tags)
+GROUP BY app, name, tags;
+
+-- The longest time without a sample, for each app, and for the writer of the ledger.
+CREATE TEMP VIEW silence AS
+SELECT who, max(next_at - at) AS ms
+FROM (SELECT who, at, lead(at, 1, :repaired::BIGINT) OVER (PARTITION BY who ORDER BY at) AS next_at
+      FROM (SELECT app AS who, at FROM samples UNION ALL SELECT 'the writer', at FROM samples WHERE name = 'ledger.writer.active' AND value = 1) AS sent
+      WHERE at BETWEEN :broken - 10000 AND :repaired) AS gaps
+GROUP BY who;
+
+SELECT 'silent: ' || app
+FROM unnest(ARRAY['ledger-service', 'ledger-reader', 'exchange-rates', 'transfer-service', 'transfer-consumer', 'scheduler']) AS app
+LEFT JOIN silence ON who = app
+WHERE ms IS NULL OR ms > 12000
+UNION ALL
+SELECT 'nobody writes' WHERE coalesce((SELECT ms FROM silence WHERE who = 'the writer'), 99999) > 12000
+UNION ALL
+SELECT 'the ledger does not answer' FROM growth
+WHERE app = 'transfer-service' AND name = 'ledger.calls' AND tags ->> 'call' = 'Record'
+HAVING sum(grew) FILTER (WHERE tags ->> 'result' IN ('no_answer', 'breaker_open')) >= greatest(10, 0.05 * sum(grew))
+UNION ALL
+SELECT 'customers get errors' FROM growth
+WHERE name = 'http.server.requests'
+HAVING sum(grew) FILTER (WHERE tags ->> 'status' LIKE '5%') >= greatest(10, 0.05 * sum(grew))
+UNION ALL
+SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 10)
+UNION ALL
+SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value = 'NaN')
+UNION ALL
+SELECT 'a changed balance' WHERE EXISTS (SELECT FROM growth WHERE name = 'ledger.batch.failures' AND tags ->> 'reason' = 'balance_changed' AND grew > 0)
+UNION ALL
+SELECT 'transfer-consumer does not read'
+WHERE (SELECT min(partitions) FROM (SELECT sum(value) AS partitions FROM during WHERE name = 'kafka.consumer.coordinator.assigned.partitions' GROUP BY at / 5000) AS sums)
+    IS DISTINCT FROM 18
+UNION ALL
+SELECT 'a payment is late' WHERE EXISTS (SELECT FROM during WHERE name = 'transfers.oldest.age' AND tags ->> 'state' = 'due' AND value > 10)
+UNION ALL
+SELECT 'Redis is down' WHERE EXISTS (SELECT FROM growth WHERE name = 'job.turns' AND tags ->> 'result' = 'redis-down' AND grew > 0)
+UNION ALL
+SELECT 'an error in a log' WHERE EXISTS (SELECT FROM growth WHERE name = 'logback.events' AND tags ->> 'level' = 'error' AND grew > 0)
+ORDER BY 1;

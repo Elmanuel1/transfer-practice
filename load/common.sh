@@ -18,6 +18,7 @@ PORT=$FIRST_PORT
 # Where an app that starts finds its jar and the ledger. A test can change them.
 JARS=.
 LEDGER_SERVERS=127.0.0.1:$FIRST_PORT,127.0.0.1:$SECOND_PORT
+METRICS=(--management.otlp.metrics.export.enabled=false)
 
 # shellcheck source=load/wait.sh
 source load/wait.sh
@@ -73,7 +74,7 @@ start() { # <app> <port> <user>
     # The one with its version, and not the plain one or the one with test classes.
     jar=$(ls "$JARS/$1/build/libs/$1"-*[0-9].jar)
     SPRING_DATASOURCE_URL="jdbc:postgresql://$LEDGER_SERVERS/ledger" SPRING_DATASOURCE_USERNAME=$3 \
-        java -Xmx512m -jar "$jar" --spring.grpc.server.port="$2" --management.otlp.metrics.export.enabled=false \
+        java -Xmx512m -jar "$jar" --spring.grpc.server.port="$2" "${METRICS[@]}" \
         >> "$OUT/$1-$2.log" 2>&1 &
     pids[$2]=$!
     until_true bash -c "echo > /dev/tcp/127.0.0.1/$2"

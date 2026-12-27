@@ -86,7 +86,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         def to = newAccount(0)
         def (expired, used) = [quote(from, to, 100).body.id, quote(from, to, 100).body.id]
         def transfer = createTransfer(used).body
-        jdbc.sql('UPDATE quotes SET expires_at = CURRENT_TIMESTAMP WHERE account_id = ?').params(from).update()
+        jdbc.sql("UPDATE quotes SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE account_id = ?").params(from).update()
 
         expect:
         createTransfer(expired).status == 409

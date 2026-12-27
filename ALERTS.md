@@ -55,7 +55,7 @@ One fault can set off several alerts. While the one on the left is on, the ones 
 
 ## What PostgreSQL has to be asked
 
-No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong.
+No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that its alerts go off, and that none does when nothing is broken.
 
 Alert 7, in the database server of each app: commits that wait for the standby.
 
@@ -63,15 +63,7 @@ Alert 7, in the database server of each app: commits that wait for the standby.
 SELECT pid, now() - query_start AS waits FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND now() - query_start > INTERVAL '30 seconds';
 ```
 
-Alert 8, in the database `transfers`:
-
-```sql
-SELECT 'the slot' AS wrong WHERE NOT EXISTS (
-    SELECT FROM pg_replication_slots WHERE slot_name = 'waiting_transfers' AND active AND wal_status IN ('reserved', 'extended'))
-UNION ALL
-SELECT 'the publication' WHERE NOT EXISTS (
-    SELECT FROM pg_publication_tables WHERE pubname = 'waiting_transfers' AND tablename = 'transfers');
-```
+Alert 8, in the database `transfers`: [debezium/alert.sql](debezium/alert.sql).
 
 `confirmed_flush_lsn` and `safe_wal_size` are in `pg_replication_slots` too. The first moves at least every 10 seconds, also without payments.
 

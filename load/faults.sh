@@ -30,7 +30,10 @@ BROKER=faults-kafka
 DEBEZIUM=faults-debezium
 CACHE=faults-redis
 PROXY=faults-toxiproxy
-containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY")
+COLLECTOR_IMAGE=otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+COLLECTOR=faults-collector
+METRICS=(--management.otlp.metrics.export.url=http://127.0.0.1:4318/v1/metrics --management.otlp.metrics.export.step=5s)
+containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY" "$COLLECTOR")
 # shellcheck source=debezium/common.sh
 source debezium/common.sh
 
@@ -71,7 +74,7 @@ is_true_of_transfers() { [ "$(transfers -c "$1")" = t ]; }
 # The same settings as in production, but it waits for less long before it tries again and before it asks what became of a request.
 starts=0
 start_app() { # <app>
-    local settings=(--management.otlp.metrics.export.enabled=false)
+    local settings=("${METRICS[@]}")
     case $1 in
         transfer-service) settings+=("--server.port=$API_PORT") ;;
         transfer-consumer) settings+=(--retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 "--transfer-consumer.retry-delays=2s,5s"
@@ -220,6 +223,12 @@ check_that_it_is_noticed() {
             WHERE status = 'SCHEDULED' AND waiting_for IS NULL AND payment_date <= (now() AT TIME ZONE 'UTC')::DATE" || fail 'no payment is due' ;;
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
     esac
+    # What nobody but the database can say.
+    wrong=$(transfers < debezium/alert.sql) || [ "$FAULT" = database_killed ] || fail 'the check of Debezium did not run'
+    case $FAULT in
+        debezium_killed) [ "$wrong" = 'the slot' ] || fail 'nobody hears that Debezium is down' ;;
+        none | update) [ -z "$wrong" ] || fail "Debezium does not read, because of $wrong" ;;
+    esac
     [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
 }
 # Once it runs again, it must not go on as the writer.
@@ -232,6 +241,29 @@ check_who_asked_again() {
         update) [ "$asked_again" -le 20 ] || fail "$asked_again customers had to ask again" ;;
         *) [ "$asked_again" = 0 ] || fail "$asked_again customers had to ask again" ;;
     esac
+}
+
+# The alerts of ALERTS.md that have to go off. Others can too, but none without a fault.
+check_the_alerts() {
+    jq -r -f load/samples.jq "$OUT/metrics.json" | transfers -c 'COPY samples FROM STDIN'
+    transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
+    { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
+    local expected=()
+    case $FAULT in
+        none | update) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
+        ledger_killed) expected=('silent: ledger-service' 'nobody writes' 'the ledger does not answer') ;;
+        answers_late | ledger_frozen) expected=('the ledger does not answer') ;;
+        ledger_reader_killed) expected=('silent: ledger-reader' 'customers get errors') ;;
+        kafka_killed | kafka_lost | debezium_killed) expected=('money waits') ;;
+        kafka_denied) expected=('money waits' 'an error in a log') ;;
+        redis_killed) expected=('Redis is down') ;;
+        database_killed | network_cut) expected=('customers get errors' 'the scheduler cannot read') ;;
+        transfer_service_killed) expected=('silent: transfer-service') ;;
+        transfer_consumer_killed) expected=('silent: transfer-consumer' 'transfer-consumer does not read' 'money waits') ;;
+        confirmed_late) expected=('silent: transfer-consumer' 'silent: scheduler') ;;
+        payment_day) expected=('silent: scheduler') ;;
+    esac
+    for alert in "${expected[@]}"; do grep -qxF "$alert" "$OUT/alerts.txt" || fail "this alert did not go off: $alert"; done
 }
 
 UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS', 'SCHEDULED') OR (status = 'SETTLED' AND message = 'returned'))"
@@ -279,6 +311,7 @@ fi
 docker run -d --name "$CACHE" --network host --memory 256m "$REDIS" --port 56379 --bind 127.0.0.1 > /dev/null
 docker run -d --name "$PROXY" --network host --memory 256m "$TOXIPROXY" -host=127.0.0.1 > /dev/null
 toxiproxy POST '' --json "{\"name\": \"database\", \"listen\": \"127.0.0.1:15432\", \"upstream\": \"127.0.0.1:$PORT\"}"
+docker run -d --name "$COLLECTOR" --network host --memory 256m --user "$(id -u)" -v "$PWD/load/collector.yaml:/etc/otelcol/config.yaml:ro" -v "$OUT:/out" "$COLLECTOR_IMAGE" > /dev/null
 echo "127.0.0.1 localhost $(hostname)" > "$HOSTS"
 add_instance ledger-service 127.0.0.2 19090 9090
 add_instance ledger-reader 127.0.0.2 19091 9091
@@ -340,6 +373,7 @@ problems=$(wrong_transfers < load/wrong_transfers.sql) || fail 'the check of the
 problems=$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql) || fail 'the check of the books did not run'
 [ -z "$problems" ] || fail "the books are wrong: $(head -n 20 <<< "$problems")"
 check_who_asked_again
+check_the_alerts
 if [ "$FAULT" = confirmed_late ]; then
     is_true_of_transfers "SELECT count(DISTINCT client_id) > 0 FROM transfers JOIN in_ledger ON client_id = transfers.id WHERE reason_code = 'AB03'" \
         || fail 'no money that was taken came back'

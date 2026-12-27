@@ -332,7 +332,8 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 - a transfer has another end than its kind must have, or still waits 2 minutes after the repair;
 - the ledger moved more or less money than that end says, or moved it twice;
 - a customer got no answer, or was told something that is not true;
-- a customer had to ask again, although the fault does not touch the answers.
+- a customer had to ask again, although the fault does not touch the answers;
+- an alert of [ALERTS.md](ALERTS.md) that belongs to the fault does not go off, or one goes off when nothing is broken.
 
 | Fault | What happens |
 |---|---|
@@ -352,6 +353,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first |
 
 A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
+They send their metrics every 5 seconds to an OpenTelemetry collector. The limits of the alerts are shorter here too, see `load/alerts.sql`.
 
 ```bash
 load/faults.sh ledger_killed
