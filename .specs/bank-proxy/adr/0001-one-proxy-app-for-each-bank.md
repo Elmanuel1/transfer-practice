@@ -17,7 +17,7 @@
 - Each app has its own database and keys.
 - The transfer side calls the proxy over gRPC. Results come back through Debezium and Kafka as an id, and by asking.
 - The proxy saves before it calls, asks before it sends again, and gives money back only on proof.
-- A customer can cancel. Before a send, the proxy decides alone. After it, only the bank does.
+- A customer can cancel. Before a send, the proxy decides alone. After it, the bank does, or the proxy when the bank never had the payment.
 
 ## Considered
 
