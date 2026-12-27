@@ -10,6 +10,7 @@ Each pull request keeps the build green and changes one thing. Steps 1 to 3, 17 
    database. Here the behaviour changes.
 4. **12a, 12b, 13a to 13c, 14** switch to the ledger service, and add the job of manual confirm.
 5. **15 and 16** remove the old tables, and limit what each user of the databases can do.
+6. **27** saves a bank payment as in progress once its money is taken, and gives back money that was confirmed too late.
 
 - **No real customers from 9 until 14 is deployed.** A request whose 3 tries all fail keeps waiting, the metric shows it, and nothing settles it before the job of 14. The job
   cannot come first, because before the switch the ledger service does not have the payments, and would close them.
@@ -59,6 +60,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | 14 | Settle the transfers in manual confirm with a job | 4 | L10, L27, L28, L29, L30, L31, L50 |
 | 15 | Drop the old ledger tables | 1 | none |
 | 16 | Limit the locks and connections of each database user | 2 | L21, L44, L52 |
+| 27 | Save a bank payment as in progress once its money is taken | 3 | L3, L59, L60, L61 |
 
 ### 1. Shared types
 
@@ -569,6 +571,16 @@ The rights at the end. Those of `ledger-service` and of today's transfer apps ar
 | `ledger-reader` | accounts, balances, transactions and entries of the ledger | none |
 | Debezium | two columns of transfers | none |
 | `migrations` | all | owns the tables |
+
+### 27. In progress
+
+- **Before it is deployed:** its migration has run. An instance of the version before cannot read an `IN_PROGRESS` transfer, so its requests for one fail until it is replaced
+- **Changes:** `BankTransfer.InProgress` with the status `IN_PROGRESS` takes the place of `Pending`. `FirstRequest` is `PENDING`. `TransferResponse` shows `PENDING` as `IN_PROGRESS`.
+  `WaitingTransfer` gets `recordedLate`, and `saveAnswer` gets the moment before which a request is late, the same as `confirm`
+- **Migration:** the checks on the request and the route know the new status. The table is written again under a lock, so it gives up after 3 seconds of waiting for that
+- **What it means for customers** is in [decisions.md](decisions.md#what-changes-for-the-api)
+- **Tests:** each waiting request that is recorded in time and too late; exactly 15 minutes; money that is given back once when it is asked twice; a payment to one of our accounts that is found late; a row of the
+  version before; what the customer sees without an answer. The test of 9 with 20 requests at once then sees `IN_PROGRESS`
 
 ## After this plan: the account service
 
