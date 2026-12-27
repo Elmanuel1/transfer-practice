@@ -34,7 +34,8 @@ SELECT 'customers get errors' FROM growth
 WHERE name = 'http.server.requests'
 HAVING sum(grew) FILTER (WHERE tags ->> 'status' LIKE '5%') >= greatest(10, 0.05 * sum(grew))
 UNION ALL
-SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 10)
+-- PostgreSQL takes NaN for more than every number.
+SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 10 AND value <> 'NaN')
 UNION ALL
 SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value = 'NaN')
 UNION ALL
@@ -44,7 +45,7 @@ SELECT 'transfer-consumer does not read'
 WHERE (SELECT min(partitions) FROM (SELECT sum(value) AS partitions FROM during WHERE name = 'kafka.consumer.coordinator.assigned.partitions' GROUP BY at / 5000) AS sums)
     IS DISTINCT FROM 18
 UNION ALL
-SELECT 'a payment is late' WHERE EXISTS (SELECT FROM during WHERE name = 'transfers.oldest.age' AND tags ->> 'state' = 'due' AND value > 10)
+SELECT 'a payment is late' WHERE EXISTS (SELECT FROM during WHERE name = 'transfers.oldest.age' AND tags ->> 'state' = 'due' AND value > 10 AND value <> 'NaN')
 UNION ALL
 SELECT 'Redis is down' WHERE EXISTS (SELECT FROM growth WHERE name = 'job.turns' AND tags ->> 'result' = 'redis-down' AND grew > 0)
 UNION ALL

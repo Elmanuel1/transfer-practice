@@ -31,7 +31,7 @@ public interface TransferRepository {
     /** The earliest payment date of the transfers that {@link #findDueIds} finds. */
     Optional<LocalDate> findOldestDueDate(LocalDate day);
 
-    /** When the oldest transfer whose bank has not said the end was sent at the latest: when its quote expired, or on its payment date. */
+    /** For the oldest transfer whose bank has not said the end: when its quote expired, or its payment date. It can be sent later. */
     Optional<Instant> findOldestAtBankSince();
 
     /** The transfers that have waited since before this moment, in the order of their ids, from the one after this id. */

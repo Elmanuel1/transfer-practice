@@ -271,7 +271,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | How long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
 | `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
-| `transfers.oldest.age` | The oldest transfer that waits for no request, by `state`: `due` is how long ago its payment date began, for a scheduled one that is not sent. `at_bank` is how long a payment has had no final answer, counted from when its quote expired or its payment date began |
+| `transfers.oldest.age` | The oldest transfer that waits for no request, by `state`: `due` is how long ago its payment date began, for a scheduled one that is not sent. `at_bank` is the age of a payment without a final answer, counted from when its quote expired or its payment date began. For one that we sent late, that is too long |
 | `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 
 | Metric of an app that calls the ledger | What it is |

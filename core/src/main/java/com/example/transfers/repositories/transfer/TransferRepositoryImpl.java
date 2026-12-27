@@ -35,6 +35,14 @@ class TransferRepositoryImpl implements TransferRepository {
             JOIN quotes q ON q.id = t.quote_id
             """;
 
+    /** Scheduled, not sent, and its payment date has come. */
+    private static final String DUE =
+            """
+             FROM transfers t
+            JOIN quotes q ON q.id = t.quote_id
+            WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
+            """;
+
     private static final String SELECT_BY_ID = SELECT + "WHERE t.id = :id";
 
     private static final RowMapper<QuoteRow> QUOTE = new SimplePropertyRowMapper<>(QuoteRow.class);
@@ -86,13 +94,7 @@ class TransferRepositoryImpl implements TransferRepository {
 
     @Override
     public List<String> findDueIds(LocalDate day) {
-        return jdbc.sql(
-                        """
-                        SELECT t.id FROM transfers t
-                        JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
-                        ORDER BY q.payment_date, t.id
-                        """)
+        return jdbc.sql("SELECT t.id" + DUE + "ORDER BY q.payment_date, t.id")
                 .param("day", day)
                 .query((row, rowNumber) -> row.getString("id"))
                 .list();
@@ -115,14 +117,7 @@ class TransferRepositoryImpl implements TransferRepository {
 
     @Override
     public Optional<LocalDate> findOldestDueDate(LocalDate day) {
-        return jdbc.sql(
-                        """
-                        SELECT q.payment_date FROM transfers t
-                        JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
-                        ORDER BY q.payment_date
-                        LIMIT 1
-                        """)
+        return jdbc.sql("SELECT q.payment_date" + DUE + "ORDER BY q.payment_date LIMIT 1")
                 .param("day", day)
                 .query((row, rowNumber) -> row.getObject("payment_date", LocalDate.class))
                 .optional();

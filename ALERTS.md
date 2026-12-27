@@ -30,13 +30,13 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 
 | Alert | When |
 |---|---|
-| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day. Ask the bank what became of the payment |
+| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
 | Two writers | the sum of `ledger.writer.active` is over 1 for 5 minutes |
 | An error in a log | `logback.events` with the level `error` grew in 10 minutes, and none of the alerts above is on. An `ERROR` always means that a person has to look |
 | Redis is down | `job.turns` with `redis-down` grew by 3 in 5 minutes, or `job.lease.renewal.failures` or `exchange.rates.invalidation.failures` grew |
 | A job fails | over all instances `job.failures` grew by 3 in 5 minutes, or in 20 for `manual-confirm`, which runs every 5 |
 | A request breaks the ledger | `ledger.batch.failures` with `java_error` grew, or `ledger.save.duration` with `refused_by_check` counted one |
-| Few connections are left | a user has over 80% of its `CONNECTION LIMIT` |
+| Few connections are left | a user has over 80% of its `CONNECTION LIMIT` for 30 minutes. During an update, a third instance uses all of them for a short time |
 | The standby could not take over | it is not connected, or its slot is not synced, for 5 minutes |
 
 ## One cause, one call
@@ -45,7 +45,8 @@ One fault can set off several alerts. While the one on the left is on, the ones 
 
 | This one is on | These stay quiet |
 |---|---|
-| 7, PostgreSQL | 2 to 5, 8 to 11 |
+| 7, because PostgreSQL does not answer | 2 to 5, 8 to 11 |
+| 7, because a commit waits for the standby | 2 to 5 |
 | 2, nobody writes | 3 |
 | 9, because Kafka does not answer | 8, and the partitions in 9 |
 | 8 or 9 | 5 |
@@ -55,7 +56,7 @@ One fault can set off several alerts. While the one on the left is on, the ones 
 
 ## What PostgreSQL has to be asked
 
-No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that its alerts go off, and that none does when nothing is broken.
+No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that alerts 1 to 5, 9, "Redis is down", "An error in a log" and the slot of 8 go off, and that none of the metrics sets one off when nothing is broken. It causes no fault for the others.
 
 Alert 7, in the database server of each app: commits that wait for the standby.
 

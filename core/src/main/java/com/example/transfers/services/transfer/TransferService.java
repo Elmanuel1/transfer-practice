@@ -65,7 +65,7 @@ public interface TransferService {
     /** Since when the oldest scheduled transfer that is not sent yet has been due: the start of its payment date. */
     Optional<Instant> findOldestDueSince(Instant now);
 
-    /** Since when, at the latest, the oldest payment without a final answer has been at its bank. */
+    /** Since when the oldest payment without a final answer should have been at its bank. */
     Optional<Instant> findOldestAtBankSince();
 
     Transfer find(String id);
