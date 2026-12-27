@@ -425,8 +425,7 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 ## Assumptions
 
 R11 to R14 and R19 above. Also: a transfer is at most 10,000,000,000.00, which fits the database columns also after
-conversion. A currency is one of the `Currency` enum, an amount is a JSON number above zero, and
-an event id sent again for an unknown transfer is `404`.
+conversion. A currency is one of the `Currency` enum, and an amount is a JSON number above zero.
 
 ### When the rate moves before the payment date
 
