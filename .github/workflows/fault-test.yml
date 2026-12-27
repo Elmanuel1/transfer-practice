@@ -59,6 +59,8 @@ jobs:
         if: matrix.fault == 'update'
         run: |
           [ -n "$BASE" ] || BASE=$(gh pr list --head "$GITHUB_REF_NAME" --json baseRefName --jq '.[0].baseRefName // "main"')
+          # Fails for anything else than the name of a branch, such as a second line with another variable.
+          git check-ref-format --branch "$BASE"
           echo "BASE=origin/$BASE" >> "$GITHUB_ENV"
         env:
           BASE: ${{ inputs.base }}
