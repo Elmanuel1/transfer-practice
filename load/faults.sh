@@ -111,7 +111,7 @@ run_the_bank() {
     # Its calls fail while the database or transfer-service is down, and when there is nothing to tell.
     set +e
     local payment=0
-    while true; do
+    while [ ! -e "$OUT/bank.stop" ]; do
         payment=$((payment + 1))
         save_a_payment_for_the_bank "$payment"
         [ "$FAULT" != payment_day ] || transfers < load/payment_day.sql 2> /dev/null
@@ -322,7 +322,9 @@ check_the_frozen_one
 
 wait "$customers" || fail 'k6 failed, or it could not ask at the fixed rate'
 until_true is_true_of_transfers "$EVERY_TRANSFER_IS_DONE"
-kill "${pids[bank]}"
+# It ends its round first, so no payment is saved after the check.
+touch "$OUT/bank.stop"
+wait "${pids[bank]}"
 check_the_payments_at_the_bank
 transfers -c 'COPY told FROM STDIN' < "$OUT/told.tsv"
 sql -c 'COPY (SELECT client_id, from_account_id, to_account_id, amount, currency FROM ledger_transactions) TO STDOUT' > "$OUT/ledger.tsv"

@@ -17,6 +17,7 @@ option java_package = "com.example.bank.generated";
 service BankPayments {
   // Answers once the payment is saved, and does not wait for the bank. The same payment again sends nothing new, and gets
   // the payment as it is now. The same id with another amount, currency or receiver fails with ALREADY_EXISTS.
+  // A payment that was cancelled before it came here has no receiver, so any receiver gets it as it is.
   rpc Send(SendRequest) returns (SendResponse);
 
   rpc Find(FindRequest) returns (FindResponse);
