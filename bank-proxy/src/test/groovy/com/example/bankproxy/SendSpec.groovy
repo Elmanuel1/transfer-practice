@@ -53,10 +53,16 @@ class SendSpec extends ProxySpecification {
         !log.list.any { event -> ['Alice', 'Main Street', 'Bob', '0123456789', 'Rent'].any { event.formattedMessage.contains(it) } }
     }
 
-    def "a payment can come without a message"() {
+    def "a payment can come #how message"() {
         expect:
-        send(payment().clearMessage()).status == PaymentStatus.PAYMENT_STATUS_PENDING
-        jdbc.sql('SELECT count(*) FROM payments WHERE id = ? AND message IS NULL').param(id).query(Integer).single() == 1
+        send(payment().setMessage(message)).status == PaymentStatus.PAYMENT_STATUS_PENDING
+        row().message == saved
+
+        where:
+        how                   | message         | saved
+        'without a'           | ''              | null
+        'with only spaces as' | '  '            | '  '
+        'with the longest'    | '\uD83D\uDCB6' * 140 | '\uD83D\uDCB6' * 140
     }
 
     def "the same payment again changes nothing, also when #what"() {

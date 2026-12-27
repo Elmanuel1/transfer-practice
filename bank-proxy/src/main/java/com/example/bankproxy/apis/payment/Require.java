@@ -33,8 +33,19 @@ final class Require {
     }
 
     static PersonalData text(Field field, String value, int maxLength) {
-        that(!value.isBlank() && value.codePointCount(0, value.length()) <= maxLength && value.indexOf('\0') < 0, field);
+        that(!value.isBlank() && fits(value, maxLength), field);
         return new PersonalData(value);
+    }
+
+    /** A customer can send one with only spaces. */
+    static PersonalData message(String value, int maxLength) {
+        that(fits(value, maxLength), Field.MESSAGE);
+        return new PersonalData(value);
+    }
+
+    // PostgreSQL counts characters, and cannot store a zero character.
+    private static boolean fits(String value, int maxLength) {
+        return value.codePointCount(0, value.length()) <= maxLength && value.indexOf('\0') < 0;
     }
 
     static String country(String value) {

@@ -40,7 +40,7 @@ final class RequestMapper {
                         Require.text(Field.RECEIVER_NAME, receiver.getName(), MAX_TEXT),
                         Require.bank(receiver.getBank()),
                         Require.accountNumber(receiver.getAccountNumber())),
-                request.getMessage().isEmpty() ? null : Require.text(Field.MESSAGE, request.getMessage(), MAX_TEXT));
+                request.getMessage().isEmpty() ? null : Require.message(request.getMessage(), MAX_TEXT));
     }
 
     static List<PaymentId> toIds(FindRequest request) {
