@@ -77,12 +77,21 @@ public sealed interface FirstRequest extends WaitingTransfer {
 
         @Override
         public TransferStatus status() {
-            return sent.status();
+            return sent instanceof ScheduledTransfer ? TransferStatus.SCHEDULED : TransferStatus.PENDING;
         }
 
         @Override
         public HeldTransfer recorded(Instant now) {
             return sent;
+        }
+
+        /** No bank has it yet, so the money goes back. A scheduled transfer still has time until its payment date. */
+        @Override
+        public Transfer recordedLate(String reasonCode, Instant now) {
+            return switch (sent) {
+                case BankTransfer.InProgress inProgress -> new WaitingTransfer.Return(inProgress, reasonCode, now);
+                case ScheduledTransfer scheduled -> scheduled;
+            };
         }
     }
 }

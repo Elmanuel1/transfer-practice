@@ -36,7 +36,7 @@ public sealed interface Transfer
         if (quote.bank() == null) {
             return new FirstRequest.Pay(new CompletedTransfer(id, quote, quote.price()), now);
         }
-        return new FirstRequest.Send(new BankTransfer.Pending(id, quote, quote.price()), now);
+        return new FirstRequest.Send(new BankTransfer.InProgress(id, quote, quote.price()), now);
     }
 
     default TransferOrder order() {

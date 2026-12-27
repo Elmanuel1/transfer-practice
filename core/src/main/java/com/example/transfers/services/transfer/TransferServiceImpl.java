@@ -22,6 +22,7 @@ import com.example.transfers.services.quote.QuoteService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,14 +48,15 @@ class TransferServiceImpl implements TransferService {
     private final Database database;
 
     @Override
-    public Transfer create(String quoteId, Instant now) {
+    public Transfer create(String quoteId, InstantSource clock) {
         // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
         String id = UUID.randomUUID().toString();
         Transfer saved = database.inTransaction(tx -> {
             // The lock comes first: a second request for this quote waits here, then finds the transfer of the first.
             Quote quote = quotes.findForUpdate(tx, quoteId);
             return transfers.findByQuoteId(quoteId).orElseGet(() -> {
-                Transfer first = Transfer.start(id, quote, now);
+                // The wait for the lock counts too. A copy of this request may have been told that the quote has expired.
+                Transfer first = Transfer.start(id, quote, clock.instant());
                 transfers.insert(tx, first);
                 return first;
             });
@@ -65,7 +67,7 @@ class TransferServiceImpl implements TransferService {
         log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
         // The transfer is saved. Without an answer it keeps waiting, and transfer-consumer asks the ledger again.
         LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(first));
-        Transfer transfer = saveAnswer(first, answer, now).orElseGet(() -> transfers.findById(id));
+        Transfer transfer = saveAnswer(first, answer, first.since(), first.since()).orElseGet(() -> transfers.findById(id));
         if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
             throw new InsufficientFundsException(
                     transfer.order().accountId(), transfer.order().currency().name());
@@ -92,11 +94,10 @@ class TransferServiceImpl implements TransferService {
             }
             Transfer sent = scheduled.send(rate, now);
             transfers.update(tx, sent);
-            Object next = sent instanceof WaitingTransfer waiting ? waiting.request() : sent.status();
             log.atInfo().addKeyValue("transfer_id", id).log(
                     "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
                     id,
-                    next,
+                    nextOf(sent),
                     scheduled.price().exchangeRate(),
                     rate);
         });
@@ -116,7 +117,7 @@ class TransferServiceImpl implements TransferService {
         if (answer instanceof LedgerAnswer.NoAnswer(String cause)) {
             throw new LedgerDidNotAnswerException(id, cause);
         }
-        return saveAnswer(waiting, answer, now).map(saved -> waiting);
+        return saveAnswer(waiting, answer, now.minus(maxAge), now).map(saved -> waiting);
     }
 
     @Override
@@ -160,10 +161,15 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant now) {
+    public Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now) {
         Optional<Transfer> saved = switch (answer) {
             case LedgerAnswer.Recorded ignored ->
-                saveIfStillWaiting(asked, waiting -> waiting.recorded(now));
+                saveIfStillWaiting(
+                        asked,
+                        // The time that was asked with. The database rounds the one of a new transfer, so that can be before its own limit.
+                        waiting -> asked.since().isBefore(closeBefore)
+                                ? waiting.recordedLate(CLOSED, now)
+                                : waiting.recorded(now));
             case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
                 saveIfStillWaiting(asked, ignored -> first.refused(switch (reason) {
                             case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
@@ -181,7 +187,7 @@ class TransferServiceImpl implements TransferService {
             case LedgerAnswer.NoAnswer ignored -> Optional.empty();
         };
         saved.ifPresent(after -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
-                "{} of transfer {} got its answer, the transfer is {}", asked.request(), asked.id(), after.status()));
+                "{} of transfer {} got its answer, next is {}", asked.request(), asked.id(), nextOf(after)));
         return saved;
     }
 
@@ -196,6 +202,10 @@ class TransferServiceImpl implements TransferService {
             transfers.update(tx, after);
             return Optional.of(after);
         });
+    }
+
+    private static Object nextOf(Transfer transfer) {
+        return transfer instanceof WaitingTransfer waiting ? waiting.request() : transfer.status();
     }
 
     // The ledger gives the same answer to a repeat, so a person has to look.

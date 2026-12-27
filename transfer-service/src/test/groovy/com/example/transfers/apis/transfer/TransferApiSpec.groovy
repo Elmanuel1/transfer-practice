@@ -50,7 +50,7 @@ class TransferApiSpec extends ApiSpecification {
 
         then:
         reply.status == 201
-        reply.body == [id: reply.body.id, status: 'PENDING', exchangeRate: 1, receivedAmount: 300, quote: quote.body]
+        reply.body == [id: reply.body.id, status: 'IN_PROGRESS', exchangeRate: 1, receivedAmount: 300, quote: quote.body]
         get("/transfers/${reply.body.id}").body == reply.body
         balances(account) == [1000, 700]
 

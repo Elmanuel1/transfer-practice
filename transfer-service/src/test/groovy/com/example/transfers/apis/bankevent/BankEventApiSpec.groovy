@@ -40,11 +40,11 @@ class BankEventApiSpec extends ApiSpecification {
 
         expect: 'the return is accepted and changes nothing yet'
         bankEvent(transfer, 'RETURNED').status == 200
-        get("/transfers/$transfer").body.status == 'PENDING'
+        get("/transfers/$transfer").body.status == 'IN_PROGRESS'
         balances(account) == [1000, 700]
 
         and: 'a rejection can no longer apply'
-        bankEvent(transfer, 'REJECTED').with { [it.status, it.body.detail] } == [409, "Transfer $transfer is PENDING with a return received, so REJECTED can never apply".toString()]
+        bankEvent(transfer, 'REJECTED').with { [it.status, it.body.detail] } == [409, "Transfer $transfer is IN_PROGRESS with a return received, so REJECTED can never apply".toString()]
 
         and: 'the settlement completes both'
         bankEvent(transfer, 'SETTLED').status == 200
@@ -84,7 +84,7 @@ class BankEventApiSpec extends ApiSpecification {
 
         then:
         [reply.status, reply.body.detail] == [409, "PARTNER already used event id $eventId for something else".toString()]
-        [first, second].collect { get("/transfers/$it").body.status } == ['SETTLED', 'PENDING']
+        [first, second].collect { get("/transfers/$it").body.status } == ['SETTLED', 'IN_PROGRESS']
         balances(account) == [700, 500]
 
         where:

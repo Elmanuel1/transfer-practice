@@ -5,8 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CALLERS=${CALLERS:-200}
+OUT=$PWD/build/load
 # shellcheck source=load/common.sh
 source load/common.sh
+# Another instance must become the writer well within this time.
+WAIT_SECONDS=30
 
 standby() { sql_on "$SECOND" "$SECOND_PORT" "$@"; }
 receive_from() { standby -c "ALTER SYSTEM SET primary_conninfo = '$1'" -c 'SELECT pg_reload_conf()' > /dev/null; }
@@ -81,7 +84,7 @@ all_is_right() { # <name>
     [ -z "$problems" ] || fail "$1: $(head -n 20 <<< "$problems")"
 }
 
-build
+build ledger-service ledger-reader
 start_the_report
 
 start_all standby

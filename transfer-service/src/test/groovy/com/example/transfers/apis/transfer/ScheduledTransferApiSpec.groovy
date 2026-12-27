@@ -7,6 +7,7 @@ import com.example.transfers.models.transfer.WaitingTransfer
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Instant
+import java.time.InstantSource
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -34,7 +35,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         2.times { sendDue(3) }
 
         then:
-        get("/transfers/$id").body.status == 'PENDING'
+        get("/transfers/$id").body.status == 'IN_PROGRESS'
         balances(account) == [1000, 899]
         bankEvent(id, 'SETTLED').status == 200
         balances(account) == [899, 899]
@@ -135,7 +136,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         sendDue(3)
 
         then:
-        get("/transfers/$id").body.with { [it.status, it.receivedAmount, it.quote.receivedAmount, it.quote.fee] } == ['PENDING', 90, 92, 1]
+        get("/transfers/$id").body.with { [it.status, it.receivedAmount, it.quote.receivedAmount, it.quote.fee] } == ['IN_PROGRESS', 90, 92, 1]
         balances(account) == [1000, 899]
 
         when:
@@ -283,7 +284,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': 0.80)
-        def transfer = transfers.create(quote.id, midnight.plusSeconds(5).toInstant())
+        def transfer = transfers.create(quote.id, InstantSource.fixed(midnight.plusSeconds(5).toInstant()))
 
         then:
         transfer.status().name() == 'COMPLETED'

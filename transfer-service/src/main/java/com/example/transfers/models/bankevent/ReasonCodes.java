@@ -27,7 +27,7 @@ public record ReasonCodes(Map<String, String> rejections, Map<String, String> re
             case BankTransfer.Rejected rejected -> failure(rejected.reasonCode(), rejections);
             case BankTransfer.Returned returned -> failure(returned.reasonCode(), returns);
             case CancelledTransfer _ -> RATE_CHANGED;
-            case BankTransfer.Pending _,
+            case BankTransfer.InProgress _,
                     BankTransfer.ReturnedEarly _,
                     BankTransfer.Settled _,
                     ScheduledTransfer _,

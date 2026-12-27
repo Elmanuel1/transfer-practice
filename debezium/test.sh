@@ -5,7 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-KAFKA=apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
 FIRST=debezium-test-postgres
 SECOND=debezium-test-standby
 BROKER=debezium-test-kafka
@@ -13,27 +12,22 @@ DEBEZIUM=debezium-test
 FIRST_PORT=55432
 SECOND_PORT=55433
 TOPIC=transfers.public.transfers
-HEARTBEATS=__debezium-heartbeat.transfers
 OUT=$PWD/build/debezium
 apps=()
+# shellcheck source=load/wait.sh
+source load/wait.sh
+# shellcheck source=debezium/common.sh
+source debezium/common.sh
 
 # The server that takes writes.
 SERVER=$FIRST
 PORT=$FIRST_PORT
 
-fail() { echo "FAILED: $*" >&2; exit 1; }
 sql_on() { docker exec -i "$1" psql -h 127.0.0.1 -p "$2" -U postgres -d transfers -v ON_ERROR_STOP=1 -qtA "${@:3}"; }
 sql() { sql_on "$SERVER" "$PORT" "$@"; }
 standby() { sql_on "$SECOND" "$SECOND_PORT" "$@"; }
 is_true() { [ "$(sql -c "$1")" = t ]; }
 is_true_on_standby() { [ "$(standby -c "$1")" = t ]; }
-until_true() {
-    local end=$((SECONDS + 90))
-    until "$@" > /dev/null 2>&1; do
-        [ "$SECONDS" -lt "$end" ] || fail "waited too long for: $*"
-        sleep 0.3
-    done
-}
 set_on_server() { sql -c "ALTER SYSTEM SET $1" -c 'SELECT pg_reload_conf()' > /dev/null; }
 case_is() { echo "--- $(date +%T) $*"; }
 
@@ -53,14 +47,7 @@ start_app() { # <app> <database> [setting...]
     apps+=($!)
 }
 
-start_debezium() { # [setting=value of its own...]
-    docker rm -f "$DEBEZIUM" > /dev/null 2>&1 || true
-    docker run -d --name "$DEBEZIUM" --network host --memory 1g -e DATABASE_HOST=127.0.0.1 -e DATABASE_PORT="$PORT" \
-        -e DATABASE_USER=debezium -e DATABASE_PASSWORD=not-asked-for -e DATABASE_SSLMODE=disable \
-        -e KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 -e JAVA_OPTS="-Xmx512m ${*/#/-D}" debezium > /dev/null
-}
 run_debezium() { start_debezium "$@"; until_true slot_is_used; }
-slot_is_used() { is_true "SELECT active AND confirmed_flush_lsn IS NOT NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"; }
 standby_has_slot() {
     is_true_on_standby "SELECT synced AND NOT temporary AND invalidation_reason IS NULL FROM pg_replication_slots WHERE slot_name = 'waiting_transfers'"
 }
@@ -71,7 +58,6 @@ until_debezium_fails() {
 gave_up_waiting() { grep -q 'Read timed out' <<< "$(docker logs "$DEBEZIUM" 2>&1)"; }
 is_stopped() { [ "$(docker inspect -f '{{.State.Running}}' "$DEBEZIUM")" = false ]; }
 
-make_topic() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:59092 --create --topic "$1" --partitions 1 > /dev/null; }
 messages() {
     docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic "$TOPIC" \
         --partition 0 --offset earliest --timeout-ms 3000 2> /dev/null
@@ -112,12 +98,7 @@ docker exec "$FIRST" sed -i \
     '1i host transfers debezium all trust\nhost all,replication debezium all reject' /var/lib/postgresql/data/pg_hba.conf
 sql -c 'SELECT pg_reload_conf()' > /dev/null
 
-docker run -d --name "$BROKER" --network host --memory 1g -e KAFKA_HEAP_OPTS=-Xmx512m -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
-    -e KAFKA_LISTENERS=PLAINTEXT://127.0.0.1:59092,CONTROLLER://127.0.0.1:59093 -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:59092 \
-    -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
-    -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:59093 -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
-    -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false "$KAFKA" > /dev/null
-until_true make_topic "$HEARTBEATS"
+start_kafka
 make_topic "$TOPIC"
 run_debezium
 curl -fsS --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/q/health/ready > /dev/null

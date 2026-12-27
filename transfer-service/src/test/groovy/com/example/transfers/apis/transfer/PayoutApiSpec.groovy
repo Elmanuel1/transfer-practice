@@ -16,7 +16,7 @@ class PayoutApiSpec extends ApiSpecification {
         then:
         quoted.subMap('fee', 'exchangeRate', 'receivedAmount', 'receivedCurrency') ==
                 [fee: 0.04, exchangeRate: 0.92, receivedAmount: 3.06, receivedCurrency: 'EUR']
-        pending == [id: pending.id, status: 'PENDING', exchangeRate: 0.92, receivedAmount: 3.06, quote: quoted]
+        pending == [id: pending.id, status: 'IN_PROGRESS', exchangeRate: 0.92, receivedAmount: 3.06, quote: quoted]
         balances(account) == [posted, available]
         sentToTheBank(pending.id) == euros
 

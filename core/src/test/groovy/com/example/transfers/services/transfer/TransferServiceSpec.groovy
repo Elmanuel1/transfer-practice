@@ -15,6 +15,7 @@ import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -24,6 +25,7 @@ import spock.lang.Specification
 
 import java.time.Duration
 import java.time.Instant
+import java.time.InstantSource
 
 import static com.example.ledgerclient.models.ledger.LedgerAnswer.Reason.CLOSED
 import static com.example.ledgerclient.models.ledger.LedgerAnswer.Reason.INSUFFICIENT_FUNDS
@@ -32,13 +34,14 @@ import static com.example.transfers.models.currency.Currency.USD
 class TransferServiceSpec extends Specification {
 
     static final Price PRICE = new Price(3, 1.0, 300, USD)
-    static final BankTransfer.Pending PENDING = new BankTransfer.Pending('tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
+    static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
     static final Instant NOW = Instant.parse('2026-01-01T00:00:00Z')
+    static final InstantSource IN_TIME = InstantSource.fixed(IN_PROGRESS.quote().expiresAt().minusSeconds(1))
     static final Duration LIMIT = Duration.ofMinutes(15)
 
     def repository = Mock(TransferRepository)
     def ledger = Mock(LedgerClient)
-    def quotes = Stub(QuoteService) { findForUpdate(*_) >> PENDING.quote() }
+    def quotes = Stub(QuoteService) { findForUpdate(*_) >> IN_PROGRESS.quote() }
     int open = 0
     def transactions = Stub(PlatformTransactionManager) {
         getTransaction(*_) >> { open++; new SimpleTransactionStatus() }
@@ -53,7 +56,7 @@ class TransferServiceSpec extends Specification {
 
         when:
         try {
-            result = service.create('q', PENDING.quote().expiresAt().minusSeconds(1))
+            result = service.create('q', IN_TIME)
         } catch (InsufficientFundsException refused) {
             result = refused.class
         }
@@ -69,16 +72,16 @@ class TransferServiceSpec extends Specification {
 
         where:
         answer                | found
-        'returned as it is'   | PENDING
-        'returned, rejected'  | new BankTransfer.Rejected('tr', PENDING.quote(), PRICE, 'AC01')
-        'refused'             | new BankTransfer.Rejected('tr', PENDING.quote(), PRICE, 'AM04')
+        'returned as it is'   | IN_PROGRESS
+        'returned, rejected'  | new BankTransfer.Rejected('tr', IN_PROGRESS.quote(), PRICE, 'AC01')
+        'refused'             | new BankTransfer.Rejected('tr', IN_PROGRESS.quote(), PRICE, 'AM04')
     }
 
     def "the ledger is asked while no database transaction is open"() {
         given:
         def openDuringTheCall = null
-        repository.findByIdForUpdate(*_) >> new WaitingTransfer.Deliver(PENDING, NOW)
-        repository.findById(*_) >> new WaitingTransfer.Deliver(PENDING, NOW)
+        repository.findByIdForUpdate(*_) >> new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
+        repository.findById(*_) >> new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
 
         when:
         service.carryOut('tr', Duration.ZERO, LIMIT, NOW)
@@ -95,10 +98,10 @@ class TransferServiceSpec extends Specification {
         def inserted = false
         repository.findByQuoteId('q') >> Optional.empty()
         repository.insert(*_) >> { inserted = true }
-        repository.findByIdForUpdate(*_) >> PENDING
+        repository.findByIdForUpdate(*_) >> IN_PROGRESS
 
         when:
-        service.create('q', PENDING.quote().expiresAt().minusSeconds(1))
+        service.create('q', IN_TIME)
 
         then:
         1 * ledger.record(*_) >> { duringTheCall = [inserted, open]; new LedgerAnswer.Recorded() }
@@ -111,7 +114,7 @@ class TransferServiceSpec extends Specification {
         Transfer row = null
 
         when:
-        def created = service.create('q', PENDING.quote().expiresAt().minusSeconds(1))
+        def created = service.create('q', IN_TIME)
 
         then:
         described == (created instanceof FirstRequest.Send ? 'waiting' : [created.status().name(), created.reasonCode()])
@@ -132,7 +135,7 @@ class TransferServiceSpec extends Specification {
 
     def "a first request that the ledger refuses with #reason is rejected with #code"() {
         given:
-        def waiting = new FirstRequest.Send(PENDING, NOW)
+        def waiting = new FirstRequest.Send(IN_PROGRESS, NOW)
         Transfer saved = null
 
         when:
@@ -144,7 +147,7 @@ class TransferServiceSpec extends Specification {
         1 * ledger.record(*_) >> new LedgerAnswer.Refused(reason)
         1 * repository.findByIdForUpdate(*_) >> waiting
         1 * repository.update(*_) >> { tx, transfer -> saved = transfer }
-        saved == new BankTransfer.Rejected('tr', PENDING.quote(), PRICE, code)
+        saved == new BankTransfer.Rejected('tr', IN_PROGRESS.quote(), PRICE, code)
 
         where:
         reason             | code
@@ -154,7 +157,7 @@ class TransferServiceSpec extends Specification {
 
     def "a return that a bank reports during the call is kept, and follows"() {
         given:
-        def asked = new WaitingTransfer.Deliver(PENDING, NOW)
+        def asked = new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
         Transfer saved = null
 
         when:
@@ -177,15 +180,15 @@ class TransferServiceSpec extends Specification {
 
         then:
         answered.empty
-        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(PENDING, NOW)
+        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
         1 * ledger.record(*_) >> new LedgerAnswer.Recorded()
         1 * repository.findByIdForUpdate(*_) >> row
         0 * repository.update(*_)
 
         where:
         moved                       | row
-        'got it from another call'  | new BankTransfer.Settled('tr', PENDING.quote(), PRICE)
-        'waits for its next request' | new WaitingTransfer.Return(new BankTransfer.Settled('tr', PENDING.quote(), PRICE), null, NOW)
+        'got it from another call'  | new BankTransfer.Settled('tr', IN_PROGRESS.quote(), PRICE)
+        'waits for its next request' | new WaitingTransfer.Return(new BankTransfer.Settled('tr', IN_PROGRESS.quote(), PRICE), null, NOW)
     }
 
     def "without an answer the transfer keeps waiting, and the caller is told to ask again"() {
@@ -195,7 +198,7 @@ class TransferServiceSpec extends Specification {
         then:
         def missing = thrown(LedgerDidNotAnswerException)
         missing.message == 'The ledger did not answer the request of transfer tr: too late'
-        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(PENDING, NOW)
+        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
         1 * ledger.record(*_) >> new LedgerAnswer.NoAnswer('too late')
         0 * repository._
     }
@@ -206,7 +209,7 @@ class TransferServiceSpec extends Specification {
 
         then:
         answered.empty
-        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(PENDING, NOW)
+        1 * repository.findById('tr') >> new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
         1 * ledger.record(*_) >> answer
         0 * repository._
 
@@ -224,9 +227,9 @@ class TransferServiceSpec extends Specification {
 
         where:
         kind    | minutes | calls | waiting
-        'first' | 15      | 1     | new FirstRequest.Send(PENDING, NOW - LIMIT)
-        'first' | 16      | 0     | new FirstRequest.Send(PENDING, NOW - Duration.ofMinutes(16))
-        'later' | 16      | 1     | new WaitingTransfer.Deliver(PENDING, NOW - Duration.ofMinutes(16))
+        'first' | 15      | 1     | new FirstRequest.Send(IN_PROGRESS, NOW - LIMIT)
+        'first' | 16      | 0     | new FirstRequest.Send(IN_PROGRESS, NOW - Duration.ofMinutes(16))
+        'later' | 16      | 1     | new WaitingTransfer.Deliver(IN_PROGRESS, NOW - Duration.ofMinutes(16))
         handled = calls ? 'carried out' : 'left to the job'
     }
 
@@ -244,18 +247,54 @@ class TransferServiceSpec extends Specification {
 
         where:
         request                                | closed | waiting
-        'a first request of 15 minutes'        | false  | new FirstRequest.Send(PENDING, NOW - LIMIT)
-        'a first request of over 15 minutes'   | true   | new FirstRequest.Send(PENDING, NOW - LIMIT.plusMillis(1))
-        'a later request of a day'             | false  | new WaitingTransfer.Deliver(PENDING, NOW - Duration.ofDays(1))
+        'a first request of 15 minutes'        | false  | new FirstRequest.Send(IN_PROGRESS, NOW - LIMIT)
+        'a first request of over 15 minutes'   | true   | new FirstRequest.Send(IN_PROGRESS, NOW - LIMIT.plusMillis(1))
+        'a later request of a day'             | false  | new WaitingTransfer.Deliver(IN_PROGRESS, NOW - Duration.ofDays(1))
         described = closed ? 'closed' : 'left open'
+    }
+
+    def "money that the ledger took for a bank payment of #minutes minutes #described"() {
+        given:
+        def waiting = new FirstRequest.Send(IN_PROGRESS, NOW - Duration.ofMillis(millis))
+
+        when:
+        def saved = service.saveAnswer(waiting, new LedgerAnswer.Recorded(), NOW - LIMIT, NOW)
+
+        then:
+        saved.get() == next
+        1 * repository.findByIdForUpdate(_ as DbTransaction, 'tr') >> waiting
+        1 * repository.update(_ as DbTransaction, next)
+
+        where:
+        minutes        | millis              | next
+        'exactly 15'   | LIMIT.toMillis()     | IN_PROGRESS
+        'more than 15' | LIMIT.toMillis() + 1 | new WaitingTransfer.Return(IN_PROGRESS, 'AB03', NOW)
+        described = next == IN_PROGRESS ? 'stays for the bank' : 'goes back'
+    }
+
+    def "a new bank payment that the ledger took at once stays for the bank, although the database rounds its time down"() {
+        given:
+        def rounded = IN_PROGRESS.quote().expiresAt().minusSeconds(1)
+        FirstRequest.Send saved = null
+
+        when:
+        def created = service.create('q', InstantSource.fixed(rounded.plusNanos(999)))
+
+        then:
+        created.status() == TransferStatus.IN_PROGRESS
+        1 * repository.findByQuoteId('q') >> Optional.empty()
+        1 * repository.insert(_ as DbTransaction, _ as FirstRequest.Send) >> { tx, transfer -> saved = transfer }
+        1 * ledger.record(_ as String, _ as LedgerRequest.Send) >> new LedgerAnswer.Recorded()
+        1 * repository.findByIdForUpdate(_ as DbTransaction, _ as String) >> { new FirstRequest.Send(saved.sent(), rounded) }
+        1 * repository.update(_ as DbTransaction, _ as BankTransfer.InProgress)
     }
 
     def "a request that the ledger does not have is saved again as it is"() {
         given:
-        def waiting = new WaitingTransfer.Deliver(PENDING, NOW)
+        def waiting = new WaitingTransfer.Deliver(IN_PROGRESS, NOW)
 
         when:
-        def saved = service.saveAnswer(waiting, new LedgerAnswer.Missing(), NOW.plusSeconds(400))
+        def saved = service.saveAnswer(waiting, new LedgerAnswer.Missing(), NOW - LIMIT, NOW.plusSeconds(400))
 
         then:
         saved.empty
@@ -265,11 +304,11 @@ class TransferServiceSpec extends Specification {
 
     def "#answer to a request that is not waited for any more changes nothing"() {
         when:
-        def saved = service.saveAnswer(new WaitingTransfer.Deliver(PENDING, NOW), answer, NOW)
+        def saved = service.saveAnswer(new WaitingTransfer.Deliver(IN_PROGRESS, NOW), answer, NOW - LIMIT, NOW)
 
         then:
         saved.empty
-        1 * repository.findByIdForUpdate(*_) >> new WaitingTransfer.Return(new BankTransfer.Settled('tr', PENDING.quote(), PRICE), null, NOW)
+        1 * repository.findByIdForUpdate(*_) >> new WaitingTransfer.Return(new BankTransfer.Settled('tr', IN_PROGRESS.quote(), PRICE), null, NOW)
         0 * repository.update(*_)
 
         where:

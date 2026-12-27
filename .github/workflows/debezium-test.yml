@@ -7,6 +7,7 @@ on:
     paths:
       - 'debezium/**'
       - 'flyway/**'
+      - 'load/wait.sh'
       - '.github/workflows/debezium-test.yml'
 
 permissions:

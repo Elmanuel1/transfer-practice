@@ -39,7 +39,7 @@ class WaitingTransferSpec extends Specification {
 
     static final Map<String, WaitingTransfer> WAITING = [
             'PENDING PAY'                             : new Pay(new CompletedTransfer('tr', INSIDE, QUOTED), SINCE),
-            'PENDING SEND'                            : new Send(pending(OUTSIDE, QUOTED), SINCE),
+            'PENDING SEND'                            : new Send(inProgress(OUTSIDE, QUOTED), SINCE),
             'SCHEDULED SEND inside'                   : new Send(new ScheduledTransfer('tr', INSIDE), SINCE),
             'SCHEDULED SEND inside with a limit'      : new Send(new ScheduledTransfer('tr', INSIDE_LIMITED), SINCE),
             'SCHEDULED SEND through a bank'           : new Send(new ScheduledTransfer('tr', OUTSIDE), SINCE),
@@ -48,9 +48,9 @@ class WaitingTransferSpec extends Specification {
             'SCHEDULED DELIVER with a limit'          : new DeliverInside(new ScheduledTransfer('tr', INSIDE_LIMITED), OF_THE_DAY, SINCE),
             'SCHEDULED RETURN inside'                 : new Return(new ScheduledTransfer('tr', INSIDE_LIMITED), null, SINCE),
             'SCHEDULED RETURN through a bank'         : new Return(new ScheduledTransfer('tr', OUTSIDE_LIMITED), null, SINCE),
-            'PENDING DELIVER'                         : new Deliver(pending(OUTSIDE_LIMITED, OF_THE_DAY), SINCE),
-            'PENDING DELIVER after an early return'   : new Deliver(returnedEarly(OUTSIDE_LIMITED, OF_THE_DAY), SINCE),
-            'PENDING RETURN'                          : new Return(pending(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', SINCE),
+            'IN_PROGRESS DELIVER'                         : new Deliver(inProgress(OUTSIDE_LIMITED, OF_THE_DAY), SINCE),
+            'IN_PROGRESS DELIVER after an early return'   : new Deliver(returnedEarly(OUTSIDE_LIMITED, OF_THE_DAY), SINCE),
+            'IN_PROGRESS RETURN'                          : new Return(inProgress(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', SINCE),
             'SETTLED RETURN'                          : new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', SINCE),
     ]
 
@@ -65,7 +65,7 @@ class WaitingTransferSpec extends Specification {
         where:
         name                                         | next
         'PENDING PAY'                                | new CompletedTransfer('tr', INSIDE, QUOTED)
-        'PENDING SEND'                               | pending(OUTSIDE, QUOTED)
+        'PENDING SEND'                               | inProgress(OUTSIDE, QUOTED)
         'SCHEDULED SEND inside'                      | new ScheduledTransfer('tr', INSIDE)
         'SCHEDULED SEND inside with a limit'         | new ScheduledTransfer('tr', INSIDE_LIMITED)
         'SCHEDULED SEND through a bank'              | new ScheduledTransfer('tr', OUTSIDE)
@@ -74,10 +74,19 @@ class WaitingTransferSpec extends Specification {
         'SCHEDULED DELIVER with a limit'             | new CompletedTransfer('tr', INSIDE_LIMITED, OF_THE_DAY)
         'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED)
         'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED)
-        'PENDING DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)
-        'PENDING DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW)
-        'PENDING RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
+        'IN_PROGRESS DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)
+        'IN_PROGRESS DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW)
+        'IN_PROGRESS RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
         'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
+    }
+
+    def "#name that the ledger did too late becomes #next"() {
+        expect:
+        WAITING[name].recordedLate('AB03', NOW) == (next == 'a return' ? new Return(inProgress(OUTSIDE, QUOTED), 'AB03', NOW) : WAITING[name].recorded(NOW))
+
+        where: "only a payment that a bank has to send today is given back"
+        name << WAITING.keySet()
+        next = name == 'PENDING SEND' ? 'a return' : 'the same as in time'
     }
 
     def "only a first request can be refused, and then #name is REJECTED"() {
@@ -109,17 +118,34 @@ class WaitingTransferSpec extends Specification {
 
         where:
         name << WAITING.keySet()
-        returned = name in ['PENDING DELIVER after an early return', 'SETTLED RETURN']
-        reason = name in ['PENDING DELIVER after an early return', 'PENDING RETURN', 'SETTLED RETURN'] ? 'AC04' : null
-        price = name in ['SCHEDULED DELIVER with a limit'] || name =~ /^PENDING (DELIVER|RETURN)|^SETTLED/ ? OF_THE_DAY : QUOTED
+        returned = name in ['IN_PROGRESS DELIVER after an early return', 'SETTLED RETURN']
+        reason = name in ['IN_PROGRESS DELIVER after an early return', 'IN_PROGRESS RETURN', 'SETTLED RETURN'] ? 'AC04' : null
+        price = name in ['SCHEDULED DELIVER with a limit'] || name =~ /^IN_PROGRESS (DELIVER|RETURN)|^SETTLED/ ? OF_THE_DAY : QUOTED
+    }
+
+    def "a PENDING row of the version before IN_PROGRESS that waits for #request is read as in progress"() {
+        given:
+        def row = TransferRow.from(next)
+        def old = new TransferRow(row.transferId(), row.quoteId(), 'PENDING', row.returnReceived(), row.reasonCode(),
+                row.usedExchangeRate(), row.paidAmount(), row.waitingFor(), row.waitingSince())
+
+        expect:
+        old.toTransfer(QuoteRow.from(next.quote()).toQuote()) == next
+
+        where:
+        request   | next
+        'nothing' | inProgress(OUTSIDE, QUOTED)
+        'nothing, after an early return' | returnedEarly(OUTSIDE, QUOTED)
+        'DELIVER' | WAITING['IN_PROGRESS DELIVER']
+        'RETURN'  | WAITING['IN_PROGRESS RETURN']
     }
 
     def "a return that arrives while DELIVER waits is kept, and follows"() {
         when:
-        def after = WAITING['PENDING DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
+        def after = WAITING['IN_PROGRESS DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
 
         then:
-        after == WAITING['PENDING DELIVER after an early return']
+        after == WAITING['IN_PROGRESS DELIVER after an early return']
     }
 
     def "a bank that reports #event on #name gets #refusal"() {
@@ -136,26 +162,26 @@ class WaitingTransferSpec extends Specification {
         thrown(TransferNotFoundException)
 
         where:
-        [name, event] << [WAITING.keySet(), BankEventType.values()].combinations() - [['PENDING DELIVER', BankEventType.RETURNED]]
+        [name, event] << [WAITING.keySet(), BankEventType.values()].combinations() - [['IN_PROGRESS DELIVER', BankEventType.RETURNED]]
         refusal = name == 'PENDING PAY' || name.startsWith('SCHEDULED') ? TransferNotFoundException
                 : name == 'PENDING SEND' ? BankEventTooEarlyException : BankEventNotApplicableException
     }
 
     def "a refused event says that a return was received already"() {
         when:
-        WAITING['PENDING DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
+        WAITING['IN_PROGRESS DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
 
         then:
         def refused = thrown(BankEventNotApplicableException)
-        refused.message == 'Transfer tr is PENDING with a return received and waits for DELIVER, so RETURNED can never apply'
+        refused.message == 'Transfer tr is IN_PROGRESS with a return received and waits for DELIVER, so RETURNED can never apply'
     }
 
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {
         Samples.quote(Samples.order('acc', 100, receiver, EUR, LocalDate.of(2026, 1, 4), limit), QUOTED, bank)
     }
 
-    private static BankTransfer.Pending pending(Quote quote, Price price) {
-        new BankTransfer.Pending('tr', quote, price)
+    private static BankTransfer.InProgress inProgress(Quote quote, Price price) {
+        new BankTransfer.InProgress('tr', quote, price)
     }
 
     private static BankTransfer.ReturnedEarly returnedEarly(Quote quote, Price price) {

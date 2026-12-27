@@ -9,6 +9,7 @@ import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,12 +17,10 @@ import java.util.Optional;
 public interface TransferService {
 
     /**
-     * Creates the transfer of a quote, and takes the money from the sender. It goes to one of our accounts, or is in
-     * transit until the bank reports or the payment date comes. A quote gives one transfer: using it again returns that
-     * transfer as it is now, also when it was refused. The transfer is saved before the ledger is asked. Without an answer
-     * in time it is returned waiting, and {@link #carryOut} asks again later.
+     * Creates the transfer of a quote, or returns the one that it gave before, as it is now. The clock is read once the
+     * quote is locked, so a request that waited until the quote had expired is refused.
      */
-    Transfer create(String quoteId, Instant now);
+    Transfer create(String quoteId, InstantSource clock);
 
     /** The ids of the scheduled transfers whose payment date has come, and that wait for nothing. */
     List<String> findDue(Instant now);
@@ -55,7 +54,7 @@ public interface TransferService {
      * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
      * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
      */
-    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant now);
+    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now);
 
     /** How many wait for this request since before the moment that counts for it. */
     int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore);
