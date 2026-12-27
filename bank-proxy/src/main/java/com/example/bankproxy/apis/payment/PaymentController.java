@@ -17,11 +17,13 @@ import org.springframework.stereotype.Controller;
 class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
 
     private final PaymentService payments;
+    private final PaymentWorker worker;
 
     @Override
     public void send(SendRequest request, StreamObserver<SendResponse> response) {
         response.onNext(ResponseMapper.toSendResponse(payments.save(RequestMapper.toOrder(request))));
         response.onCompleted();
+        worker.send();
     }
 
     @Override

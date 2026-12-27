@@ -1,6 +1,10 @@
 // The proxy of a bank, without anything that belongs to a certain bank. The app of a bank imports BankProxyConfig and
 // bank-proxy.properties, and adds how its bank talks.
 
+plugins {
+    id 'java-test-fixtures'
+}
+
 dependencies {
     implementation project(':bank-api')
     implementation project(':database')
@@ -8,14 +12,22 @@ dependencies {
     implementation project(':ledger-model')
     implementation libs.spring.boot.starter.grpc.server
     implementation libs.spring.boot.starter.jdbc
+    implementation libs.spring.boot.starter.validation
+    // The HTTP client for the bank.
+    implementation libs.spring.web
     runtimeOnly libs.postgresql
 
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
     testImplementation testFixtures(project(':database'))
+
     // Only the tests create the tables themselves. For a deployment, the image of flyway/bank does.
-    testImplementation libs.flyway.database.postgresql
+    testFixturesImplementation platform(libs.spring.boot.dependencies)
+    testFixturesImplementation libs.groovy
+    testFixturesImplementation libs.spring.boot.starter.jdbc
+    testFixturesImplementation libs.flyway.database.postgresql
+    testFixturesImplementation testFixtures(project(':database'))
 }
 
 // A new state of a payment does not compile until every switch says what it means there.
@@ -23,7 +35,7 @@ pmd {
     ruleSetFiles = files("$rootDir/config/pmd/rules.xml", "$rootDir/config/pmd/no-default.xml")
 }
 
-processTestResources {
+processTestFixturesResources {
     from(rootProject.file('flyway/bank')) {
         into 'db/bank'
     }

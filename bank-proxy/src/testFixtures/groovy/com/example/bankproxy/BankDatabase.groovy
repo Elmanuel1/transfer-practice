@@ -11,13 +11,18 @@ class BankDatabase {
 
     static final String NAME = 'bank'
     static final String APP = 'bank_proxy'
+    /** The amount and the people of a payment never change. */
+    private static final String CHANGED =
+            'status, reason_code, sends, first_sent_at, last_sent_at, next_call, next_call_at, claimed_until'
 
     static {
         def server = JdbcClient.create(PostgresServer.dataSource())
         server.sql("CREATE ROLE $APP LOGIN".toString()).update()
         server.sql("CREATE DATABASE $NAME".toString()).update()
         Flyway.configure().dataSource(PostgresServer.dataSource(NAME)).locations('classpath:db/bank').load().migrate()
-        JdbcClient.create(PostgresServer.dataSource(NAME)).sql("GRANT SELECT, INSERT ON payments TO $APP".toString()).update()
+        def bank = JdbcClient.create(PostgresServer.dataSource(NAME))
+        bank.sql("GRANT SELECT, INSERT, UPDATE ($CHANGED) ON payments TO $APP".toString()).update()
+        bank.sql("GRANT INSERT ON bank_messages TO $APP".toString()).update()
     }
 
     /** Logs in as a superuser, and not as the app. */
