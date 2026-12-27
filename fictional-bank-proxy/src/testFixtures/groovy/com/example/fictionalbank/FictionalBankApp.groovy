@@ -32,7 +32,6 @@ class FictionalBankApp extends FictionalBank {
                 Thread.startVirtualThread { sendBack(id) }
                 return takes('ACSC')
             default:
-                Thread.startVirtualThread { pay(id) }
                 return takes('PDNG')
         }
     }
@@ -43,7 +42,11 @@ class FictionalBankApp extends FictionalBank {
         if (status == 'ACSC') {
             println("PAID $id")
         }
-        super.take(id, status, reasonCode)
+        def answer = super.take(id, status, reasonCode)
+        if (status == 'PDNG') {
+            Thread.startVirtualThread { pay(id) }
+        }
+        answer
     }
 
     // It tells the proxy once. When that gets lost, the proxy has to ask.
