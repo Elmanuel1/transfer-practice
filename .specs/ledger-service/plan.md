@@ -133,7 +133,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | Class | Where | Does |
 |---|---|---|
 | `Batch` | `models.ledger` | decides about the requests in order, in memory. A later request sees the ones before it. It has one answer for each request, and what has to be saved: changed balances, new transactions and new refusals. It uses `Bookkeeping` as it is |
-| `LedgerRecords` | `models.ledger` | what the ledger has for the transfers of the batch |
+| `PaymentHistory` | `models.ledger` | what the ledger has for the transfers of the batch |
 | `LedgerChangedException` | `exception` | a check found a difference |
 | `WrongRequestException` | `exception` | what the exceptions for a wrong request have in common. `LedgerAnswer.Wrong` carries one |
 
@@ -170,7 +170,7 @@ Points are an estimate, with 4 as the most for one pull request.
 | `SchedulingConfig` | `config` | lets Spring run the writer in one thread, and stop it after the server |
 | `DatabaseUrlException` | `exception` | the URL of the database changes a setting that the writer needs, so the app does not start |
 | `Reply` | `apis.ledger` | sends one answer, or fails the call. The thread that saves calls it, so no thread waits for each call |
-| `WriterSizes` | `config` | the most requests in a batch and in the queue, and the most balances in memory |
+| `WriterProperties` | `config` | the most requests in a batch and in the queue, and the most balances in memory |
 
 - **`recordAll` takes the `WriterLock`**, so nothing can save without it
 - **Spare or full queue:** the call fails at once with `UNAVAILABLE`, which is no answer for the caller. A new transfer is then
@@ -213,7 +213,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 ### 20. Cache the balances
 
-- **Class:** `CachedBalances` in `models.accountbalance`. `AccountBalanceService` has it, so whoever needs balances asks the service, and it reads only those that
+- **Class:** `BalanceCache` in `models.accountbalance`. `AccountBalanceService` has it, so whoever needs balances asks the service, and it reads only those that
   are not cached. A new writer clears it first, because another instance can have changed balances since. What a save changes is cached only after the transaction has returned
 - **Reads:** a batch reads only the balances that are not cached
 - **Limit:** 100,000 balances. The one used longest ago goes first. There is no time limit, because only the writer changes a balance
@@ -381,7 +381,7 @@ Points are an estimate, with 4 as the most for one pull request.
 
 - **Adds:** the sealed state `WaitingTransfer`. It has its request, the state before it and the state it becomes. `TransferMovement` needs both, because a
   scheduled transfer that is delivered gives back what was held and pays the receiver
-- **Changes:** `TransferRow.from` and `ReasonCodes.failureOf` lose their `default`, so a state that they do not handle does
+- **Changes:** `TransferRow.from` and `ReasonCodeList.failureOf` lose their `default`, so a state that they do not handle does
   not compile. A waiting scheduled transfer uses the rate in its row, not the one of the quote
 - **Rename:** `customerBalances()` becomes `accountBalances()`
 - **A bank event** for a waiting transfer finds its bank too. Otherwise it would get `404` in place of the `409` of L24

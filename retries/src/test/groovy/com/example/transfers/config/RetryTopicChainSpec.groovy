@@ -6,11 +6,11 @@ import spock.lang.Specification
 
 import java.time.Duration
 
-class RetryTopicsSpec extends Specification {
+class RetryTopicChainSpec extends Specification {
 
     def "with the delays #delays, Spring uses the topics that we make"() {
         given:
-        def topics = new RetryTopics('requests', delays)
+        def topics = new RetryTopicChain('requests', delays)
 
         when:
         def spring = new RetriesConfig().requestRetries(topics, Stub(KafkaTemplate))
@@ -30,7 +30,7 @@ class RetryTopicsSpec extends Specification {
     def "each topic is made with the partitions and copies of the settings"() {
         when:
         def made = new RetriesConfig().newRequestTopics(
-                new RetryTopics('requests', [Duration.ofSeconds(30)]), new TopicProperties(6, 3 as short, 2)).newTopics
+                new RetryTopicChain('requests', [Duration.ofSeconds(30)]), new TopicProperties(6, 3 as short, 2)).newTopics
 
         then:
         made*.name() == ['requests', 'requests-retry-0']
@@ -39,7 +39,7 @@ class RetryTopicsSpec extends Specification {
 
     def "the delays stop after the last one"() {
         given:
-        def delays = new RetryTopics('requests', [Duration.ofSeconds(30)]).backOff().start()
+        def delays = new RetryTopicChain('requests', [Duration.ofSeconds(30)]).backOff().start()
 
         expect:
         delays.nextBackOff() == 30_000

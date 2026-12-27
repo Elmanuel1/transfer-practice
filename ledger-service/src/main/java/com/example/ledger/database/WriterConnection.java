@@ -1,6 +1,6 @@
 package com.example.ledger.database;
 
-import com.example.ledger.config.WriterTimeLimits;
+import com.example.ledger.config.WriterTimeoutProperties;
 import com.example.ledger.exception.DatabaseUrlException;
 import com.example.ledger.exception.NoWriterConnectionException;
 import com.example.transfers.database.Database;
@@ -53,17 +53,17 @@ public class WriterConnection extends AbstractDataSource {
             """;
 
     private final SimpleDriverDataSource server;
-    private final WriterTimeLimits limits;
+    private final WriterTimeoutProperties limits;
     private final long lock;
     private volatile @Nullable SingleConnectionDataSource open;
 
     @Autowired
-    public WriterConnection(DataSourceProperties settings, WriterTimeLimits limits) {
+    public WriterConnection(DataSourceProperties settings, WriterTimeoutProperties limits) {
         this(settings, limits, LOCK);
     }
 
     /** Only a test needs another lock, to have two writers at once. */
-    WriterConnection(DataSourceProperties settings, WriterTimeLimits limits, long lock) {
+    WriterConnection(DataSourceProperties settings, WriterTimeoutProperties limits, long lock) {
         Properties properties = new Properties();
         properties.setProperty("ApplicationName", "ledger-writer");
         // These two are in seconds.

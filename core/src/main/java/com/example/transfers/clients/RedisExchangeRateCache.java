@@ -12,8 +12,8 @@ class RedisExchangeRateCache implements ExchangeRateCache {
 
     private final Cache<ExchangeRate> copies;
 
-    RedisExchangeRateCache(Caches caches, ExchangeRateProperties properties) {
-        copies = caches.create("exchange-rate", properties.cacheFor(), new ExchangeRateFormat());
+    RedisExchangeRateCache(CacheFactory factory, ExchangeRateProperties properties) {
+        copies = factory.create("exchange-rate", properties.cacheFor(), new ExchangeRateFormat());
     }
 
     @Override

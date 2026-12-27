@@ -4,7 +4,7 @@ import com.example.ledger.models.ledger.Amount;
 import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.Description;
 import com.example.ledger.models.ledger.LedgerAccount;
-import com.example.ledger.models.ledger.LedgerRecords;
+import com.example.ledger.models.ledger.PaymentHistory;
 import com.example.ledger.models.ledger.LedgerTransaction;
 import com.example.ledger.models.ledger.Product;
 import com.example.ledger.models.ledger.RecordedPayment;
@@ -44,7 +44,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
     private final JdbcClient jdbc;
 
     @Override
-    public LedgerRecords findByClientIds(Set<ClientId> clientIds) {
+    public PaymentHistory findByClientIds(Set<ClientId> clientIds) {
         Map<ClientId, RecordedPayment> payments = jdbc
                 .sql(
                         """
@@ -80,7 +80,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                             new ClientId(Product.valueOf(row.getString("product")), row.getString("client_id")),
                             RefusalReason.valueOf(row.getString("reason")));
                 });
-        return new LedgerRecords(payments, refusals);
+        return new PaymentHistory(payments, refusals);
     }
 
     @Override

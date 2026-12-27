@@ -278,7 +278,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. `Confirm` counts for each request that it asks for, and has `recorded`, `refused`, `missing`, `error` and `no_answer`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 
-**The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
+**The real ledger in the tests of another app**: `LedgerAppRunner`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
 are deployed. Each has a process of its own, and the tables are in the database `ledger` of the PostgreSQL of the tests. A module applies `gradle/ledger-apps.gradle` for it.
 The apps stop when the tests end, also when these are killed. A test opens accounts with `openAccount`, and ends with `booksAreRight`.
 
@@ -338,7 +338,7 @@ the handler answers. Nothing is stored for a refused request or event, except a 
 for an account or a quote gets `503`, because it cannot be answered without the balances.
 
 **Ledger checks**: the API tests run with the two real apps of the ledger. After each test, `cleanup()` in `ApiSpecification` checks that the books of the ledger add up, and that
-both sides agree: for every transfer that does not wait, the ledger moved exactly the money that its status says (`BothSides`). `LedgerSpec` checks the statement after each step of a transfer.
+both sides agree: for every transfer that does not wait, the ledger moved exactly the money that its status says (`LedgerComparison`). `LedgerSpec` checks the statement after each step of a transfer.
 `LedgerDownSpec` shows what customers get while nothing answers for the ledger.
 
 **Slices**

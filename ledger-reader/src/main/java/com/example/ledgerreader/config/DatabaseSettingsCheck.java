@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 class DatabaseSettingsCheck {
 
-    DatabaseSettingsCheck(HikariDataSource database, ReaderLimits limits) {
+    DatabaseSettingsCheck(HikariDataSource database, ReaderProperties limits) {
         String url = database.getJdbcUrl();
         Properties wanted = database.getDataSourceProperties();
         Properties used = Driver.parseURL(url, wanted);

@@ -8,7 +8,7 @@ import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
 
 /** One topic for each delay, so a request that waits does not hold up the others. */
-record RetryTopics(String main, List<Duration> delays) {
+record RetryTopicChain(String main, List<Duration> delays) {
 
     /** The main topic first, then the topics for the retries, as Spring names them. */
     List<String> names() {

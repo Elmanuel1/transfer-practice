@@ -7,7 +7,7 @@ import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerQuestion;
-import com.example.ledger.models.ledger.LedgerRecords;
+import com.example.ledger.models.ledger.PaymentHistory;
 import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.OutsideAccount;
 import com.example.ledger.repositories.ledger.LedgerRepository;
@@ -46,7 +46,7 @@ class LedgerServiceImpl implements LedgerService {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
                 // this save fail.
                 balances.findAll(namedCustomers);
-                LedgerRecords existingRecords = ledger.findByClientIds(clientIds);
+                PaymentHistory existingRecords = ledger.findByClientIds(clientIds);
                 Set<AccountBalanceId> customers = existingRecords.customersOf(toRecord);
 
                 // Works out in memory what each request changes.

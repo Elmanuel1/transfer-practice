@@ -1,7 +1,7 @@
 package com.example.transfers.apis.transfer
 
 import com.example.transfers.ApiSpecification
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 
 class PaymentDetailsApiSpec extends ApiSpecification {
 
@@ -13,7 +13,7 @@ class PaymentDetailsApiSpec extends ApiSpecification {
         then:
         get("/transfers/$transfer.id").body == transfer
         transfer.quote == quoted
-        quoted.subMap('counterparty', 'message') == [counterparty: Samples.ADA_JSON, message: 'Invoice 123']
+        quoted.subMap('counterparty', 'message') == [counterparty: SampleData.ADA_JSON, message: 'Invoice 123']
         transfer.id ==~ /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/
         !transfer.containsKey('failure')
     }

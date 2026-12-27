@@ -1,7 +1,7 @@
 package com.example.transfers.apis.transfer
 
 import com.example.transfers.ApiSpecification
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.exception.MissingExchangeRateException
 import com.example.transfers.models.transfer.WaitingTransfer
 import org.springframework.beans.factory.annotation.Autowired
@@ -18,7 +18,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     def "to someone outside, the money is held until the payment date, and then goes to the bank once"() {
         given:
         def account = newAccount(1000)
-        def id = scheduled(account, Samples.ADA_JSON)
+        def id = scheduled(account, SampleData.ADA_JSON)
 
         expect: "the bank does not have it yet"
         get("/transfers/$id").body.with { [it.status, it.quote.paymentDate] } == ['SCHEDULED', today.plusDays(3).toString()]
@@ -83,7 +83,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         def account = newAccount(150)
 
         expect:
-        scheduled(account, Samples.ADA_JSON)
+        scheduled(account, SampleData.ADA_JSON)
         sendOut(account, 100).status == 422
     }
 
@@ -129,7 +129,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     def "to someone outside with a limit, the bank gets the new price, and #event leaves #balance"() {
         given:
         def account = newAccount(1000)
-        def id = scheduled(account, Samples.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
+        def id = scheduled(account, SampleData.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
 
         when:
         setRates('USD.EUR': 0.90)
@@ -155,7 +155,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     def "to someone outside, a rate that fell too far cancels it, and the bank cannot report on it"() {
         given:
         def account = newAccount(1000)
-        def id = scheduled(account, Samples.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
+        def id = scheduled(account, SampleData.ADA_JSON, [receivedCurrency: 'EUR', maxRateChangePercent: 5])
 
         when:
         setRates('USD.EUR': 0.50)

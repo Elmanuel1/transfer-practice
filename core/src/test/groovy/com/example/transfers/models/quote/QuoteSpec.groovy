@@ -1,6 +1,6 @@
 package com.example.transfers.models.quote
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.exception.IdempotencyKeyReusedException
 import com.example.transfers.models.bank.Bank
 import java.time.Duration
@@ -13,7 +13,7 @@ import static com.example.transfers.models.currency.Currency.*
 class QuoteSpec extends Specification {
 
     static final Instant NOW = Instant.parse('2026-01-01T23:59:59Z')
-    static final TransferRules RULES = new TransferRules(0.01, Duration.ofSeconds(30), 30, 5.0)
+    static final QuotePolicy RULES = new QuotePolicy(0.01, Duration.ofSeconds(30), 30, 5.0)
 
     def "a repeat with the same date, currency and limit returns the quote: #received, #date, #limit"() {
         given:
@@ -84,7 +84,7 @@ class QuoteSpec extends Specification {
     def "an older quote does not know that we filled in the date, so a repeat without one is refused"() {
         given:
         def complete = order(EUR, null, 5.0).completed(RULES, NOW)
-        def older = Samples.quote(complete, Price.of(complete, 1.0, RULES.feeRate()))
+        def older = SampleData.quote(complete, Price.of(complete, 1.0, RULES.feeRate()))
 
         expect:
         older.replayFor(complete).is(older)
@@ -102,6 +102,6 @@ class QuoteSpec extends Specification {
     }
 
     private static TransferOrder order(received, String date, BigDecimal limit) {
-        Samples.order('acc', 100, Samples.ADA, received, date ? LocalDate.parse(date) : null, limit)
+        SampleData.order('acc', 100, SampleData.ADA, received, date ? LocalDate.parse(date) : null, limit)
     }
 }

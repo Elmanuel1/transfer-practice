@@ -13,7 +13,7 @@ import com.tngtech.archunit.lang.SimpleConditionEvent
 
 import java.util.function.Predicate
 
-class ArchitecturePredicates {
+class ArchitecturePredicate {
 
     static final String BASE_PACKAGE = System.getProperty('architecture.basePackage')
     // Every app uses this one, whatever its base package.

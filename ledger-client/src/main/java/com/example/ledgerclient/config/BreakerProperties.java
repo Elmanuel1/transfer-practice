@@ -21,7 +21,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("ledger.client.breaker")
-public record BreakerLimits(
+public record BreakerProperties(
         @Min(1) @Max(1000) int calls,
         @Min(1) @Max(100) int failurePercent,
         @Min(1) @Max(100) int testCalls,

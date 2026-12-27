@@ -95,7 +95,7 @@ class RedisCacheSpec extends Specification {
     }
 
     private static Cache<Integer> cacheIn(StringRedisTemplate redis, String name = 'numbers') {
-        new Caches(redis).create(name, Duration.ofSeconds(60), NUMBERS)
+        new CacheFactory(redis).create(name, Duration.ofSeconds(60), NUMBERS)
     }
 
     private static StringRedisTemplate connected(LettuceConnectionFactory connections) {

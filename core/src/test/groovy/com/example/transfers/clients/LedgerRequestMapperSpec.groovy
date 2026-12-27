@@ -2,7 +2,7 @@ package com.example.transfers.clients
 
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.ledgerclient.models.ledger.Receiver
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
@@ -25,9 +25,9 @@ class LedgerRequestMapperSpec extends Specification {
     static final Instant NOW = Instant.EPOCH
     static final Price QUOTED = new Price(1.00, 0.92, 92, EUR)
     static final Price OF_THE_DAY = new Price(1.00, 0.90, 90, EUR)
-    static final Quote INSIDE = Samples.quote(Samples.order('acc_a', 100, new Counterparty.OurAccount('acc_b')), QUOTED, null)
-    static final Quote OUTSIDE = Samples.quote(Samples.order('acc_a', 100), QUOTED, Bank.NORTH)
-    static final Quote WITHOUT_DETAILS = Samples.quote(Samples.order('acc_a', 100, new Counterparty.Outside('Ada', null, null)), QUOTED, Bank.NORTH)
+    static final Quote INSIDE = SampleData.quote(SampleData.order('acc_a', 100, new Counterparty.OurAccount('acc_b')), QUOTED, null)
+    static final Quote OUTSIDE = SampleData.quote(SampleData.order('acc_a', 100), QUOTED, Bank.NORTH)
+    static final Quote WITHOUT_DETAILS = SampleData.quote(SampleData.order('acc_a', 100, new Counterparty.Outside('Ada', null, null)), QUOTED, Bank.NORTH)
     static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', OUTSIDE, OF_THE_DAY)
 
     def "#waiting.class.simpleName of a transfer that is #waiting.status() asks for #expected"() {

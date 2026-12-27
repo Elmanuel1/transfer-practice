@@ -2,7 +2,7 @@ package com.example.ledger.apis.ledger
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
-import com.example.ledger.LogLines
+import com.example.ledger.LogCapture
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
 import com.example.ledger.exception.UnansweredException.UnansweredReason
@@ -38,7 +38,7 @@ class ConfirmReplySpec extends Specification {
     StreamObserver<ConfirmResponse> response = Mock()
 
     @AutoCleanup
-    LogLines log = new LogLines()
+    LogCapture log = new LogCapture()
 
     // An app that started before this test can have changed it.
     def ledgerLog = LoggerFactory.getLogger('com.example.ledger') as Logger

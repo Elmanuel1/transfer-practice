@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.database.PostgresServer
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.bankevent.BankEvent
@@ -23,12 +23,12 @@ class RestartSpec extends Specification {
 
     def "a waiting return and the key survive a restart"() {
         given:
-        def order = Samples.order('restarted', 300)
-        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses()).collect { name, value -> "--$name=$value".toString() }
+        def order = SampleData.order('restarted', 300)
+        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerAppRunner.addresses()).collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
         JdbcClient.create(PostgresServer.dataSource('restarted'))
                 .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()
-        LedgerApps.openAccount('restarted', [USD: 1000])
+        LedgerAppRunner.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), InstantSource.system())
         before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'), Instant.now())

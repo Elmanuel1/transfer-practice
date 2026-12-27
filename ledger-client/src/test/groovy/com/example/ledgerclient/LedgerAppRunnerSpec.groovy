@@ -1,7 +1,7 @@
 package com.example.ledgerclient
 
 import com.example.ledger.AppProcess
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.models.accountbalance.AccountBalance
 import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
@@ -17,24 +17,24 @@ import static com.example.transfers.models.currency.Currency.EUR
 import static com.example.transfers.models.currency.Currency.USD
 
 /** The client with both real apps of the ledger, from the call to the entry. */
-class LedgerAppsSpec extends Specification {
+class LedgerAppRunnerSpec extends Specification {
 
     static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
 
     @Shared
     @AutoCleanup
-    TestCaller ledger = TestCaller.with(LedgerApps.addresses())
+    TestCaller ledger = TestCaller.with(LedgerAppRunner.addresses())
 
     String alice = "acc_${UUID.randomUUID()}"
     String ben = "acc_${UUID.randomUUID()}"
 
     def setup() {
-        LedgerApps.openAccount(alice, [USD: 100.00, EUR: 0.00])
-        LedgerApps.openAccount(ben, [EUR: 5.00])
+        LedgerAppRunner.openAccount(alice, [USD: 100.00, EUR: 0.00])
+        LedgerAppRunner.openAccount(ben, [EUR: 5.00])
     }
 
     def cleanup() {
-        LedgerApps.booksAreRight()
+        LedgerAppRunner.booksAreRight()
     }
 
     def "a payment to another customer moves the money once, and both see it in their entries"() {

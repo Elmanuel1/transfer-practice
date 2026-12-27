@@ -4,9 +4,9 @@ import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.currency.Currency
 import spock.lang.Specification
 
-class CachedBalancesSpec extends Specification {
+class BalanceCacheSpec extends Specification {
 
-    def balances = new CachedBalances(3)
+    def balances = new BalanceCache(3)
 
     def "it says which ones are missing, and keeps the newest of each"() {
         when:

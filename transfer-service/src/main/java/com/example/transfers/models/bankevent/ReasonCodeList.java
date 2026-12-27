@@ -11,12 +11,12 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** The ISO 20022 lists. A rejection and a return have a list each, and one code can mean something else in the other. */
-public record ReasonCodes(Map<String, String> rejections, Map<String, String> returns) {
+public record ReasonCodeList(Map<String, String> rejections, Map<String, String> returns) {
 
     private static final Failure RATE_CHANGED =
             new Failure("RATE_CHANGED", "The exchange rate fell by more than maxRateChangePercent");
 
-    public ReasonCodes {
+    public ReasonCodeList {
         rejections = Map.copyOf(rejections);
         returns = Map.copyOf(returns);
     }

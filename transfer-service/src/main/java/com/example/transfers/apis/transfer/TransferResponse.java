@@ -1,7 +1,7 @@
 package com.example.transfers.apis.transfer;
 
 import com.example.transfers.apis.quote.QuoteResponse;
-import com.example.transfers.models.bankevent.ReasonCodes;
+import com.example.transfers.models.bankevent.ReasonCodeList;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferStatus;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
 record TransferResponse(
         String id,
         TransferStatus status,
-        ReasonCodes.@Nullable Failure failure,
+        ReasonCodeList.@Nullable Failure failure,
         BigDecimal exchangeRate,
         BigDecimal receivedAmount,
         QuoteResponse quote) {
 
-    static TransferResponse from(Transfer transfer, ReasonCodes reasonCodes) {
+    static TransferResponse from(Transfer transfer, ReasonCodeList reasonCodes) {
         return new TransferResponse(
                 transfer.id(),
                 // The money may be taken already, although nobody confirmed it. The customer sees that we work on it.

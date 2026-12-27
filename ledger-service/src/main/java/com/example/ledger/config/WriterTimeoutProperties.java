@@ -20,7 +20,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("ledger.writer")
-public record WriterTimeLimits(
+public record WriterTimeoutProperties(
         @NotNull @DurationMin(seconds = 1) @DurationMax(seconds = 10) Duration connectTimeout,
         @NotNull @DurationMin(seconds = 5) @DurationMax(seconds = 15) Duration answerTimeout,
         @NotNull @DurationMin(millis = 100) @DurationMax(seconds = 4) Duration lockTimeout,

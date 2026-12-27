@@ -10,11 +10,11 @@ class AnswerLogSpec extends LedgerSpecification {
     def soon = new PollingConditions(timeout: 5)
 
     @AutoCleanup
-    LogLines log
+    LogCapture log
 
     // Not where it is declared: an app that starts resets the log, and this would be lost.
     def setup() {
-        log = new LogLines()
+        log = new LogCapture()
     }
 
     def "each answer has one line with the id of the transfer, also a repeat"() {

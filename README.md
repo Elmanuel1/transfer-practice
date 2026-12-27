@@ -55,7 +55,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
-| `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
+| `cache` | Short-lived copies of values in Redis. `CacheFactory` creates a cache for one kind of value from a name, a time to keep and a format |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
@@ -374,7 +374,7 @@ the deployment deletes them after a set time.
 | A dependency version or artifact that is not locked and checksummed | `gradle.lockfile` in each module, `gradle/verification-metadata.xml` |
 | A possible null dereference | `gradle/nullaway.gradle` |
 | A call to an API marked for removal | `gradle/removal-warnings.gradle` |
-| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code | `config/pmd/rules.xml` |
+| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code, no plural class name | `config/pmd/rules.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |

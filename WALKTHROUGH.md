@@ -22,7 +22,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 7. `database/Database.java`, `DbTransaction.java`: the transaction block, and the proof that one is open.
 8. `services/account/AccountServiceImpl.java`: our row first, then the balances or the statement from the ledger.
 9. `services/quote/QuoteServiceImpl.java`: check the key, price the order, insert the quote. The settings are in
-   `models/quote/TransferRules.java`, and the rate comes from
+   `models/quote/QuotePolicy.java`, and the rate comes from
    `services/exchangerate/`.
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, and ask the ledger for what a transfer waits for.
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, saved once, with what it asks the ledger.
@@ -32,7 +32,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.
 15. `src/test/groovy/.../TransferServiceSpec.groovy`, `BankTransferSpec.groovy`, `LedgerSpec.groovy`, the `cleanup()`
-    in `ApiSpecification.groovy` with `BothSides.groovy`, then `SimultaneousRequestsSpec.groovy`: the proof.
+    in `ApiSpecification.groovy` with `LedgerComparison.groovy`, then `SimultaneousRequestsSpec.groovy`: the proof.
 
 ## Questions
 
@@ -115,7 +115,7 @@ other. A sum that is not zero means money appeared or vanished. The ledger build
 once, `cleanup()` checks the whole database of the ledger: each transaction has its two entries, and each balance is what its entries say.
 
 **The sum is zero. Can the ledger still be wrong?**
-Yes. Entries on the wrong customer, or for the wrong amount, still add up to zero. So `cleanup()` also compares both sides: `BothSides` works out from each
+Yes. Entries on the wrong customer, or for the wrong amount, still add up to zero. So `cleanup()` also compares both sides: `LedgerComparison` works out from each
 transfer what every account must have more or less, and looks for exactly that in the ledger.
 
 **What does a customer see of a transfer of 300 with a fee of 3?**

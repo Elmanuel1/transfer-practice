@@ -66,7 +66,7 @@ class WriterSpec extends LedgerSpecification {
     def "of two instances one writes, and the other takes over when it stops"() {
         given:
         def first = writer()
-        def log = new LogLines()
+        def log = new LogCapture()
         def second = start()
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
@@ -118,7 +118,7 @@ class WriterSpec extends LedgerSpecification {
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
         def row = lockedRow(alice)
-        def log = new LogLines()
+        def log = new LogCapture()
 
         when:
         def call = CompletableFuture.supplyAsync { failure { app.record(request) } }
@@ -292,7 +292,7 @@ class WriterSpec extends LedgerSpecification {
         def app = writer()
         def alice = newAccount(USD: 100)
         def request = request(send: money(alice, BOB_OUTSIDE, 40))
-        def log = new LogLines()
+        def log = new LogCapture()
 
         when: 'as behind a pooler, which gave this writer another connection'
         JdbcClient.create(app.context.getBean(WriterConnection)).sql('SELECT pg_advisory_unlock(7001)').query(Boolean).single()
@@ -352,7 +352,7 @@ class WriterSpec extends LedgerSpecification {
         def row = lockedRow(alice)
         def first = app.later(named('first', alice))
         waitingForARow(jdbc)
-        def log = new LogLines()
+        def log = new LogCapture()
         def others = (1..700).collect { app.later(named("other_$it", alice)) }
         soon.eventually { assert app.waiting() == 700 }
 

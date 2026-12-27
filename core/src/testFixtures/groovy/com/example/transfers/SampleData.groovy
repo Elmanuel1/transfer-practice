@@ -12,7 +12,7 @@ import java.time.LocalDate
 
 import static com.example.transfers.models.currency.Currency.USD
 
-class Samples {
+class SampleData {
 
     static final Counterparty ADA = new Counterparty.Outside('Ada', 'DE89370400440532013000', 'DEUTDEFF')
     static final Map ADA_JSON = [name: 'Ada', accountNumber: 'DE89370400440532013000', bank: 'DEUTDEFF']

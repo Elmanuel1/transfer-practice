@@ -1,7 +1,7 @@
 package com.example.ledger.apis.ledger
 
-import com.example.ledger.LogLines
-import com.example.ledger.config.WriterSizes
+import com.example.ledger.LogCapture
+import com.example.ledger.config.WriterProperties
 import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerQuestion
@@ -29,7 +29,7 @@ class LedgerQueueSpec extends Specification {
     static final LedgerQuestion QUESTION = new LedgerQuestion.ToRecord(new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false))
 
     def registry = new SimpleMeterRegistry()
-    def queue = new LedgerQueue(new WriterSizes(500, 10_000, 10_000), new HealthStatusManager(), new LedgerMetrics(new Metrics(registry)))
+    def queue = new LedgerQueue(new WriterProperties(500, 10_000, 10_000), new HealthStatusManager(), new LedgerMetrics(new Metrics(registry)))
 
     def "10,000 can wait, and the next one fails at once"() {
         given:
@@ -45,8 +45,8 @@ class LedgerQueueSpec extends Specification {
 
     def "a queue that becomes full writes one warning, until it was empty again"() {
         given:
-        def log = new LogLines()
-        def small = new LedgerQueue(new WriterSizes(5, 5, 100), new HealthStatusManager(), new LedgerMetrics(new Metrics(new SimpleMeterRegistry())))
+        def log = new LogCapture()
+        def small = new LedgerQueue(new WriterProperties(5, 5, 100), new HealthStatusManager(), new LedgerMetrics(new Metrics(new SimpleMeterRegistry())))
         def warnings = { log.all.count { it.formattedMessage.contains('the ledger refuses more') } }
         small.open()
 

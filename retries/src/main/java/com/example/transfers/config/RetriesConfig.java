@@ -25,17 +25,17 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 class RetriesConfig {
 
     @Bean
-    RetryTopics requestTopics(RequestHandler handler) {
-        return new RetryTopics(handler.topic(), handler.delays());
+    RetryTopicChain requestTopics(RequestHandler handler) {
+        return new RetryTopicChain(handler.topic(), handler.delays());
     }
 
     @Bean
-    RequestListener requestListener(RequestHandler handler, RetryTopics requestTopics, Metrics metrics) {
+    RequestListener requestListener(RequestHandler handler, RetryTopicChain requestTopics, Metrics metrics) {
         return new RequestListener(handler, requestTopics.names(), metrics);
     }
 
     @Bean
-    NewTopics newRequestTopics(RetryTopics requestTopics, TopicProperties properties) {
+    NewTopics newRequestTopics(RetryTopicChain requestTopics, TopicProperties properties) {
         return new NewTopics(requestTopics.names().stream()
                 .map(name -> TopicBuilder.name(name)
                         .partitions(properties.partitions())
@@ -47,7 +47,7 @@ class RetriesConfig {
 
     // No topic for failed messages: the row still waits, so the job that asks finds it.
     @Bean
-    RetryTopicConfiguration requestRetries(RetryTopics requestTopics, KafkaTemplate<?, ?> kafka) {
+    RetryTopicConfiguration requestRetries(RetryTopicChain requestTopics, KafkaTemplate<?, ?> kafka) {
         return RetryTopicConfigurationBuilder.newInstance()
                 .includeTopic(requestTopics.main())
                 .maxAttempts(requestTopics.names().size())

@@ -1,6 +1,6 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import java.time.Instant
 import java.time.LocalDate
 import com.example.transfers.exception.BankEventNotApplicableException
@@ -17,7 +17,7 @@ class BankTransferSpec extends Specification {
 
     static final Price PRICE = new Price(3.00, 1.0, 300, USD)
     static final Quote QUOTE =
-            Samples.quote(Samples.order('acc', 300, Samples.ADA, USD, LocalDate.of(2026, 1, 1)), PRICE)
+            SampleData.quote(SampleData.order('acc', 300, SampleData.ADA, USD, LocalDate.of(2026, 1, 1)), PRICE)
 
     static final Instant NOW = Instant.parse('2026-01-01T10:00:00Z')
 

@@ -1,6 +1,6 @@
 package com.example.transfers.models.quote
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.exception.PaymentDateNotAllowedException
 import com.example.transfers.exception.TooManyDecimalsException
 import spock.lang.Specification
@@ -17,7 +17,7 @@ class TransferOrderSpec extends Specification {
 
     def "a payment date of #date becomes #paid"() {
         expect:
-        order(date).completed(rules(30, null), NOW).paymentDate() == LocalDate.parse(paid)
+        order(date).completed(policy(30, null), NOW).paymentDate() == LocalDate.parse(paid)
 
         where:
         date         | paid
@@ -28,7 +28,7 @@ class TransferOrderSpec extends Specification {
 
     def "someone outside receives the sender's currency when none is asked for"() {
         expect:
-        Samples.order('a', 100, Samples.ADA, asked).completed(rules(30, null), NOW).payoutCurrency() == received
+        SampleData.order('a', 100, SampleData.ADA, asked).completed(policy(30, null), NOW).payoutCurrency() == received
 
         where:
         asked | received
@@ -38,13 +38,13 @@ class TransferOrderSpec extends Specification {
 
     def "with a limit of #limit days, a payment date of #date is #result"() {
         given:
-        def rules = rules(limit, null)
-        def order = Samples.order('a', 100, Samples.ADA, null, LocalDate.parse(date))
+        def policy = policy(limit, null)
+        def order = SampleData.order('a', 100, SampleData.ADA, null, LocalDate.parse(date))
 
         when:
         def refused = false
         try {
-            order.completed(rules, NOW)
+            order.completed(policy, NOW)
         } catch (PaymentDateNotAllowedException ignored) {
             refused = true
         }
@@ -65,7 +65,7 @@ class TransferOrderSpec extends Specification {
 
     def "the currency of one of our accounts is not guessed before the account is known"() {
         when:
-        Samples.order('a', 100, new Counterparty.OurAccount('b')).payoutCurrency()
+        SampleData.order('a', 100, new Counterparty.OurAccount('b')).payoutCurrency()
 
         then:
         thrown(NullPointerException)
@@ -73,7 +73,7 @@ class TransferOrderSpec extends Specification {
 
     def "an amount with a huge number of decimals is refused with a short message"() {
         when:
-        Samples.order('a', new BigDecimal('1E-1000000000'))
+        SampleData.order('a', new BigDecimal('1E-1000000000'))
 
         then:
         def refused = thrown(TooManyDecimalsException)
@@ -82,11 +82,11 @@ class TransferOrderSpec extends Specification {
 
     def "asked for #asked% with #days days ahead to #to and a default of #standard%, the limit is #limit"() {
         given:
-        def rules = rules(30, standard)
-        def order = Samples.order('a', 100, Samples.ADA, to, LocalDate.parse('2026-01-01').plusDays(days), asked)
+        def policy = policy(30, standard)
+        def order = SampleData.order('a', 100, SampleData.ADA, to, LocalDate.parse('2026-01-01').plusDays(days), asked)
 
         expect:
-        order.completed(rules, NOW).maxRateChangePercent() == limit
+        order.completed(policy, NOW).maxRateChangePercent() == limit
 
         where:
         asked | days | to  | standard | limit
@@ -98,11 +98,11 @@ class TransferOrderSpec extends Specification {
         null  | 3    | USD | 5.0      | null
     }
 
-    private static TransferRules rules(int maxDaysAhead, BigDecimal defaultLimit) {
-        new TransferRules(0.01, Duration.ofSeconds(30), maxDaysAhead, defaultLimit)
+    private static QuotePolicy policy(int maxDaysAhead, BigDecimal defaultLimit) {
+        new QuotePolicy(0.01, Duration.ofSeconds(30), maxDaysAhead, defaultLimit)
     }
 
     private static TransferOrder order(String date) {
-        Samples.order('acc', 100, Samples.ADA, null, date ? LocalDate.parse(date) : null)
+        SampleData.order('acc', 100, SampleData.ADA, null, date ? LocalDate.parse(date) : null)
     }
 }

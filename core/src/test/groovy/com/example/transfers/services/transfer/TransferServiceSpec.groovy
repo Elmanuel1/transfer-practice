@@ -3,7 +3,7 @@ package com.example.transfers.services.transfer
 import com.example.ledgerclient.clients.LedgerClient
 import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.InsufficientFundsException
@@ -34,7 +34,7 @@ import static com.example.transfers.models.currency.Currency.USD
 class TransferServiceSpec extends Specification {
 
     static final Price PRICE = new Price(3, 1.0, 300, USD)
-    static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', Samples.quote(Samples.order('acc', 300), PRICE), PRICE)
+    static final BankTransfer.InProgress IN_PROGRESS = new BankTransfer.InProgress('tr', SampleData.quote(SampleData.order('acc', 300), PRICE), PRICE)
     static final Instant NOW = Instant.parse('2026-01-01T00:00:00Z')
     static final InstantSource IN_TIME = InstantSource.fixed(IN_PROGRESS.quote().expiresAt().minusSeconds(1))
     static final Duration LIMIT = Duration.ofMinutes(15)
@@ -317,7 +317,7 @@ class TransferServiceSpec extends Specification {
 
     def "on the payment date, a transfer that only waits from now on does not ask the ledger"() {
         given:
-        def quote = Samples.quote(Samples.order('acc', 300, new Counterparty.OurAccount('other')), PRICE, null)
+        def quote = SampleData.quote(SampleData.order('acc', 300, new Counterparty.OurAccount('other')), PRICE, null)
 
         when:
         service.sendScheduled('tr', NOW)

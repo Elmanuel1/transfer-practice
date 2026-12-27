@@ -17,7 +17,7 @@ import org.springframework.resilience.InvocationRejectedException;
 /** Tells the caller why a read failed. */
 @Slf4j
 @GrpcAdvice
-public class FailedReads {
+public class LedgerExceptionHandler {
 
     // The user, its password, its permissions or the database is wrong. The last one comes from the driver, such as when there
     // is no password.

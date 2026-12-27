@@ -2,7 +2,7 @@ package com.example.transfers.apis.transfer;
 
 import com.example.transfers.config.ConsumerProperties;
 import com.example.transfers.config.Metrics;
-import com.example.transfers.config.RequestDurations;
+import com.example.transfers.config.RequestTimer;
 import com.example.transfers.config.RequestHandler;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.services.transfer.TransferService;
@@ -20,12 +20,12 @@ class WaitingTransferHandler implements RequestHandler {
 
     private final TransferService transfers;
     private final ConsumerProperties properties;
-    private final RequestDurations durations;
+    private final RequestTimer timer;
 
     WaitingTransferHandler(TransferService transfers, ConsumerProperties properties, Metrics metrics) {
         this.transfers = transfers;
         this.properties = properties;
-        this.durations = new RequestDurations(
+        this.timer = new RequestTimer(
                 metrics, Arrays.stream(LedgerRequest.values()).collect(Collectors.toMap(LedgerRequest::name, LedgerRequest::isFirst)));
     }
 
@@ -48,6 +48,6 @@ class WaitingTransferHandler implements RequestHandler {
     public void handle(String transferId) {
         transfers
                 .carryOut(transferId, properties.firstRequestMinAge(), properties.firstRequestMaxAge(), Instant.now())
-                .ifPresent(answered -> durations.answered(answered.request().name(), answered.since()));
+                .ifPresent(answered -> timer.answered(answered.request().name(), answered.since()));
     }
 }

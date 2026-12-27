@@ -1,6 +1,6 @@
 package com.example.transfers.config;
 
-import com.example.transfers.models.bankevent.ReasonCodes;
+import com.example.transfers.models.bankevent.ReasonCodeList;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -17,8 +17,8 @@ import org.springframework.core.io.ClassPathResource;
 class ReasonCodeConfig {
 
     @Bean
-    ReasonCodes reasonCodes() throws IOException {
-        return new ReasonCodes(read("rejection-reasons"), read("return-reasons"));
+    ReasonCodeList reasonCodes() throws IOException {
+        return new ReasonCodeList(read("rejection-reasons"), read("return-reasons"));
     }
 
     private static Map<String, String> read(String list) throws IOException {

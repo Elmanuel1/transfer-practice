@@ -1,10 +1,10 @@
 package com.example.transfers.apis.transfer
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.clients.LedgerClient
 import com.example.ledgerclient.models.ledger.LedgerAnswer
-import com.example.transfers.BothSides
-import com.example.transfers.Samples
+import com.example.transfers.LedgerComparison
+import com.example.transfers.SampleData
 import com.example.transfers.clients.LedgerRequestMapper
 import com.example.transfers.config.Job
 import com.example.transfers.config.Metrics
@@ -47,7 +47,7 @@ class ManualConfirmSpec extends Specification {
 
     @DynamicPropertySource
     static void ledger(DynamicPropertyRegistry settings) {
-        LedgerApps.useIn(settings)
+        LedgerAppRunner.useIn(settings)
     }
 
     @Autowired
@@ -75,8 +75,8 @@ class ManualConfirmSpec extends Specification {
     MeterRegistry registry
 
     def cleanup() {
-        LedgerApps.booksAreRight()
-        BothSides.agree(jdbc, LedgerApps.JDBC)
+        LedgerAppRunner.booksAreRight()
+        LedgerComparison.agree(jdbc, LedgerAppRunner.JDBC)
         jdbc.sql('DELETE FROM transfers').update()
     }
 
@@ -115,7 +115,7 @@ class ManualConfirmSpec extends Specification {
 
         then: "with the fee"
         with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
-        LedgerApps.JDBC.sql('SELECT sum(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id WHERE t.client_id = ? AND e.account_id = ?')
+        LedgerAppRunner.JDBC.sql('SELECT sum(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id WHERE t.client_id = ? AND e.account_id = ?')
                 .params(id, 'acc_1').query(BigDecimal).single() == 0
     }
 
@@ -133,7 +133,7 @@ class ManualConfirmSpec extends Specification {
 
     def "a payment that the ledger refused is rejected with the reason of the ledger"() {
         given:
-        def id = waiting(6, SEND, Samples.ADA, 5000)
+        def id = waiting(6, SEND, SampleData.ADA, 5000)
         assert ledger.record(id, request(id)) instanceof LedgerAnswer.Refused
 
         when:
@@ -168,7 +168,7 @@ class ManualConfirmSpec extends Specification {
         then: "the new version of the row makes a message"
         transfers.find(id) == waiting
         version(id) != before
-        LedgerApps.JDBC.sql('SELECT count(*) FROM refused_payments WHERE client_id = ?').param(id).query(Integer).single() == 0
+        LedgerAppRunner.JDBC.sql('SELECT count(*) FROM refused_payments WHERE client_id = ?').param(id).query(Integer).single() == 0
 
         where:
         request             | minutes | make
@@ -192,7 +192,7 @@ class ManualConfirmSpec extends Specification {
     def "a request that the ledger has with another amount keeps waiting"() {
         given:
         def id = waiting(6, SEND)
-        ledger.record(id, request(waiting(0, SEND, Samples.ADA, 11)))
+        ledger.record(id, request(waiting(0, SEND, SampleData.ADA, 11)))
         def waiting = transfers.find(id)
 
         when:
@@ -246,8 +246,8 @@ class ManualConfirmSpec extends Specification {
 
         where: "its limit, and 6 minutes for the job"
         request   | status        | limit | to          | make
-        'SEND'    | 'PENDING'     | 21    | Samples.ADA | SEND
-        'DELIVER' | 'IN_PROGRESS' | 11    | Samples.ADA | DELIVER
+        'SEND'    | 'PENDING'     | 21    | SampleData.ADA | SEND
+        'DELIVER' | 'IN_PROGRESS' | 11    | SampleData.ADA | DELIVER
         'DELIVER' | 'SCHEDULED'   | 21    | BEN         | { id, quote, since -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(id, quote), quote.price(), since) }
         'RETURN'  | 'SCHEDULED'   | 11    | BEN         | { id, quote, since -> new WaitingTransfer.Return(new ScheduledTransfer(id, quote), null, since) }
     }
@@ -271,10 +271,10 @@ class ManualConfirmSpec extends Specification {
         1 * broken.findWaiting(since, second.id(), 2) >> []
     }
 
-    private String waiting(int minutes, Closure<Transfer> make, Counterparty to = Samples.ADA, BigDecimal amount = 1) {
+    private String waiting(int minutes, Closure<Transfer> make, Counterparty to = SampleData.ADA, BigDecimal amount = 1) {
         def id = UUID.randomUUID().toString()
         def since = Instant.now().minus(Duration.ofMinutes(minutes)).truncatedTo(ChronoUnit.MICROS)
-        def quoteId = quotes.create(UUID.randomUUID().toString(), Samples.order('acc_1', amount, to), Instant.now()).id()
+        def quoteId = quotes.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
         database.inTransaction({ tx -> repository.insert(tx, make(id, quotes.findForUpdate(tx, quoteId), since)) } as Consumer<DbTransaction>)
         id
     }

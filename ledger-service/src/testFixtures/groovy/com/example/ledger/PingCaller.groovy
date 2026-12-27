@@ -1,7 +1,7 @@
 package com.example.ledger
 
 /** A caller that has a connection and no calls, and sends a ping every few seconds, as gRPC does to see whether a server is there. */
-class Pings {
+class PingCaller {
 
     private static final int SETTINGS = 4
     private static final int PING = 6
