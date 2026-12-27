@@ -3,6 +3,8 @@ package com.example.fictionalbankproxy
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.BeanCreationException
+
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -14,6 +16,7 @@ import static com.example.fictionalbank.FictionalBank.takes
 
 // The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
 // stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
+// A call that is told to try again waits 0.05 seconds first, so it does not keep the busy machine busier.
 class InstanceSpec extends FictionalBankSpecification {
 
     def "two instances share the payments, and none is paid twice"() {
@@ -174,14 +177,16 @@ class InstanceSpec extends FictionalBankSpecification {
 
     // On a busy machine a call can wait too long for the database, and is told to try again.
     private static void sendUntilSaved(ProxyApp app, String paymentId) {
+        def end = Instant.now().plusSeconds(20)
         while (true) {
             try {
                 app.calls.send(payment(paymentId))
                 return
             } catch (StatusRuntimeException failed) {
-                if (failed.status.code != Status.Code.UNAVAILABLE) {
+                if (failed.status.code != Status.Code.UNAVAILABLE || Instant.now().isAfter(end)) {
                     throw failed
                 }
+                sleep(50)
             }
         }
     }

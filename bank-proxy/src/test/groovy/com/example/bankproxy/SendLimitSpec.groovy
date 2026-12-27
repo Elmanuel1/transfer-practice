@@ -1,6 +1,7 @@
 package com.example.bankproxy
 
 import com.example.bankproxy.clients.BankClient
+import com.example.bankproxy.clients.BankRequest
 import com.example.bankproxy.clients.BankTranslator
 import com.example.bankproxy.clients.SavedSend
 import com.example.bankproxy.config.BankProxyProperties
@@ -19,6 +20,7 @@ import com.example.transfers.database.Committed
 import com.example.transfers.models.currency.Currency
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Duration
 import java.time.Instant
@@ -56,6 +58,32 @@ class SendLimitSpec extends Specification {
         registry.find('bank.calls').timer() == null
     }
 
+    def "sends that are not made while the bank is tested leave the test calls to others"() {
+        given: "a bank that nobody can reach"
+        def translator = Stub(BankTranslator) {
+            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        }
+        def metrics = new Metrics(new SimpleMeterRegistry())
+        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def take = { bank.takeWork { Optional.of('payment') }.present }
+        20.times { bank.send(savedBefore(Duration.ZERO)) }
+
+        expect:
+        bank.down
+
+        and: "the breaker lets test calls through again"
+        new PollingConditions(timeout: 5).eventually { assert take() }
+
+        when: "more than the 3 test calls"
+        def taken = (1..10).collect {
+            bank.send(savedBefore(Duration.ofSeconds(31)))
+            take()
+        }
+
+        then:
+        taken.every()
+    }
+
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
         when:
         def refused = null
@@ -87,10 +115,10 @@ class SendLimitSpec extends Specification {
         new SavedSend(new Committed(claimed, System.nanoTime() - age.toNanos()))
     }
 
-    private static BankProxyProperties settings(int claim, int trusted) {
+    private static BankProxyProperties settings(int claim, int trusted, Duration openFor = Duration.ofSeconds(15)) {
         def seconds = { Duration.ofSeconds(it) }
-        new BankProxyProperties(URI.create('http://bank'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
+        new BankProxyProperties(URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
                 seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300), seconds(300),
-                new BankProxyProperties.Breaker(20, 50, 3, seconds(15)))
+                new BankProxyProperties.Breaker(20, 50, 3, openFor))
     }
 }
