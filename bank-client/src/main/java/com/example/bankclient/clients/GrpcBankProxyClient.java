@@ -54,19 +54,19 @@ public class GrpcBankProxyClient implements BankProxyClient {
     @Override
     public Map<String, PaymentAnswer> find(Bank bank, List<String> paymentIds) {
         FindRequest request = FindRequest.newBuilder().addAllPaymentIds(paymentIds).build();
-        return askForList(bank, proxy -> ResponseMapper.toAnswers(paymentIds, proxy.find(request)));
+        return callOrFail(bank, proxy -> ResponseMapper.toAnswers(paymentIds, withListDeadline(proxy).find(request)));
     }
 
     @Override
     public List<ReturnedPayment> findReturns(Bank bank) {
-        return askForList(bank, proxy -> ResponseMapper.toReturns(proxy.findReturns(FindReturnsRequest.getDefaultInstance())));
+        return callOrFail(bank, proxy -> ResponseMapper.toReturns(withListDeadline(proxy).findReturns(FindReturnsRequest.getDefaultInstance())));
     }
 
     @Override
     public void confirmReturn(Bank bank, String paymentId) {
         ConfirmReturnRequest request =
                 ConfirmReturnRequest.newBuilder().setPaymentId(paymentId).build();
-        askForList(bank, proxy -> proxy.confirmReturn(request));
+        callOrFail(bank, proxy -> proxy.confirmReturn(request));
     }
 
     private PaymentAnswer ask(Bank bank, String paymentId, Function<BankPaymentsBlockingStub, Payment> call) {
@@ -83,11 +83,14 @@ public class GrpcBankProxyClient implements BankProxyClient {
         }
     }
 
-    private <T> T askForList(Bank bank, Function<BankPaymentsBlockingStub, T> call) {
+    private BankPaymentsBlockingStub withListDeadline(BankPaymentsBlockingStub proxy) {
+        return proxy.withDeadlineAfter(listDeadline.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    private <T> T callOrFail(Bank bank, Function<BankPaymentsBlockingStub, T> call) {
         BankConnection connection = Objects.requireNonNull(connections.get(bank));
         try {
-            return connection.breaker().call(() -> call.apply(
-                    connection.proxy().withDeadlineAfter(listDeadline.toMillis(), TimeUnit.MILLISECONDS)));
+            return connection.breaker().call(() -> call.apply(connection.proxy()));
             // The last one is for a return with a currency or a number that only a newer proxy knows.
         } catch (CallNotPermittedException | StatusRuntimeException | IllegalArgumentException failed) {
             throw new BankProxyFailedException(bank, failed);

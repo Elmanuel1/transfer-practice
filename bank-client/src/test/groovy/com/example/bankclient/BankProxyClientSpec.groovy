@@ -61,6 +61,11 @@ class BankProxyClientSpec extends Specification {
                 .setReceiver(Receiver.newBuilder().setName('Bo').setBank('DEUTDEFF').setAccountNumber('DE89')).build()]
     }
 
+    def "the text of a payment shows no name, address, account number or message"() {
+        expect:
+        "$ORDER ${ORDER.sender()} ${ORDER.receiver()}" == 'PaymentOrder[tr] Sender[***] Receiver[***]'
+    }
+
     def "an amount is never written with an exponent, and a payment needs no message"() {
         when:
         banks.send(PARTNER, new PaymentOrder('tr', 1E+3, JPY, ORDER.sender(), ORDER.receiver(), null))
@@ -188,7 +193,7 @@ class BankProxyClientSpec extends Specification {
         call << [{ it.find(PARTNER, ['tr']) }, { it.findReturns(PARTNER) }, { it.confirmReturn(PARTNER, 'tr') }]
     }
 
-    def "a proxy that is too slow gives no answer about a payment after 1 second, and has more time for a list"() {
+    def "a proxy that is too slow gives no answer about a payment or a return after 1 second, and has more time for a list"() {
         given: "with the settings of every app, and a connection that is open"
         def caller = TestCaller.of(partner, north)
         connect(caller)
@@ -202,6 +207,12 @@ class BankProxyClientSpec extends Specification {
         then:
         answer == new PaymentAnswer.NoAnswer('DEADLINE_EXCEEDED')
         waited < Duration.ofMillis(1400)
+
+        when:
+        caller.confirmReturn(PARTNER, 'tr')
+
+        then:
+        thrown(BankProxyFailedException)
 
         when:
         partner.answer = FindResponse.newBuilder().addPayments(payment('tr', [status: PAYMENT_STATUS_PAID])).build()
