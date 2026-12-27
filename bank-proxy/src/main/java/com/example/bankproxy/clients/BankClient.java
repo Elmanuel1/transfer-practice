@@ -6,6 +6,7 @@ import com.example.bankproxy.models.payment.CancellationAnswer;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.SendReply;
 import com.example.bankproxy.models.payment.StatusReply;
@@ -79,9 +80,15 @@ public class BankClient {
     public SendReply send(SavedSend send) {
         PaymentOrder order = send.claimed().payment().order();
         SendReply noAnswer = new SendReply.NoAnswer();
-        SendReply reply = callAndMeasure("send", noAnswer, () -> send.use(sendValidFor)
-                .map(instruction -> call(order, null, translator.toSend(order, instruction), translator::readSendReply, noAnswer))
-                .orElse(noAnswer));
+        Optional<PaymentInstruction> instruction = send.use(sendValidFor);
+        if (instruction.isEmpty()) {
+            breaker.releasePermission();
+            return noAnswer;
+        }
+        SendReply reply = callAndMeasure(
+                "send",
+                noAnswer,
+                () -> call(order, null, translator.toSend(order, instruction.get()), translator::readSendReply, noAnswer));
         if (reply instanceof SendReply.UnknownCode unknown) {
             BankCode.logUnknown(order.id(), unknown.code());
         }

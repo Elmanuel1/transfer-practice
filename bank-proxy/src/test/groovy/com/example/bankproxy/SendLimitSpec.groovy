@@ -1,7 +1,10 @@
 package com.example.bankproxy
 
+import com.example.bankproxy.clients.BankClient
+import com.example.bankproxy.clients.BankTranslator
 import com.example.bankproxy.clients.SavedSend
 import com.example.bankproxy.config.BankProxyProperties
+import com.example.bankproxy.config.PaymentLog
 import com.example.bankproxy.exception.TimeLimitException
 import com.example.bankproxy.models.payment.ClaimedPayment
 import com.example.bankproxy.models.payment.NextCall
@@ -10,8 +13,11 @@ import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentInstruction
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.SendCount
+import com.example.bankproxy.models.payment.SendReply
+import com.example.transfers.config.Metrics
 import com.example.transfers.database.Committed
 import com.example.transfers.models.currency.Currency
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
 
 import java.time.Duration
@@ -33,6 +39,21 @@ class SendLimitSpec extends Specification {
         0   | true
         29  | true
         31  | false
+    }
+
+    def "a send that is not made, because it was saved too long ago, says nothing about the bank"() {
+        given:
+        def registry = new SimpleMeterRegistry()
+        def metrics = new Metrics(registry)
+        def bank = new BankClient(Stub(BankTranslator), settings(60, 180), new PaymentLog(metrics), metrics)
+
+        when: "as many as the breaker looks at"
+        def replies = (1..20).collect { bank.send(savedBefore(Duration.ofSeconds(31))) }
+
+        then:
+        replies.every { it instanceof SendReply.NoAnswer }
+        !bank.down
+        registry.find('bank.calls').timer() == null
     }
 
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {

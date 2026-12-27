@@ -83,6 +83,11 @@ public class ServiceBreaker {
         }
     }
 
+    /** For work of takeWork whose call is not made after all. It says nothing about the service. */
+    public void releasePermission() {
+        breaker.releasePermission();
+    }
+
     /** For work of takeWork, and for a call that follows from the answer to it. */
     public <T> T callPermitted(Supplier<T> call) {
         return record(call);

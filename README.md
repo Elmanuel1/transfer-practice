@@ -326,10 +326,10 @@ The topic is then `partner.public.payments`, and the one for the heartbeat `__de
 `SELECT (id, status) ON payments`. All that is written above holds for this slot too, with its own name. After a lost slot, step 3 is:
 
 ```sql
-UPDATE payments SET status = status WHERE next_call_at IS NULL AND created_at > now() - INTERVAL '1 day';
+UPDATE payments SET status = status WHERE next_call_at IS NULL;
 ```
 
-Take a longer time than a day when Debezium was away for longer.
+It takes every payment with a result, because money can come back long after a payment was made. When there are many, do it in parts, by `created_at`.
 
 `debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
 `transfer-consumer` and a real `ledger-service` carry out every transfer that waits. `debezium/test.sh bank` runs the same cases with the database of a bank, without that end. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations

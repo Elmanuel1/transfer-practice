@@ -1,5 +1,7 @@
 package com.example.fictionalbankproxy
 
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.BeanCreationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -24,7 +26,7 @@ class InstanceSpec extends FictionalBankSpecification {
 
         when: "each payment comes twice, once to each instance"
         ids.collectMany { paymentId -> apps.collect { app ->
-            CompletableFuture.runAsync({ app.calls.send(payment(paymentId)) }, { Thread.startVirtualThread(it) })
+            CompletableFuture.runAsync({ sendUntilSaved(app, paymentId) }, { Thread.startVirtualThread(it) })
         } }*.get(20, TimeUnit.SECONDS)
 
         then:
@@ -168,6 +170,20 @@ class InstanceSpec extends FictionalBankSpecification {
         cleanup:
         app?.close()
         silent.close()
+    }
+
+    // On a busy machine a call can wait too long for the database, and is told to try again.
+    private static void sendUntilSaved(ProxyApp app, String paymentId) {
+        while (true) {
+            try {
+                app.calls.send(payment(paymentId))
+                return
+            } catch (StatusRuntimeException failed) {
+                if (failed.status.code != Status.Code.UNAVAILABLE) {
+                    throw failed
+                }
+            }
+        }
     }
 
     private int open(List<String> ids) {
