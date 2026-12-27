@@ -39,7 +39,7 @@ class WaitingTransferRepositoryImpl implements WaitingTransferRepository {
 
     @Override
     public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
-        return jdbc.sql(TransferMapper.SELECT + "WHERE t.waiting_for IS NOT NULL AND t.waiting_since < :since AND t.id > :afterId ORDER BY t.id LIMIT :size")
+        return jdbc.sql(TransferMapper.SELECT + "WHERE t.waiting_for IN ('PAY', 'SEND', 'DELIVER', 'RETURN') AND t.waiting_since < :since AND t.id > :afterId ORDER BY t.id LIMIT :size")
                 .param("since", since.atOffset(ZoneOffset.UTC))
                 .param("afterId", afterId)
                 .param("size", size)

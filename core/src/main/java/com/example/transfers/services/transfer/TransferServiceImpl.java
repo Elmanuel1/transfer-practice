@@ -14,6 +14,7 @@ import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
+import com.example.transfers.models.transfer.WaitingForBank;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.repositories.transfer.TransferRepository;
 import com.example.transfers.services.quote.QuoteService;
@@ -192,7 +193,11 @@ class TransferServiceImpl implements TransferService {
     }
 
     private static Object nextOf(Transfer transfer) {
-        return transfer instanceof WaitingTransfer waiting ? waiting.request() : transfer.status();
+        return switch (transfer) {
+            case WaitingTransfer waiting -> waiting.request();
+            case WaitingForBank waiting -> waiting.request();
+            default -> transfer.status();
+        };
     }
 
     // The ledger gives the same answer to a repeat, so a person has to look.

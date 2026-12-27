@@ -5,6 +5,7 @@ import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.CompletedTransfer;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
+import com.example.transfers.models.transfer.WaitingForBank;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Map;
@@ -36,6 +37,7 @@ public record ReasonCodes(Map<String, String> rejections, Map<String, String> re
                     BankTransfer.Settled _,
                     ScheduledTransfer _,
                     CompletedTransfer _,
+                    WaitingForBank _,
                     WaitingTransfer _ -> null;
         };
     }

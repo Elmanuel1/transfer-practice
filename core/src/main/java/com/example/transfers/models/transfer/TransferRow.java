@@ -23,7 +23,16 @@ public record TransferRow(
         @Nullable String cancellation) {
 
     public static TransferRow from(Transfer transfer) {
-        WaitingTransfer waiting = transfer instanceof WaitingTransfer found ? found : null;
+        String waitingFor = null;
+        Instant since = null;
+        if (transfer instanceof WaitingTransfer waiting) {
+            waitingFor = waiting.request().name();
+            since = waiting.since();
+        }
+        if (transfer instanceof WaitingForBank waiting) {
+            waitingFor = waiting.request().name();
+            since = waiting.since();
+        }
         return new TransferRow(
                 transfer.id(),
                 transfer.quote().id(),
@@ -32,8 +41,8 @@ public record TransferRow(
                 reasonCodeOf(transfer),
                 transfer.price().exchangeRate(),
                 transfer.price().receivedAmount(),
-                waiting == null ? null : waiting.request().name(),
-                waiting == null ? null : waiting.since().atOffset(ZoneOffset.UTC),
+                waitingFor,
+                since == null ? null : since.atOffset(ZoneOffset.UTC),
                 transfer.cancellation() == null ? null : transfer.cancellation().name());
     }
 
@@ -57,6 +66,9 @@ public record TransferRow(
             return state;
         }
         Instant since = Objects.requireNonNull(waitingSince).toInstant();
+        if (BankRequest.has(waitingFor)) {
+            return new WaitingForBank((BankTransfer.InProgress) state, BankRequest.valueOf(waitingFor), since);
+        }
         // A request that does not fit the state fails here. No app saves one.
         return switch (LedgerRequest.valueOf(waitingFor)) {
             case PAY -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, price, wish), since);
@@ -77,6 +89,7 @@ public record TransferRow(
             case WaitingTransfer.Return waiting -> waiting.reasonCode();
             case WaitingTransfer.Deliver waiting -> reasonCodeOf(waiting.sent());
             case FirstRequest _,
+                    WaitingForBank _,
                     WaitingTransfer.DeliverInside _,
                     ScheduledTransfer _,
                     CancelledTransfer _,

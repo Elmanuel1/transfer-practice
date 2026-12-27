@@ -205,7 +205,7 @@ does not compile until every case is written.
 A transfer that asked the ledger to move its money and has no answer yet. Its records are
 `Pay`, `Send`, `DeliverInside`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
 have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
-refused, except a return while `Deliver` waits: it is kept, and follows.
+refused, except a return while `Deliver` waits: it is kept, and follows. A transfer that waits for a bank and not for the ledger is a `WaitingForBank`.
 
 **A bank reports `SETTLED`. When does the money move?**
 `receive` saves the event, and the transfer waits with `Deliver`. The bank gets its `200` then. `transfer-consumer` gets a message, asks the

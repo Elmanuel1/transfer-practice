@@ -18,10 +18,12 @@ import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -118,6 +120,21 @@ class WaitingTransferHandlerSpec extends Specification {
         then:
         transfers.find(id) instanceof CompletedTransfer
         usd('acc_1') == moved
+    }
+
+    def "the message of a transfer that waits for its bank changes nothing, and the ledger is not asked"() {
+        given:
+        def id = waiting { transferId, quote ->
+            new WaitingForBank(new BankTransfer.InProgress(transferId, quote, quote.price()), BankRequest.SEND_TO_BANK, ago(6))
+        }
+        def before = [transfers.find(id), usd('acc_1')]
+
+        when:
+        handler.handle(id)
+
+        then:
+        [transfers.find(id), usd('acc_1')] == before
+        LedgerApps.JDBC.sql('SELECT count(*) FROM ledger_transactions WHERE client_id = ?').param(id).query(Integer).single() == 0
     }
 
     def "a request that the ledger cannot do keeps waiting, and its message is not tried again"() {

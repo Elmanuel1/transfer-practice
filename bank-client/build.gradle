@@ -1,0 +1,16 @@
+// Calls the proxy of each bank. An app imports BankProxyClientConfig by name, so an app that needs no bank needs no address of one.
+
+dependencies {
+    // The banks and the currencies.
+    api project(':ledger-model')
+    implementation project(':bank-api')
+    implementation libs.spring.boot.starter.grpc.client
+    implementation libs.spring.boot.starter.validation
+    implementation project(':circuit-breaker')
+    implementation libs.resilience4j.circuitbreaker
+    // An app that calls a bank has the metrics module itself. The others that are built from core do not get it from here.
+    compileOnly project(':metrics')
+
+    testImplementation project(':metrics')
+    testImplementation libs.grpc.netty
+}

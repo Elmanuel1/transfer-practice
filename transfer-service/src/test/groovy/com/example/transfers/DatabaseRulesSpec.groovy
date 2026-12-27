@@ -109,14 +109,14 @@ class DatabaseRulesSpec extends ApiSpecification {
         def transfer = newTransfer(route)
 
         expect:
-        def accepted = [TransferStatus.values()*.name(), ['PAY', 'SEND', 'DELIVER', 'RETURN']].combinations()
+        def accepted = [TransferStatus.values()*.name(), ['PAY', 'SEND', 'SEND_TO_BANK', 'RESULT', 'DELIVER', 'RETURN']].combinations()
                 .findAll { status, request -> brokenRule(transfer, [status: status, waiting_for: request, waiting_since: NOW]) == null }
         accepted as Set == allowed as Set
 
         where:
         route            | allowed
         'inside'         | [['PENDING', 'PAY'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'DELIVER'], ['SCHEDULED', 'RETURN']]
-        'through a bank' | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['IN_PROGRESS', 'DELIVER'], ['IN_PROGRESS', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
+        'through a bank' | [['PENDING', 'SEND'], ['PENDING', 'DELIVER'], ['PENDING', 'RETURN'], ['IN_PROGRESS', 'SEND_TO_BANK'], ['IN_PROGRESS', 'RESULT'], ['IN_PROGRESS', 'DELIVER'], ['IN_PROGRESS', 'RETURN'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['SETTLED', 'RETURN']]
     }
 
     def "a transfer through a bank with #columns breaks #rule"() {
@@ -141,14 +141,15 @@ class DatabaseRulesSpec extends ApiSpecification {
         given:
         def transfer = newTransfer('through a bank')
         def possible = { cancellation ->
-            [TransferStatus.values()*.name(), [null, 'SEND', 'DELIVER', 'RETURN']].combinations().findAll { status, request ->
+            [TransferStatus.values()*.name(), [null, 'SEND', 'SEND_TO_BANK', 'RESULT', 'DELIVER', 'RETURN']].combinations().findAll { status, request ->
                 def state = [status: status, waiting_for: request, waiting_since: request ? NOW : null]
                 brokenRule(transfer, state) == null && brokenRule(transfer, state + [cancellation: cancellation]) != 'cancellation_fits_the_status'
             } as Set
         }
 
         expect:
-        possible('REQUESTED') == [['CANCELLED', null], ['PENDING', 'SEND'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['IN_PROGRESS', 'RETURN']] as Set
+        possible('REQUESTED') == [['CANCELLED', null], ['PENDING', 'SEND'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['IN_PROGRESS', 'SEND_TO_BANK'],
+                                  ['IN_PROGRESS', 'RESULT'], ['IN_PROGRESS', 'RETURN']] as Set
         possible(null) - possible('REJECTED') == [['CANCELLED', null]] as Set
         brokenRule(transfer, [cancellation: 'ACCEPTED']) == 'cancellation_fits_the_status'
     }

@@ -11,6 +11,7 @@ import com.example.transfers.config.Metrics
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.models.quote.Counterparty
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.Cancellation
 import com.example.transfers.models.transfer.CompletedTransfer
@@ -18,6 +19,7 @@ import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
 import com.example.transfers.models.transfer.TransferStatus
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -218,6 +220,22 @@ class ManualConfirmSpec extends Specification {
 
         then:
         version(id) == before
+    }
+
+    def "a transfer that waits for its bank is not asked for at the ledger, and is not overdue there"() {
+        given:
+        def id = waiting(2000) { transferId, quote, since -> new WaitingForBank(new BankTransfer.InProgress(transferId, quote, quote.price()), request, since) }
+        def before = version(id)
+
+        when:
+        job.run()
+
+        then:
+        version(id) == before
+        ['PAY', 'SEND', 'DELIVER', 'RETURN'].every { overdue(it) == 0 }
+
+        where:
+        request << BankRequest.values()
     }
 
     def "a request that the ledger has with another amount keeps waiting"() {

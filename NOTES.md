@@ -97,7 +97,7 @@ transfer; the services pass its `tx` along.
 
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
   transfers. A `Transfer` points at its quote and is a `ScheduledTransfer`, a `CancelledTransfer`, a `BankTransfer`,
-  a `CompletedTransfer` or a `WaitingTransfer`, which has asked the ledger service and has no answer yet. Each state is a type, and owns the moves that
+  a `CompletedTransfer`, a `WaitingTransfer`, which has asked the ledger service and has no answer yet, or a `WaitingForBank`, whose money the ledger took and which the proxy of a bank has to pay. Each state is a type, and owns the moves that
   are legal from it. An `Account` is an `AccountRow`, the person and the bank, with one balance for each currency from the ledger.
   `QuoteRow` and `TransferRow` are the flat rows.
 - `services`: `QuoteService` prices an order at the rate of the moment and saves the quote. `TransferService` creates
@@ -124,7 +124,7 @@ transfer; the services pass its `tx` along.
 receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, omitted_fields, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
 reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation)`, `bank_events(bank + event_id primary key)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet, or `SEND_TO_BANK` or `RESULT` while the proxy of a bank has to send the payment, or to say what became of it. No app fills in these two yet, and the job that asks the ledger leaves them out. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used.
 
@@ -216,7 +216,7 @@ without Redis, and the work. The module schedules it, takes the lease, and logs 
 by one, such as the one for scheduled transfers, does not need it: its copies share the work.
 
 The `retries` module does the same for requests that arrive over Kafka: an app writes a `RequestHandler` with its topic, the delays
-before each retry, and the work. An exception means that there is no answer yet. The message then goes to the topic of the next delay, so it
+before each retry, and the work. An app can have several, each with a topic of its own. A message has the id of the transfer, and in `waiting_for` or `status` what it is about. An exception means that there is no answer yet. The message then goes to the topic of the next delay, so it
 holds up no other request. After the last try the module counts it in `transfer.requests.exhausted` and lets it go: the row in the
 database still waits. The app imports `retries.properties`, and makes its topics when it starts. So it starts before anything sends to them:
 a broker that makes a topic by itself can give it one copy, and the app cannot change that. `./gradlew :retries:kafkaTest` tests it with a real
@@ -284,6 +284,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 |---|---|
 | `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. `Confirm` counts for each request that it asks for, and has `recorded`, `refused`, `missing`, `error` and `no_answer`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
+| `proxy.breaker.open` | 1 while an app with `bank-client` does not call the proxy of a bank, or only tests it, and 0 when it does. `target` is the bank |
 
 | Metric of the proxy of a bank, every 10 seconds | What it is | Alarm when |
 |---|---|---|

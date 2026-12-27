@@ -13,8 +13,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Money that a customer sends, as a quote said. It leaves through a bank, or moves at once to another of our accounts. */
 public sealed interface Transfer
-        permits CancelledTransfer, BankTransfer, CompletedTransfer, WaitingTransfer, HeldTransfer, UnsettledTransfer,
-                ReturnableTransfer {
+        permits CancelledTransfer, BankTransfer, CompletedTransfer, WaitingTransfer, WaitingForBank, HeldTransfer,
+                UnsettledTransfer, ReturnableTransfer {
 
     String id();
 
