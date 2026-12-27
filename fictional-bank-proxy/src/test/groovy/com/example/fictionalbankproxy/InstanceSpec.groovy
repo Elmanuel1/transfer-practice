@@ -3,6 +3,8 @@ package com.example.fictionalbankproxy
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.BeanCreationException
+
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -174,14 +176,16 @@ class InstanceSpec extends FictionalBankSpecification {
 
     // On a busy machine a call can wait too long for the database, and is told to try again.
     private static void sendUntilSaved(ProxyApp app, String paymentId) {
+        def end = Instant.now().plusSeconds(20)
         while (true) {
             try {
                 app.calls.send(payment(paymentId))
                 return
             } catch (StatusRuntimeException failed) {
-                if (failed.status.code != Status.Code.UNAVAILABLE) {
+                if (failed.status.code != Status.Code.UNAVAILABLE || Instant.now().isAfter(end)) {
                     throw failed
                 }
+                sleep(50)
             }
         }
     }
