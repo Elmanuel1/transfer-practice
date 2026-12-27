@@ -2,6 +2,7 @@ package com.example.bankproxy.apis.payment;
 
 import com.example.bankproxy.exception.DifferentPaymentException;
 import com.example.bankproxy.exception.InvalidPaymentException;
+import com.example.transfers.database.RefusedLogin;
 import io.grpc.Status;
 import java.sql.SQLException;
 import lombok.extern.slf4j.Slf4j;
@@ -32,21 +33,28 @@ public class FailedCalls {
 
     @GrpcExceptionHandler({TransientDataAccessException.class, DataAccessResourceFailureException.class})
     public Status databaseDidNotAnswer(DataAccessException failed) {
-        return unavailable(failed);
+        return withoutAnswer(failed);
     }
 
     @GrpcExceptionHandler
     public Status broken(Throwable failed) {
-        // A transaction that got no connection to start with.
+        // A transaction that got no connection to start with, or whose commit is not confirmed.
         if (!(failed instanceof DataAccessException) && failed.getCause() instanceof SQLException) {
-            return unavailable(failed);
+            return withoutAnswer(failed);
         }
-        log.error("A call failed, and a repeat cannot help", failed);
-        return Status.INTERNAL.withDescription("The call failed, and a repeat cannot help");
+        return cannotHelp(failed);
     }
 
-    private static Status unavailable(Throwable failed) {
+    private static Status withoutAnswer(Throwable failed) {
+        if (RefusedLogin.caused(failed)) {
+            return cannotHelp(failed);
+        }
         log.warn("The database did not answer a call", failed);
         return Status.UNAVAILABLE.withDescription("The database did not answer");
+    }
+
+    private static Status cannotHelp(Throwable failed) {
+        log.error("A call failed, and a repeat cannot help", failed);
+        return Status.INTERNAL.withDescription("The call failed, and a repeat cannot help");
     }
 }

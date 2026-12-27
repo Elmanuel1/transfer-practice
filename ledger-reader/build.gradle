@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     implementation libs.postgresql
+    implementation project(':database')
     implementation project(':ledger-model')
     implementation project(':ledger-api')
     implementation project(':metrics')

@@ -1,12 +1,18 @@
 package com.example.bankproxy
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bank.generated.FindRequest
 import com.example.testbank.TestBankApplication
+import com.example.transfers.database.PostgresServer
 import com.zaxxer.hikari.HikariDataSource
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import org.slf4j.LoggerFactory
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
 import spock.lang.Specification
@@ -46,5 +52,35 @@ class DatabaseDownSpec extends Specification {
         channel?.shutdownNow()
         app?.close()
         silent?.close()
+    }
+
+    def "a database that refuses the login is an error, because a person must fix it: #problem"() {
+        given:
+        def app = new SpringApplicationBuilder(TestBankApplication).run('--spring.datasource.hikari.initialization-fail-timeout=-1',
+                "--spring.datasource.url=${BankDatabase.url().replace(part, wrong)}")
+        def log = new ListAppender<ILoggingEvent>()
+        def proxy = LoggerFactory.getLogger('com.example.bankproxy') as Logger
+        log.start()
+        proxy.addAppender(log)
+        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
+
+        when:
+        BankPaymentsGrpc.newBlockingStub(channel).find(FindRequest.newBuilder().addPaymentIds('1').build())
+
+        then:
+        def failed = thrown(StatusRuntimeException)
+        failed.status.code == Status.Code.INTERNAL
+        log.list*.level == [Level.ERROR]
+
+        cleanup:
+        proxy?.detachAppender(log)
+        channel?.shutdownNow()
+        app?.close()
+
+        where:
+        problem            | part                    | wrong
+        'unknown user'     | "user=$BankDatabase.APP" | 'user=nobody'
+        'unknown database' | '?'                     | '_that_is_missing?'
+        'wrong password'   | "user=$BankDatabase.APP" | "user=$PostgresServer.USER_WITH_PASSWORD&password=wrong"
     }
 }
