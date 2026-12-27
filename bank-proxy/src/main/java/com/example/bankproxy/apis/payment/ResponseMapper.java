@@ -4,12 +4,17 @@ import com.example.bank.generated.CancelResponse;
 import com.example.bank.generated.CancellationStatus;
 import com.example.bank.generated.CancelledBy;
 import com.example.bank.generated.FindResponse;
+import com.example.bank.generated.FindReturnsResponse;
+import com.example.bank.generated.Money;
 import com.example.bank.generated.PaymentStatus;
 import com.example.bank.generated.RequestCancellationResponse;
+import com.example.bank.generated.Return;
 import com.example.bank.generated.SendResponse;
 import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.returnedpayment.ReturnedPayment;
+import com.google.protobuf.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -45,6 +50,24 @@ final class ResponseMapper {
                                     .setPaymentId(id.value())
                                     .setStatus(PaymentStatus.PAYMENT_STATUS_MISSING)
                             : toResponse(payment));
+        }
+        return response.build();
+    }
+
+    static FindReturnsResponse toFindReturnsResponse(List<ReturnedPayment> found) {
+        FindReturnsResponse.Builder response = FindReturnsResponse.newBuilder();
+        for (ReturnedPayment returned : found) {
+            Return.Builder next = response.addReturnsBuilder()
+                    .setPaymentId(returned.paymentId().value())
+                    .setAmount(Money.newBuilder()
+                            .setValue(returned.amount().toPlainString())
+                            .setCurrency(returned.currency().name()))
+                    .setReceivedAt(Timestamp.newBuilder()
+                            .setSeconds(returned.receivedAt().getEpochSecond())
+                            .setNanos(returned.receivedAt().getNano()));
+            if (returned.reasonCode() != null) {
+                next.setReasonCode(returned.reasonCode());
+            }
         }
         return response.build();
     }

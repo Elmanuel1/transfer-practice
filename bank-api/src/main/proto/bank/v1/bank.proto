@@ -11,9 +11,9 @@ option java_multiple_files = true;
 option java_outer_classname = "BankProto";
 option java_package = "com.example.bank.generated";
 
-// Each call can be repeated. The payment id is the id of the transfer. A call that is wrong fails with INVALID_ARGUMENT, and
-// a call that does not work yet with UNIMPLEMENTED. Any other failure is UNAVAILABLE, unless the call says so. After that one the
-// payment may be saved or not, and a repeat finds out.
+// Each call can be repeated. The payment id is the id of the transfer. A call that is wrong fails with INVALID_ARGUMENT.
+// Any other failure is UNAVAILABLE, unless the call says so. After that one the payment may be saved or not, and a repeat
+// finds out.
 service BankPayments {
   // Answers once the payment is saved, and does not wait for the bank. The same payment again sends nothing new, and gets
   // the payment as it is now. The same id with another amount, currency or receiver fails with ALREADY_EXISTS.
@@ -30,7 +30,7 @@ service BankPayments {
   // The money that came back and that nobody has confirmed yet, the oldest first.
   rpc FindReturns(FindReturnsRequest) returns (FindReturnsResponse);
 
-  // Says that a return is saved, so FindReturns leaves it out from then on.
+  // Says that a return is saved, so FindReturns leaves it out from then on. It fails with NOT_FOUND when there is no return.
   rpc ConfirmReturn(ConfirmReturnRequest) returns (ConfirmReturnResponse);
 }
 

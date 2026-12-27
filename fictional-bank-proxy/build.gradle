@@ -12,6 +12,8 @@ dependencies {
     implementation libs.spring.boot.starter
     implementation libs.spring.boot.starter.jackson
     implementation libs.spring.boot.starter.validation
+    // The headers of a message.
+    implementation libs.spring.web
 
     // The bank itself, for the tests.
     testFixturesImplementation platform(libs.spring.boot.dependencies)

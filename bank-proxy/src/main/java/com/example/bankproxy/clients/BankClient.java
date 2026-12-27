@@ -12,7 +12,6 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
@@ -29,9 +28,6 @@ import org.springframework.web.client.RestClientException;
 public class BankClient {
 
     private static final int LONGEST_BODY = 64 * 1024;
-    private static final int LONGEST_CODE = 40;
-    /** The form of a reason in the ISO 20022 lists, and all that the table can save. */
-    private static final Pattern REASON = Pattern.compile("[A-Z0-9]{4}");
 
     private final BankTranslator translator;
     private final RestClient http;
@@ -58,7 +54,7 @@ public class BankClient {
                 .map(instruction -> call(order, null, translator.toSend(order, instruction), translator::readSendReply, noAnswer))
                 .orElse(noAnswer);
         if (reply instanceof SendReply.UnknownCode unknown) {
-            logUnknownCode(order.id(), unknown.code());
+            BankCode.logUnknown(order.id(), unknown.code());
         }
         return reply;
     }
@@ -67,9 +63,9 @@ public class BankClient {
         StatusReply reply = call(
                 order, null, translator.toStatusRequest(order.id()), translator::readStatusReply, new StatusReply.NoAnswer());
         if (reply instanceof StatusReply.UnknownCode unknown) {
-            logUnknownCode(order.id(), unknown.code());
+            BankCode.logUnknown(order.id(), unknown.code());
         }
-        return reply instanceof StatusReply.Failed(String reason) ? new StatusReply.Failed(known(reason, order.id())) : reply;
+        return reply instanceof StatusReply.Failed(String reason) ? new StatusReply.Failed(BankCode.knownReason(reason, order.id())) : reply;
     }
 
     public CancellationReply requestCancellation(PaymentOrder order, CancellationMessage message) {
@@ -80,10 +76,10 @@ public class BankClient {
                 translator::readCancellationReply,
                 new CancellationReply.NoAnswer());
         if (reply instanceof CancellationReply.UnknownCode unknown) {
-            logUnknownCode(order.id(), unknown.code());
+            BankCode.logUnknown(order.id(), unknown.code());
         }
         return reply instanceof CancellationReply.Answered(CancellationAnswer(var code, String reason))
-                ? CancellationReply.of(code, known(reason, order.id()))
+                ? CancellationReply.of(code, BankCode.knownReason(reason, order.id()))
                 : reply;
     }
 
@@ -119,26 +115,5 @@ public class BankClient {
             log.atWarn().addKeyValue("transfer_id", id.value()).setCause(failed).log("No answer of the bank about payment {}", id);
             return noAnswer;
         }
-    }
-
-    private static @Nullable String known(@Nullable String reason, PaymentId id) {
-        if (reason == null || REASON.matcher(reason).matches()) {
-            return reason;
-        }
-        log.atError()
-                .addKeyValue("transfer_id", id.value())
-                .log("The bank gave the unknown reason {} for payment {}, so it is saved without one", printable(reason), id);
-        return null;
-    }
-
-    private static void logUnknownCode(PaymentId id, String code) {
-        log.atError()
-                .addKeyValue("transfer_id", id.value())
-                .log("The bank answered with the unknown code {} about payment {}. It counts as in progress", printable(code), id);
-    }
-
-    // The text comes from outside, so it can hold anything.
-    private static String printable(String code) {
-        return code.substring(0, Math.min(code.length(), LONGEST_CODE)).replaceAll("[^A-Za-z0-9_-]", "?");
     }
 }

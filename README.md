@@ -58,8 +58,8 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` uses it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
-| `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
-| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the key and the database of that bank, and a port of its own. The bank itself is only in its tests |
+| `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, cancels it, takes the messages of the bank, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
+| `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the two keys and the database of that bank, and two ports of its own: one for the transfer apps, and one for the messages of the bank. The bank itself is only in its tests |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
@@ -121,7 +121,7 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
-| the proxy of a bank | `payments`, `cancellation_requests` | `payments`, `cancellation_requests`, `bank_messages` | `cancellation_requests`, `payments` (`status`, `reason_code`, `cancelled_by`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`) |
+| the proxy of a bank | `payments`, `cancellation_requests`, `returns` | `payments`, `cancellation_requests`, `returns`, `bank_messages` | `cancellation_requests`, `payments` (`status`, `reason_code`, `cancelled_by`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`, `returned_at`), `returns` (`confirmed_at`) |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. Only the proxy of a bank may delete, and only from `cancellation_requests`: a request of its own that never went to the bank, for a payment that the bank turns out to have.
 

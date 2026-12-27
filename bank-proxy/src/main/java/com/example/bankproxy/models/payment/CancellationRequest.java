@@ -61,6 +61,15 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
         };
     }
 
+    /** "Not decided yet" can come late, and contradicts nothing. */
+    public boolean contradicts(CancellationAnswer answer) {
+        CancellationAnswer first = state.answer();
+        return first != null
+                && first.code() != CancellationAnswer.Code.PDCR
+                && answer.code() != CancellationAnswer.Code.PDCR
+                && first.code() != answer.code();
+    }
+
     CancellationRequest with(CancellationState next) {
         return new CancellationRequest(requestedBy, requestedAt, next);
     }

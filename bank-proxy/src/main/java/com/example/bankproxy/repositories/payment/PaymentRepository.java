@@ -3,7 +3,6 @@ package com.example.bankproxy.repositories.payment;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
-import com.example.bankproxy.models.payment.ResultCode;
 import com.example.transfers.database.DbTransaction;
 import java.time.Instant;
 import java.util.List;
@@ -29,14 +28,20 @@ public interface PaymentRepository {
 
     LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id);
 
+    /** Empty for a payment that we do not have, because a bank can name any. */
+    Optional<LockedPayment<Payment>> findReportedForUpdate(DbTransaction tx, PaymentId id);
+
     /** With its cancellation request. Without a claim, another instance can take the payment when its next call is due. */
     void updateOpen(DbTransaction tx, LockedPayment<?> locked, Payment.Open payment, @Nullable Instant claimedUntil);
 
     /** With its cancellation request. */
     void updateResult(DbTransaction tx, LockedPayment<?> locked, Payment.Final result);
 
-    /** An answer of the bank that disagrees with the result, for a person. */
-    void insertMessage(DbTransaction tx, LockedPayment<?> locked, ResultCode code);
+    /** False, and nothing is saved, for a message that is saved already. An answer to a call has no message id. */
+    boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code);
+
+    /** False, and nothing is saved, when its money came back before. */
+    boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode);
 
     /** Writes a small message to the log of PostgreSQL. So the commit waits until the standby has everything that was read. */
     void insertMark(DbTransaction tx);

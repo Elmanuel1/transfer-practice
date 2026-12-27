@@ -37,7 +37,7 @@ public record StoppedPayment(PaymentOrder order, CancellationRequest cancellatio
     }
 
     @Override
-    public StoppedPayment cancelledByCustomer() {
-        return new StoppedPayment(order, cancellation.byCustomer(), nextCall);
+    public StoppedPayment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
+        return requestedBy == CancelledBy.CUSTOMER ? new StoppedPayment(order, cancellation.byCustomer(), nextCall) : this;
     }
 }

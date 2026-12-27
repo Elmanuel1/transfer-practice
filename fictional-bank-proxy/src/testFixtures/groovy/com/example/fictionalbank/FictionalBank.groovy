@@ -7,6 +7,11 @@ import groovy.json.JsonSlurper
 
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,6 +25,9 @@ import java.util.concurrent.Executors
 class FictionalBank implements AutoCloseable {
 
     static final String KEY = 'the key of the tests'
+    static final String WEBHOOK_KEY = 'the key for the messages'
+
+    private static final HttpClient HTTP = HttpClient.newHttpClient()
 
     /** Every request that arrived, in order, with the time. */
     final List<Map> requests = new CopyOnWriteArrayList<>()
@@ -167,10 +175,26 @@ class FictionalBank implements AutoCloseable {
         }
     }
 
+    /** Reports something to a proxy, as a bank does by itself. Returns the HTTP status of the answer. */
+    static int report(int port, Map message, Instant time = Instant.now(), String key = WEBHOOK_KEY) {
+        post(port, JsonOutput.toJson(message), time, key)
+    }
+
+    static int post(int port, String body, Instant time = Instant.now(), String key = WEBHOOK_KEY) {
+        def request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/bank-messages")).timeout(Duration.ofSeconds(10))
+                .header('X-Signature-Time', "$time.epochSecond").header('X-Signature', hmac(key, "$time.epochSecond\n$body"))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build()
+        HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
     private static String signature(HttpExchange call, String body) {
+        hmac(KEY, [call.requestMethod, call.requestURI.path, body].join('\n'))
+    }
+
+    private static String hmac(String key, String text) {
         def mac = Mac.getInstance('HmacSHA256')
-        mac.init(new SecretKeySpec(KEY.getBytes('UTF-8'), 'HmacSHA256'))
-        mac.doFinal([call.requestMethod, call.requestURI.path, body].join('\n').getBytes('UTF-8')).encodeHex().toString()
+        mac.init(new SecretKeySpec(key.getBytes('UTF-8'), 'HmacSHA256'))
+        mac.doFinal(text.getBytes('UTF-8')).encodeHex().toString()
     }
 
     private static void json(HttpExchange call, int status, Map body) {

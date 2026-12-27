@@ -13,6 +13,9 @@ public sealed interface Payment {
     /** Null when nobody asked for one. */
     @Nullable CancellationRequest cancellation();
 
+    /** As it is once somebody asks to cancel it. One that was sent is cancelled only for a customer, and a result stays. */
+    Payment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy);
+
     record Pending(PaymentOrder order) implements Payment {
 
         @Override
@@ -29,7 +32,8 @@ public sealed interface Payment {
             return InProgress.sent(order, new SendCount(1, now, now), null, policy);
         }
 
-        public StoppedPayment requestCancellation(CancelledBy requestedBy, Instant now) {
+        @Override
+        public StoppedPayment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
             return new StoppedPayment(order, CancellationRequest.unsent(requestedBy, now), NextCall.findStatus(now));
         }
     }
@@ -42,8 +46,6 @@ public sealed interface Payment {
         Decision decide(StatusCheck check, Instant now, RetryPolicy policy);
 
         boolean isOverdue(Instant now, RetryPolicy policy);
-
-        Open cancelledByCustomer();
     }
 
     /** The bank may have it. So the only way on is to ask. */
@@ -65,20 +67,24 @@ public sealed interface Payment {
             return PaymentStatus.IN_PROGRESS;
         }
 
-        /** Only for a payment without a request. */
+        @Override
         public InProgress requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
-            return withRequest(order, count, CancellationRequest.toBank(requestedBy, now, policy), now);
+            if (requestedBy != CancelledBy.CUSTOMER) {
+                return this;
+            }
+            return cancellation == null
+                    ? withRequest(order, count, CancellationRequest.toBank(requestedBy, now, policy), now)
+                    : new InProgress(order, count, cancellation.byCustomer(), nextCall);
         }
 
-        @Override
-        public InProgress cancelledByCustomer() {
-            return cancellation == null ? this : new InProgress(order, count, cancellation.byCustomer(), nextCall);
+        public Paid paid(Instant now) {
+            return new Paid(order, rejected(now));
         }
 
         /** "Failed" gives no money back yet: the bank is asked for the status at once. */
         public Decision decide(SendReply reply, Instant now) {
             return switch (reply) {
-                case SendReply.Paid _ -> new Decision.End(new Paid(order, rejected(now)));
+                case SendReply.Paid _ -> new Decision.End(paid(now));
                 case SendReply.Failed _ when nextCall.kind() == NextCall.Kind.FIND_STATUS -> new Decision.AskAgain(with(NextCall.findStatus(now)));
                 case SendReply.Failed _,
                         SendReply.InProgress _,
@@ -99,7 +105,7 @@ public sealed interface Payment {
         @Override
         public Decision decide(StatusCheck check, Instant now, RetryPolicy policy) {
             return switch (check) {
-                case StatusCheck.Paid _ -> new Decision.End(new Paid(order, rejected(now)));
+                case StatusCheck.Paid _ -> new Decision.End(paid(now));
                 case StatusCheck.Failed _ when cancellation != null && cancellation.state() instanceof CancellationState.Accepted ->
                     cancelled(cancellation, now);
                 case StatusCheck.Failed failed -> new Decision.End(new NotPaid(order, failed.reasonCode(), rejected(now)));
@@ -108,7 +114,7 @@ public sealed interface Payment {
                 case StatusCheck.NotFound _ when count.sends() < policy.maxSends() ->
                     new Decision.SendAgain(sent(order, count.next(now), cancellation, policy));
                 case StatusCheck.NotFound _ when cancellation == null && policy.takesCancellationRequests() ->
-                    new Decision.AskAgain(requestCancellation(CancelledBy.NOT_FOUND, now, policy));
+                    new Decision.AskAgain(withRequest(order, count, CancellationRequest.toBank(CancelledBy.NOT_FOUND, now, policy), now));
                 case StatusCheck.NotFound _ when policy.isFirstTrusted(nextCall, count, cancellation) ->
                     new Decision.CallPerson(
                             with(policy.after(now, count, cancellation)),
@@ -149,6 +155,11 @@ public sealed interface Payment {
 
     /** The first one that is saved stays, whatever the bank says later. */
     sealed interface Final extends Payment {
+
+        @Override
+        default Payment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
+            return this;
+        }
 
         /** The code is null when the bank named no result. */
         default boolean disagreesWith(@Nullable ResultCode code) {

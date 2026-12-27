@@ -1,6 +1,7 @@
 package com.example.bankproxy.apis.payment;
 
 import com.example.bank.generated.CancelRequest;
+import com.example.bank.generated.ConfirmReturnRequest;
 import com.example.bank.generated.FindRequest;
 import com.example.bank.generated.Money;
 import com.example.bank.generated.RequestCancellationRequest;
@@ -60,6 +61,10 @@ final class RequestMapper {
                 Require.amount(amount.getValue(), currency),
                 currency,
                 instruction);
+    }
+
+    static PaymentId toId(ConfirmReturnRequest request) {
+        return new PaymentId(Require.id(Field.PAYMENT_ID, request.getPaymentId()));
     }
 
     static List<PaymentId> toIds(FindRequest request) {

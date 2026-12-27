@@ -1,7 +1,5 @@
-package com.example.bankproxy.clients;
+package com.example.bankproxy.models.payment;
 
-import com.example.bankproxy.models.payment.CancellationMessage;
-import com.example.bankproxy.models.payment.PaymentOrder;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 
@@ -12,7 +10,14 @@ public record AnswerReference(
         @Nullable String currency,
         @Nullable String cancellationRequestId) {
 
-    boolean fits(PaymentOrder order, @Nullable CancellationMessage message) {
+    /** Without an id, it can only be about the first one. */
+    public boolean names(CancellationMessage message) {
+        return cancellationRequestId == null
+                ? message.number() == 1
+                : cancellationRequestId.equals(message.id().value());
+    }
+
+    public boolean fits(PaymentOrder order, @Nullable CancellationMessage message) {
         return (paymentId == null || paymentId.equals(order.id().value()))
                 && (amount == null || amount.compareTo(order.amount()) == 0)
                 && (currency == null || currency.equals(order.currency().name()))

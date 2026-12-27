@@ -5,7 +5,6 @@ import com.example.bankproxy.models.payment.CancellationRow;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
-import com.example.bankproxy.models.payment.ResultCode;
 import com.example.transfers.database.DbTransaction;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -79,11 +78,16 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id) {
+        return findReportedForUpdate(tx, id).orElseThrow();
+    }
+
+    @Override
+    public Optional<LockedPayment<Payment>> findReportedForUpdate(DbTransaction tx, PaymentId id) {
         return jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = :id FOR UPDATE")
                 .param("id", id.value())
                 .query(LOCKED)
-                .single()
-                .with(findCancellation(id.value()), Payment.class);
+                .optional()
+                .map(row -> row.with(findCancellation(id.value()), Payment.class));
     }
 
     @Override
@@ -115,11 +119,35 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public void insertMessage(DbTransaction tx, LockedPayment<?> locked, ResultCode code) {
-        jdbc.sql("INSERT INTO bank_messages (payment_id, code) VALUES (:id, :code)")
-                .param("id", locked.payment().order().id().value())
-                .param("code", code.name())
-                .update();
+    public boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code) {
+        return jdbc.sql(
+                                """
+                                INSERT INTO bank_messages (message_id, payment_id, code) VALUES (:messageId, :id, :code)
+                                ON CONFLICT DO NOTHING
+                                """)
+                        .param("messageId", messageId)
+                        .param("id", id.value())
+                        .param("code", code)
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode) {
+        // The change of the payment is what tells the transfer side.
+        return jdbc.sql(
+                                """
+                                WITH returned AS (
+                                    INSERT INTO returns (payment_id, amount, reason_code) VALUES (:id, :amount, :reasonCode)
+                                    ON CONFLICT DO NOTHING
+                                    RETURNING payment_id)
+                                UPDATE payments SET returned_at = CURRENT_TIMESTAMP FROM returned WHERE id = returned.payment_id
+                                """)
+                        .param("id", locked.payment().order().id().value())
+                        .param("amount", locked.payment().order().amount())
+                        .param("reasonCode", reasonCode)
+                        .update()
+                == 1;
     }
 
     @Override
