@@ -60,7 +60,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.CONFLICT, exception);
     }
 
-    @ExceptionHandler({QuoteExpiredException.class, RequestInProgressException.class})
+    @ExceptionHandler({QuoteExpiredException.class, RequestInProgressException.class, TransferFinishedException.class})
     ProblemDetail conflict(RuntimeException exception) {
         return problem(HttpStatus.CONFLICT, exception);
     }

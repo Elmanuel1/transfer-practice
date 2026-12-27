@@ -40,9 +40,9 @@ class TransferRepositoryImpl implements TransferRepository {
         jdbc.sql(
                         """
                         INSERT INTO transfers (id, quote_id, status, return_received, reason_code, exchange_rate,
-                                               received_amount, waiting_for, waiting_since)
+                                               received_amount, waiting_for, waiting_since, cancellation)
                         VALUES (:transferId, :quoteId, :status, :returnReceived, :reasonCode, :usedExchangeRate,
-                                :paidAmount, :waitingFor, :waitingSince)
+                                :paidAmount, :waitingFor, :waitingSince, :cancellation)
                         """)
                 .paramSource(TransferRow.from(transfer))
                 .update();
@@ -55,7 +55,7 @@ class TransferRepositoryImpl implements TransferRepository {
                         UPDATE transfers
                         SET status = :status, return_received = :returnReceived, reason_code = :reasonCode,
                             exchange_rate = :usedExchangeRate, received_amount = :paidAmount,
-                            waiting_for = :waitingFor, waiting_since = :waitingSince
+                            waiting_for = :waitingFor, waiting_since = :waitingSince, cancellation = :cancellation
                         WHERE id = :transferId
                         """)
                 .paramSource(TransferRow.from(transfer))

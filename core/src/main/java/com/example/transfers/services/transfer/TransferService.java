@@ -30,6 +30,12 @@ public interface TransferService {
     void sendScheduled(String id, Instant now);
 
     /**
+     * Saves that the customer wants to cancel, and returns the transfer as it is then. It decides from the transfer alone and
+     * calls nobody: when money has to go back, it waits, and {@link #carryOut} moves it. Asking again changes nothing.
+     */
+    Transfer cancel(String id, Instant now);
+
+    /**
      * Asks the ledger for what a transfer waits for, and returns the request that got its final answer. A first request
      * younger than minAge is left to the call that made it, and one older than maxAge to {@link WaitingTransferService#confirm}.
      *

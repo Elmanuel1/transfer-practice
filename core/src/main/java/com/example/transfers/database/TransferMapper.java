@@ -15,7 +15,7 @@ public final class TransferMapper implements RowMapper<Transfer> {
             """
             SELECT q.*, t.id AS transfer_id, t.quote_id, t.status, t.return_received, t.reason_code,
                    t.exchange_rate AS used_exchange_rate, t.received_amount AS paid_amount,
-                   t.waiting_for, t.waiting_since
+                   t.waiting_for, t.waiting_since, t.cancellation
             FROM transfers t
             JOIN quotes q ON q.id = t.quote_id
             """;

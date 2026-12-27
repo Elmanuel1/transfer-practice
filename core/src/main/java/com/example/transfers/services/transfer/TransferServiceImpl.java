@@ -101,6 +101,20 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
+    public Transfer cancel(String id, Instant now) {
+        return database.inTransaction(tx -> {
+            Transfer transfer = transfers.findByIdForUpdate(tx, id);
+            Transfer after = transfer.cancel(now);
+            if (!after.equals(transfer)) {
+                transfers.update(tx, after);
+                log.atInfo().addKeyValue("transfer_id", id).log(
+                        "The customer cancels transfer {}, which is {}: {}, next is {}", id, transfer.status(), after.cancellation(), nextOf(after));
+            }
+            return after;
+        });
+    }
+
+    @Override
     public Optional<WaitingTransfer> carryOut(String id, Duration minAge, Duration maxAge, Instant now) {
         Transfer seen = transfers.findById(id);
         if (seen instanceof FirstRequest first && first.since().plus(minAge).isAfter(now)) {
@@ -142,8 +156,9 @@ class TransferServiceImpl implements TransferService {
                         waiting -> asked.since().isBefore(closeBefore)
                                 ? waiting.recordedLate(CLOSED, now)
                                 : waiting.recorded(now));
-            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
-                saveIfStillWaiting(asked, ignored -> first.refused(switch (reason) {
+            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest ->
+                // The row, and not what was asked: the customer may have cancelled during the call.
+                saveIfStillWaiting(asked, waiting -> ((FirstRequest) waiting).refused(switch (reason) {
                             case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
                             case CLOSED -> CLOSED;
                         }));

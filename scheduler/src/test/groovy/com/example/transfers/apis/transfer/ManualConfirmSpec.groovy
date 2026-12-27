@@ -12,10 +12,12 @@ import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.transfer.BankTransfer
+import com.example.transfers.models.transfer.Cancellation
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -44,6 +46,7 @@ class ManualConfirmSpec extends Specification {
 
     static final Counterparty BEN = new Counterparty.OurAccount('acc_2')
     static final Closure<Transfer> SEND = { id, quote, since -> new FirstRequest.Send(new BankTransfer.InProgress(id, quote, quote.price()), since) }
+    static final Closure<Transfer> SEND_LATER = { id, quote, since -> new FirstRequest.Send(new ScheduledTransfer(id, quote), since) }
     static final Closure<Transfer> DELIVER = { id, quote, since -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(id, quote, quote.price()), since) }
 
     @DynamicPropertySource
@@ -118,6 +121,33 @@ class ManualConfirmSpec extends Specification {
         with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
         LedgerApps.JDBC.sql('SELECT sum(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id WHERE t.client_id = ? AND e.account_id = ?')
                 .params(id, 'acc_1').query(BigDecimal).single() == 0
+    }
+
+    def "a #status transfer that was cancelled while #minutes minutes went by without an answer is given back"() {
+        given:
+        def id = waiting(minutes, make)
+        def late = request(id)
+        transfers.cancel(id, Instant.now())
+        if (recorded) {
+            ledger.record(id, late)
+        }
+
+        when:
+        job.run()
+        transfers.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now())
+
+        then: "a ledger that never took the money rejects both"
+        transfers.find(id).with { [it.status(), it.cancellation()] } == (recorded
+                ? [TransferStatus.CANCELLED, Cancellation.REQUESTED]
+                : [TransferStatus.REJECTED, Cancellation.REJECTED])
+
+        where:
+        status      | minutes | recorded | make
+        'PENDING'   | 6       | true     | SEND
+        'PENDING'   | 16      | true     | SEND
+        'PENDING'   | 16      | false    | SEND
+        'SCHEDULED' | 16      | true     | SEND_LATER
+        'SCHEDULED' | 16      | false    | SEND_LATER
     }
 
     def "money that moved to another customer stays there, also when it is only found after 15 minutes"() {

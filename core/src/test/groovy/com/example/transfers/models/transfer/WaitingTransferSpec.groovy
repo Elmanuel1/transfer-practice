@@ -72,12 +72,12 @@ class WaitingTransferSpec extends Specification {
         'SCHEDULED SEND through a bank with a limit' | new ScheduledTransfer('tr', OUTSIDE_LIMITED)
         'SCHEDULED DELIVER'                          | new CompletedTransfer('tr', INSIDE, QUOTED)
         'SCHEDULED DELIVER with a limit'             | new CompletedTransfer('tr', INSIDE_LIMITED, OF_THE_DAY)
-        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED)
-        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED)
+        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED, null)
+        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED, null)
         'IN_PROGRESS DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)
         'IN_PROGRESS DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW)
-        'IN_PROGRESS RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
-        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
+        'IN_PROGRESS RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04', null)
+        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04', null)
     }
 
     def "#name that the ledger did too late becomes #next"() {
@@ -91,7 +91,7 @@ class WaitingTransferSpec extends Specification {
 
     def "only a first request can be refused, and then #name is REJECTED"() {
         expect:
-        WAITING[name].refused('AM04') == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04')
+        WAITING[name].refused('AM04') == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04', null)
 
         and:
         WAITING.findAll { it.value instanceof FirstRequest }.keySet() ==
@@ -127,7 +127,7 @@ class WaitingTransferSpec extends Specification {
         given:
         def row = TransferRow.from(next)
         def old = new TransferRow(row.transferId(), row.quoteId(), 'PENDING', row.returnReceived(), row.reasonCode(),
-                row.usedExchangeRate(), row.paidAmount(), row.waitingFor(), row.waitingSince())
+                row.usedExchangeRate(), row.paidAmount(), row.waitingFor(), row.waitingSince(), null)
 
         expect:
         old.toTransfer(QuoteRow.from(next.quote()).toQuote()) == next
@@ -185,10 +185,10 @@ class WaitingTransferSpec extends Specification {
     }
 
     private static BankTransfer.ReturnedEarly returnedEarly(Quote quote, Price price) {
-        new BankTransfer.ReturnedEarly('tr', quote, price, 'AC04')
+        new BankTransfer.ReturnedEarly('tr', quote, price, 'AC04', null)
     }
 
     private static BankTransfer.Settled settled(Quote quote, Price price) {
-        new BankTransfer.Settled('tr', quote, price)
+        new BankTransfer.Settled('tr', quote, price, null)
     }
 }

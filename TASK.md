@@ -40,7 +40,7 @@ It says what the sender pays and what the receiver gets.
 `GET /quotes/{id}` returns the quote, also when it has expired, or `404`.
 
 `POST /transfers` with body `{"quoteId"}` sends the money of a quote.
-- `201` with `{"id","status","failure","exchangeRate","receivedAmount","quote"}`. `quote` is the whole quote, with the
+- `201` with `{"id","status","failure","cancellation","exchangeRate","receivedAmount","quote"}`. `quote` is the whole quote, with the
   price that was promised. `exchangeRate` and `receivedAmount` are the ones that were used.
 - The transfer id is a version 4 UUID. The bank gets it as the reference of the payment.
 - A quote gives one transfer. Sending the same `quoteId` again returns that transfer as it is now, also when the quote
@@ -70,6 +70,19 @@ It says what the sender pays and what the receiver gets.
 
 `GET /transfers/{id}` returns the transfer, or `404`. When we rejected it, or a bank rejected or returned it with a reason, it has
 `"failure": {"code","description"}`.
+
+`POST /transfers/{id}/cancellation-requests`, without a body, asks to cancel a transfer.
+- `202` with the transfer, for each one that is `SCHEDULED` or `IN_PROGRESS`. Its `cancellation` says what became of the request:
+  - `REQUESTED`: nothing is paid, and the money is on its way back. The status changes once it is there.
+  - `ACCEPTED`: the transfer is `CANCELLED`, and all the money is back, also the fee. `failure` has the code `CUST`.
+  - `REJECTED`: it was too late, and the transfer goes on as if nobody had asked.
+- A scheduled transfer can be cancelled until its payment date is handled. When both come at the same moment, only one of them counts.
+- It is too late once the money goes to one of our accounts, or once a payment is with a bank. A payment that no bank has yet, because the
+  ledger has not answered, can still be cancelled. When the ledger then says that the balance is too small, the transfer is `REJECTED`, and so is the cancellation.
+- When the rate fell by more than the limit, and the money is still on its way back, the request is accepted. The code is then `CUST` too.
+- The same request again returns the transfer as it is now, and changes nothing. So it needs no `Idempotency-Key`.
+- `409` when the transfer has ended in another way: `COMPLETED`, `SETTLED`, `REJECTED`, `RETURNED`, or `CANCELLED` because of the rate.
+  `404` for an unknown transfer.
 
 `POST /bank-events` with body `{"eventId","transferId","type","reasonCode"}`, where type is one of:
 - `SETTLED`: the money left. The posted balance goes down. Status `SETTLED`.

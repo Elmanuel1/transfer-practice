@@ -8,7 +8,7 @@ Paths are under `src/main/java/com/example/transfers/` of the module `core` unle
 `exception/ApiExceptionHandler.java` are in `transfer-service`, `DueTransferJob` is in `scheduler`, `WaitingTransferHandler` in `transfer-consumer`,
 and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, and `LedgerClient`, `AccountBalance` and `LedgerEntry` are in `ledger-client`. `Database` and `DbTransaction` are in `database`.
 
-1. `flyway/transfers/V1` to `V22`: the six tables, the constraints that hold when code is wrong, and the
+1. `flyway/transfers/V1` to `V24`: the six tables, the constraints that hold when code is wrong, and the
    publication that says which transfers wait.
 2. `models/quote/TransferOrder.java`: what the customer asked for; two equal orders are the same request.
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
@@ -24,7 +24,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 9. `services/quote/QuoteServiceImpl.java`: check the key, price the order, insert the quote. The settings are in
    `models/quote/TransferRules.java`, and the rate comes from
    `services/exchangerate/`.
-10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, and ask the ledger for what a transfer waits for.
+10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, cancel one, and ask the ledger for what a transfer waits for.
     `services/bankevent/BankEventServiceImpl.java`: what a bank reports, saved once, with what it asks the ledger.
 11. `ledger-service`, `models/ledger/Bookkeeping.java` and the requests next to it: which money each request moves.
 12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row. A unique constraint accepts an idempotency
@@ -68,6 +68,10 @@ at any rate of 0.874 or higher, at the rate of the moment it is sent. That is on
 outage. Below it, the transfer is `CANCELLED` and all the money is free again, also the fee. A better rate is good for
 the receiver, so it never cancels. A very small amount can be cancelled within the limit, when it would round down to
 nothing: 1.09 dollars is 1 yen at a rate of 0.92, and less than 1 yen at 0.90.
+
+**What if the customer cancels on the payment date, at the same moment?**
+Both lock the row of the transfer, so one waits for the other. When the cancellation is first, the transfer waits for `RETURN`, and the job skips it.
+When the job is first, it is too late, and the customer sees `REJECTED`.
 
 **Does the limit count for a payment of today?**
 No. The customer uses the quote within its 30 seconds and gets exactly its price, as at Airwallex and Thunes. The limit
@@ -165,7 +169,7 @@ Both insert with the same account and key. The unique constraint lets one in, an
 first quote and returns it, without a new price. No lock is needed, because a quote moves no money.
 
 **Where does a transaction start and end?**
-At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
+At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `cancel`, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
 one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one for `receive` on `BankEventService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
