@@ -349,13 +349,14 @@ They need Linux, Docker and Java 25, and take about 7 and 4 minutes. On GitHub t
 
 ## The fault test
 
-`load/faults.sh` starts every app with PostgreSQL, Redis, Kafka and Debezium. New customers come at a fixed rate and ask for a quote and a transfer. It breaks one
+`load/faults.sh` starts every app with PostgreSQL, Redis, Kafka and Debezium, and the proxy of `PARTNER` with a fictional bank and a Debezium of its own. New customers come at a fixed rate and ask for a quote and a transfer. It breaks one
 thing under that load, repairs it, and waits until every transfer is done. Nobody has to look at the result. It fails when:
 
 - a transfer has another end than its kind must have, or still waits 2 minutes after the repair;
 - the ledger moved more or less money than that end says, or moved it twice;
 - a customer got no answer, or was told something that is not true;
-- a customer had to ask again, although the fault does not touch the answers.
+- a customer had to ask again, although the fault does not touch the answers;
+- the bank got a payment twice or not at all, or Kafka was not told that it is paid. No app calls the proxy yet, so the test saves a payment a second in its database.
 
 | Fault | What happens |
 |---|---|
@@ -364,7 +365,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `answers_late` | The ledger moves the money, but its answers come too late |
 | `ledger_reader_killed` | `ledger-reader` dies, so there are no quotes |
 | `kafka_killed`, `debezium_killed`, `redis_killed` | One of them dies |
-| `database_killed` | PostgreSQL dies, with both databases |
+| `database_killed` | PostgreSQL dies, with all databases |
 | `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
 | `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |
 | `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |

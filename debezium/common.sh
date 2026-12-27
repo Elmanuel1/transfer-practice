@@ -6,6 +6,13 @@
 SLOT=waiting_transfers
 TOPIC_PREFIX=transfers
 DEBEZIUM_SETTINGS=()
+# From here on, Debezium reads the database of the proxy of PARTNER.
+read_a_bank() {
+    SLOT=payment_status
+    TOPIC_PREFIX=partner
+    DEBEZIUM_SETTINGS=(-e DATABASE_NAME=bank -e PUBLICATION=payment_status -e TABLE=public.payments
+        -e "COLUMNS=public.payments.id,public.payments.status" -e SLOT="$SLOT" -e TOPIC_PREFIX="$TOPIC_PREFIX")
+}
 
 KAFKA=apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
 

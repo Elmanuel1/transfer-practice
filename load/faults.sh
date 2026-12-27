@@ -34,6 +34,9 @@ PROXY=faults-toxiproxy
 containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY")
 # shellcheck source=debezium/common.sh
 source debezium/common.sh
+# shellcheck source=load/bank_proxy.sh
+source load/bank_proxy.sh
+containers+=("$BANK_DEBEZIUM")
 
 # New transfers in a second, how long they are asked for, and how long the fault lasts.
 NORMAL_RATE=20
@@ -102,7 +105,10 @@ stop_app() { # <app, or port of an app of the ledger>
 run_the_bank() {
     # Its calls fail while the database or transfer-service is down, and when there is nothing to tell.
     set +e
+    local payment=0
     while true; do
+        payment=$((payment + 1))
+        save_a_payment_for_the_bank "$payment"
         [ "$FAULT" != payment_day ] || transfers < load/payment_day.sql 2> /dev/null
         # Once the other instance runs, the first one can stop at any time.
         port=$API_PORT
@@ -248,7 +254,7 @@ wrong_transfers() { transfers -v too_late="$([ "$FAULT" = confirmed_late ] && ec
 
 APPS_OF_TRANSFERS=(exchange-rates transfer-consumer scheduler transfer-service)
 APPS=(ledger-service ledger-reader "${APPS_OF_TRANSFERS[@]}")
-build "${APPS[@]}"
+build "${APPS[@]}" fictional-bank-proxy
 if [ "$FAULT" = update ]; then
     build_the_version_before
     JARS=$OUT/before
@@ -260,6 +266,7 @@ start_the_database -c wal_level=logical
 sql -c 'CREATE DATABASE transfers'
 docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
 transfers < load/faults_setup.sql
+make_the_bank_database
 start_kafka
 docker run -d --name "$CACHE" --network host --memory 256m "$REDIS" --port 56379 --bind 127.0.0.1 > /dev/null
 docker run -d --name "$PROXY" --network host --memory 256m "$TOXIPROXY" -host=127.0.0.1 > /dev/null
@@ -284,6 +291,9 @@ until_true is_true_of_transfers 'SELECT count(*) > 0 FROM exchange_rates'
 start_app transfer-consumer
 start_debezium
 until_true slot_is_used
+start_the_debezium_of_the_bank
+start_the_fictional_bank
+start_the_proxy
 start_app scheduler
 start_app transfer-service
 run_the_bank &
@@ -308,6 +318,7 @@ check_the_frozen_one
 wait "$customers" || fail 'k6 failed, or it could not ask at the fixed rate'
 until_true is_true_of_transfers "$EVERY_TRANSFER_IS_DONE"
 kill "${pids[bank]}"
+check_the_payments_at_the_bank
 transfers -c 'COPY told FROM STDIN' < "$OUT/told.tsv"
 sql -c 'COPY (SELECT client_id, from_account_id, to_account_id, amount, currency FROM ledger_transactions) TO STDOUT' > "$OUT/ledger.tsv"
 transfers -c 'COPY in_ledger FROM STDIN' < "$OUT/ledger.tsv"
@@ -359,4 +370,4 @@ if [ "$FAULT" = none ]; then
     finds 'a payment that was rejected too late without a reason to' \
         "UPDATE transfers SET status = 'REJECTED', reason_code = 'AB03' WHERE id = $(one settled)"
 fi
-echo "$FAULT: every transfer has the right end, and the ledger moved its money once."
+echo "$FAULT: every transfer has the right end, the ledger moved its money once, and the bank got each payment once."

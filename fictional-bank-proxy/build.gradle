@@ -30,6 +30,12 @@ dependencies {
     testImplementation libs.spring.boot.starter.jdbc.test
 }
 
+tasks.register('bank', Sync) {
+    description = 'Puts the fictional bank and its libraries in build/bank, so the fault test can run it.'
+    from tasks.named('testFixturesJar'), configurations.testFixturesRuntimeClasspath
+    into layout.buildDirectory.dir('bank')
+}
+
 bootRun {
     workingDir = rootDir
 }

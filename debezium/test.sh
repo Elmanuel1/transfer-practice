@@ -22,11 +22,7 @@ source debezium/common.sh
 READS=${1:-transfers}
 case $READS in
     transfers) TABLE=transfers COLUMN=waiting_for VALUE=PAY ;;
-    bank)
-        TABLE=payments COLUMN=status VALUE=PENDING SLOT=payment_status TOPIC_PREFIX=partner
-        DEBEZIUM_SETTINGS=(-e DATABASE_NAME=bank -e PUBLICATION=payment_status -e TABLE=public.payments
-            -e "COLUMNS=public.payments.id,public.payments.status" -e SLOT="$SLOT" -e TOPIC_PREFIX="$TOPIC_PREFIX")
-        ;;
+    bank) TABLE=payments COLUMN=status VALUE=PENDING && read_a_bank ;;
     *) fail "it reads transfers or bank, and not $READS" ;;
 esac
 TOPIC=$TOPIC_PREFIX.public.$TABLE
