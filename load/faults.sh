@@ -244,10 +244,26 @@ errors() { # <when the first calls are over, in milliseconds> <log...>
     awk -v warm="$(date -d "@$(($1 / 1000))" +%FT%T)" '/ ERROR / && !($1 < warm && /DeadLetterPublishingRecovererFactory.* won.t be retried/) {
         print FILENAME ": " $0; found = 1 } END { exit !found }' "${@:2}"
 }
+# What the transfer side and the proxy have saved about them, and every line of a log that names them.
+show_unfinished_transfers() {
+    local ids
+    ids=$(transfers -c "SELECT transfers.id FROM transfers JOIN quotes ON quotes.id = transfers.quote_id WHERE $UNFINISHED ORDER BY waiting_since NULLS FIRST LIMIT 5")
+    for id in $ids; do
+        echo "==> unfinished transfer $id <=="
+        transfers -c "SELECT to_jsonb(transfers) FROM transfers WHERE id = '$id'"
+        bank_database -c "SELECT status, reason_code, sends, last_sent_at, next_call, next_call_at, claimed_until FROM payments WHERE id = '$id'"
+        bank_database -c "SELECT to_jsonb(cancellation_requests) FROM cancellation_requests WHERE payment_id = '$id'"
+        bank_database -c "SELECT to_jsonb(returns) FROM returns WHERE payment_id = '$id'"
+        grep -h "$id" "$OUT"/*.log | sort
+    done
+}
 until_recovered() {
     local end=$((SECONDS + RECOVERY_SECONDS))
     until everything_from_before_is_done "$repaired" 2> /dev/null; do
-        [ "$SECONDS" -lt "$end" ] || fail "transfers are not done $RECOVERY_SECONDS seconds after the repair"
+        if [ "$SECONDS" -ge "$end" ]; then
+            show_unfinished_transfers || true
+            fail "transfers are not done $RECOVERY_SECONDS seconds after the repair"
+        fi
         sleep 0.5
     done
     recovered=$(now)
