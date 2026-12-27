@@ -56,6 +56,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
+| `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` uses it |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
 | `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |

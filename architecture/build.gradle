@@ -15,6 +15,7 @@ dependencies {
     testImplementation project(':jobs')
     testImplementation project(':retries')
     testImplementation project(':cache')
+    testImplementation project(':circuit-breaker')
     testImplementation libs.archunit
 }
 

@@ -1,0 +1,72 @@
+package com.example.transfers.clients;
+
+import com.example.transfers.config.Metrics;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import lombok.extern.slf4j.Slf4j;
+
+/** Does not call a service that is down, so nobody waits for it. Its state is a metric, and its opening and end are in the log. */
+@Slf4j
+public class ServiceBreaker {
+
+    private final CircuitBreaker breaker;
+
+    /**
+     * The service is a word such as ledger, for the metric and the log. The target is a part of it with a breaker of its own.
+     * The failures say which results and exceptions mean that the service did not answer.
+     */
+    public ServiceBreaker(
+            String service,
+            String target,
+            BreakerSettings settings,
+            UnaryOperator<CircuitBreakerConfig.Builder> failures,
+            Metrics metrics) {
+        breaker = CircuitBreaker.of(
+                target,
+                failures.apply(CircuitBreakerConfig.custom()
+                                .slidingWindowSize(settings.calls())
+                                .minimumNumberOfCalls(settings.calls())
+                                .failureRateThreshold(settings.failurePercent())
+                                .permittedNumberOfCallsInHalfOpenState(settings.testCalls())
+                                .waitDurationInOpenState(settings.openFor())
+                                .writableStackTraceEnabled(false))
+                        .build());
+        metrics.value(
+                service + ".breaker.open",
+                "1 when this app does not call the " + service + ", or only tests it, and 0 when it does",
+                () -> breaker.getState() == State.CLOSED ? 0 : 1,
+                "target",
+                target);
+        // An open breaker tests the service again and again. Only the first opening and the end are worth a line.
+        breaker.getEventPublisher().onStateTransition(change -> {
+            switch (change.getStateTransition()) {
+                case CLOSED_TO_OPEN ->
+                    log.warn(
+                            "This app stops calling the {} ({}): at least {}% of the last {} calls got no answer",
+                            service, target, settings.failurePercent(), settings.calls());
+                case HALF_OPEN_TO_CLOSED -> log.info("This app calls the {} again ({})", service, target);
+                default -> log.debug("The breaker of the {} ({}): {}", service, target, change.getStateTransition());
+            }
+        });
+    }
+
+    /**
+     * Throws a CallNotPermittedException, without a call, while the breaker is open. The breaker's own executeSupplier forgets
+     * a call that ends with an Error of Java: it would wait forever for the result of such a test call.
+     */
+    public <T> T call(Supplier<T> call) {
+        breaker.acquirePermission();
+        long start = breaker.getCurrentTimestamp();
+        try {
+            T answer = call.get();
+            breaker.onResult(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), answer);
+            return answer;
+        } catch (RuntimeException | Error failed) {
+            breaker.onError(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), failed);
+            throw failed;
+        }
+    }
+}
