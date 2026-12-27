@@ -7,8 +7,8 @@ import com.example.transfers.models.bankevent.BankEvent
 import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.services.account.AccountService
-import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.bankevent.BankEventService
+import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext

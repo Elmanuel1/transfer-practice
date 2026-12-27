@@ -1,7 +1,7 @@
 package com.example.transfers.models.bankevent;
 
-import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.BankTransfer;
+import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.CompletedTransfer;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;

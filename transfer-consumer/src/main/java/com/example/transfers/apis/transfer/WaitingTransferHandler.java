@@ -2,8 +2,8 @@ package com.example.transfers.apis.transfer;
 
 import com.example.transfers.config.ConsumerProperties;
 import com.example.transfers.config.Metrics;
-import com.example.transfers.config.RequestTimer;
 import com.example.transfers.config.RequestHandler;
+import com.example.transfers.config.RequestTimer;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.services.transfer.TransferService;
 import java.time.Duration;
