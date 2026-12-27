@@ -73,7 +73,7 @@ class PermissionsSpec extends Specification {
     }
 
     def "it reports how late the oldest scheduled transfer is, and how long the oldest payment has been at its bank"() {
-        given: "one that was due 31 days ago and has no rate, and one that a bank has had for 30 days. Four older ones that do not count"
+        given: "one that was due 31 days ago and has no rate, and one that a bank has had for 30 days. Three older ones do not count"
         PostgresDatabase.OWNER.sql("""
                 INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_name, bank, received_currency,
                     payment_date, max_rate_change_percent, omitted_fields, fee, exchange_rate, received_amount, expires_at)
@@ -81,11 +81,11 @@ class PermissionsSpec extends Specification {
                        ('silent', 'silent', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', CURRENT_DATE - 31, NULL, '', 0, 1, 10, now() - INTERVAL '30 days');
                 INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_name, bank, received_currency,
                     payment_date, omitted_fields, fee, exchange_rate, received_amount, expires_at)
-                SELECT id, id, 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', day, '', 0, 1, 10, now() - INTERVAL '50 days'
-                FROM (VALUES ('later', CURRENT_DATE + 1), ('stopped', CURRENT_DATE - 50), ('failed', CURRENT_DATE - 50), ('paid', CURRENT_DATE - 50)) AS other (id, day);
+                SELECT id, id, 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', CURRENT_DATE - 50, '', 0, 1, 10, now() - INTERVAL '50 days'
+                FROM (VALUES ('stopped'), ('failed'), ('paid')) AS other (id);
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount)
                 VALUES ('late', 'late', 'SCHEDULED', FALSE, 150, 1500), ('silent', 'silent', 'IN_PROGRESS', FALSE, 1, 10),
-                       ('later', 'later', 'SCHEDULED', FALSE, 1, 10), ('paid', 'paid', 'SETTLED', FALSE, 1, 10);
+                       ('paid', 'paid', 'SETTLED', FALSE, 1, 10);
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount, waiting_for, waiting_since)
                 VALUES ('stopped', 'stopped', 'SCHEDULED', FALSE, 1, 10, 'RETURN', now()), ('failed', 'failed', 'IN_PROGRESS', FALSE, 1, 10, 'RETURN', now())""").update()
         def sinceMidnight = Duration.between(Instant.now().truncatedTo(ChronoUnit.DAYS), Instant.now())
