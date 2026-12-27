@@ -1,6 +1,9 @@
 # Tells Kafka which transfers wait. The address and the user of the database come from DATABASE_HOST, DATABASE_USER and
 # DATABASE_PASSWORD, and the address of Kafka from KAFKA_BOOTSTRAP_SERVERS.
-FROM quay.io/debezium/server:3.8.0.Final@sha256:dccd877fbbb006ccbfb62f1c5bb16a9062757408beb56c537a27f69109a62274
+#
+# Not the newest release: Debezium builds the image of that one again every night and deletes the one before, so its digest is gone
+# after a day. An image whose tag was not changed for weeks stays.
+FROM quay.io/debezium/server:3.7.0.Final@sha256:f66869737e4dad136f75c5a5ada2211491e9c8296af98a3d56b79a6d56c386d7
 
 USER root
 
