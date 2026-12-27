@@ -3,6 +3,7 @@ package com.example.ledger.database;
 import com.example.ledger.config.WriterTimeLimits;
 import com.example.ledger.exception.DatabaseUrlException;
 import com.example.ledger.exception.NoWriterConnectionException;
+import com.example.transfers.database.ConfirmedTransactionManager;
 import com.example.transfers.database.Database;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -20,7 +21,6 @@ import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
 
 /** The one connection that all repositories of this app use. The lock belongs to it, so only the writer can save. */
@@ -119,7 +119,7 @@ public class WriterConnection extends AbstractDataSource {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;
-            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock, limits.answerTimeout());
+            return new WriterLock(this, jdbc, new Database(new ConfirmedTransactionManager(this)), lock, limits.answerTimeout());
         } finally {
             if (!taken) {
                 close();

@@ -28,7 +28,7 @@ public class PaymentExceptionHandler {
     // Mostly the database. A repeat is always safe, because a payment is saved only once.
     @GrpcExceptionHandler
     public Status failed(Throwable failed) {
-        log.error("A call failed", failed);
+        log.warn("A call failed", failed);
         return Status.UNAVAILABLE.withDescription("The call failed, try again");
     }
 }

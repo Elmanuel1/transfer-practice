@@ -6,10 +6,14 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 
 // What the tables refuse, whatever the code above them does.
+import java.sql.Timestamp
+
 class PaymentTableSpec extends ProxySpecification {
 
     static final Map<String, Object> SENT = FindSpec.SENT
     static final Map<String, Object> DUE = [next_call: 'FIND_STATUS'] + FindSpec.DUE
+    static final Map<String, Object> WITHOUT_PEOPLE = ['sender_account_id', 'sender_name', 'sender_street', 'sender_postcode', 'sender_town',
+            'sender_country', 'receiver_name', 'receiver_bank', 'receiver_account_number'].collectEntries { [it, null] }
 
     def "a payment cannot be #what"() {
         when:
@@ -37,6 +41,7 @@ class PaymentTableSpec extends ProxySpecification {
         'cancelled by nobody'                | 'only_a_cancelled_payment_has_a_canceller' | [status: 'CANCELLED']
         'paid and cancelled'                 | 'only_a_cancelled_payment_has_a_canceller' | [status: 'PAID', cancelled_by: 'CUSTOMER'] + SENT
         'cancelled by a stranger'            | 'known_canceller'                         | [status: 'CANCELLED', cancelled_by: 'EVE']
+        'sent next without its people'       | 'only_a_whole_payment_is_sent_next'       | DUE + WITHOUT_PEOPLE + [next_call: 'SEND']
         'without a receiver but with sender' | 'all_people_or_none'                      | DUE + [receiver_name: null]
     }
 
@@ -60,6 +65,8 @@ class PaymentTableSpec extends ProxySpecification {
         'sent without an id'            | 'messages_have_an_id'         | [messages: 1]
         'sent three times'              | 'messages_check'              | [messages: 3]
         'answered before it was sent'   | 'only_a_message_has_an_answer' | [answer: 'CNCL']
+        'answered in an unknown way'    | 'known_answer'                | [messages: 1, message_id: 'm', sent_at: new Timestamp(0), answer: 'WHAT']
+        'given a reason without answer' | 'only_an_answer_has_a_reason' | [answer_reason_code: 'NOOR']
         'decided without a time'        | 'only_a_decision_has_a_time'  | [status: 'ACCEPTED']
     }
 

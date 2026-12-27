@@ -18,12 +18,13 @@ import spock.lang.Specification
 
 import java.util.concurrent.CompletableFuture
 
+// Each case starts an app of its own, because it needs a database that does not work.
 class DatabaseDownSpec extends Specification {
 
     def "callers get an answer in time when the database says nothing, and can try again"() {
         given:
         def silent = new ServerSocket(0, 50, InetAddress.getByName('127.0.0.1'))
-        def app = new SpringApplicationBuilder(TestBankApplication).run('--spring.datasource.hikari.initialization-fail-timeout=-1',
+        def app = new SpringApplicationBuilder(TestBankApplication).run(
                 "--spring.datasource.url=${BankDatabase.url(silent.localPort)}")
         def channel = ManagedChannelBuilder.forAddress('127.0.0.1', app.getBean(GrpcServerLifecycle).port).usePlaintext().build()
         def proxy = BankPaymentsGrpc.newBlockingStub(channel)
@@ -53,9 +54,9 @@ class DatabaseDownSpec extends Specification {
         silent?.close()
     }
 
-    def "a database that refuses the login is an error in the log, because a person must fix it"() {
+    def "a database that refuses the login is a warning in the log, and callers can try again"() {
         given:
-        def app = new SpringApplicationBuilder(TestBankApplication).run('--spring.datasource.hikari.initialization-fail-timeout=-1',
+        def app = new SpringApplicationBuilder(TestBankApplication).run(
                 "--spring.datasource.url=${BankDatabase.url().replace("user=$BankDatabase.APP", 'user=nobody')}")
         def log = new ListAppender<ILoggingEvent>()
         def proxy = LoggerFactory.getLogger('com.example.bankproxy') as Logger
@@ -69,7 +70,7 @@ class DatabaseDownSpec extends Specification {
         then:
         def failed = thrown(StatusRuntimeException)
         failed.status.code == Status.Code.UNAVAILABLE
-        log.list*.level == [Level.ERROR]
+        log.list*.level == [Level.WARN]
 
         cleanup:
         proxy?.detachAppender(log)
