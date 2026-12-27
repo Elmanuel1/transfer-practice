@@ -21,7 +21,9 @@ class ArchitecturePredicates {
     // The library that the proxy of every bank uses, and the shared modules it may use itself.
     static final String BANK_PROXY = 'com.example.bankproxy'
     static final List<String> SHARED_WITH_BANK_PROXY = [BANK_PROXY, 'com.example.bank.generated', DATABASE_PACKAGE,
-                                                        'com.example.transfers.exception', 'com.example.transfers.models.currency']
+                                                        'com.example.transfers.exception', 'com.example.transfers.models.currency',
+                                                        'com.example.transfers.config.Metrics',
+                                                        'com.example.transfers.clients.ServiceBreaker', 'com.example.transfers.clients.BreakerConfig']
     static final List<String> LAYERS = ['apis', 'services', 'repositories', 'models']
     static final List<String> SHARED = ['exception', 'config', 'database', 'clients']
     static final String DSL_CONTEXT = 'org.jooq.DSLContext'
@@ -112,7 +114,7 @@ class ArchitecturePredicates {
     }
 
     static final DescribedPredicate<JavaClass> OF_AN_APP = javaClass('classes of an app') {
-        it.packageName.startsWith('com.example.') && !SHARED_WITH_BANK_PROXY.any { shared -> it.packageName.startsWith(shared) }
+        it.packageName.startsWith('com.example.') && !SHARED_WITH_BANK_PROXY.any { shared -> it.baseComponentType.name.startsWith(shared) }
     }
 
     static final DescribedPredicate<JavaClass> WEB = javaClass('controllers or web types') {

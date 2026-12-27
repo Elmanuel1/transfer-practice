@@ -26,6 +26,13 @@ public record CancellationRow(
         @Nullable OffsetDateTime sentAt,
         @Nullable OffsetDateTime decidedAt) {
 
+    /** Of the table c. The table of the payments has a status and a reason too. */
+    public static final String COLUMNS =
+            """
+            c.payment_id, c.requested_by, c.status AS cancellation_status, c.reason_code AS cancellation_reason_code, c.answer,
+            c.answer_reason_code, COALESCE(c.messages, 0) AS messages, c.message_id, c.requested_at, c.sent_at, c.decided_at
+            """;
+
     public static CancellationRow from(PaymentId id, CancellationRequest request) {
         CancellationState state = request.state();
         CancellationMessage message = state.message();

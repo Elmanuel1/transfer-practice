@@ -42,7 +42,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | Module | What it is |
 |---|---|
 | `ledger-model` | The currencies with their decimals, the banks, and the id of a balance: an account and a currency |
-| `database` | The block that opens a database transaction, the proof that one is open, and `ConfirmedTransactionManager`, which counts a commit only once the standby has it |
+| `database` | The block that opens a database transaction, the proof that one is open, and `ConfirmedTransactionManager`, which counts a commit only once the standby has it. `DatabaseUrlCheck` stops the start of an app whose URL has a password in the wrong place or changes a time limit |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service`, `transfer-consumer` and `scheduler` call it |
 | `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
@@ -56,12 +56,12 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
-| `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` uses it |
+| `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` and `bank-proxy` use it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
 | `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, cancels it, takes the messages of the bank, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
 | `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the two keys and the database of that bank, and two ports of its own: one for the transfer apps, and one for the messages of the bank. The bank itself is only in its tests |
 | `architecture` | Only tests: the layering rules, checked on all modules together |
-| `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait, and a test that breaks it. Not a Gradle module |
+| `debezium` | The settings and the image of Debezium, which tells Kafka which transfers wait and which payments of a bank changed, and a test that breaks it. Not a Gradle module |
 | `load` | Only tests: the ledger under load, and all apps under load while one part of the system fails. Not a Gradle module |
 
 The apps use one PostgreSQL, and one Redis for copies of the exchange rates. `ledger-service` and `ledger-reader` share a PostgreSQL
@@ -170,6 +170,16 @@ connections of another. A user without a limit still can, so give one to every o
 For more instances, raise the limit first, and `max_connections` when the sum no longer fits. Otherwise the new instance gets no connection. When a whole machine
 is lost, PostgreSQL can keep its connections for 2 hours, and they count. With `tcp_keepalives_idle = 60` it is about 12 minutes. Another size for an
 app is `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`; `ledger-service` always has one.
+
+On the server of a bank, each instance of the proxy has 10 connections. This is enough for two instances, and one more during a rollout:
+
+```sql
+ALTER ROLE bank_proxy CONNECTION LIMIT 33;
+ALTER ROLE bank_migrations CONNECTION LIMIT 3;
+ALTER ROLE debezium CONNECTION LIMIT 4;
+REVOKE CONNECT ON DATABASE bank FROM PUBLIC;
+GRANT CONNECT ON DATABASE bank TO bank_proxy, bank_migrations, debezium;
+```
 
 Which database each user may connect to:
 
@@ -299,8 +309,30 @@ After a takeover:
 - If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, Debezium makes
   a new one and gives no error.
 
+### The database of a bank
+
+The database of each bank proxy needs a Debezium of its own, with the same image and other settings. It sends the id and the status of each payment that changed, and never a name
+or an account number. For `PARTNER`:
+
+| Setting | Value |
+|---|---|
+| `DATABASE_NAME` | the database of the bank |
+| `PUBLICATION`, `SLOT` | `payment_status` |
+| `TABLE` | `public.payments` |
+| `COLUMNS` | `public.payments.id,public.payments.status` |
+| `TOPIC_PREFIX` | `partner`, or `north` for the other bank |
+
+The topic is then `partner.public.payments`, and the one for the heartbeat `__debezium-heartbeat.partner`. Both are made by hand. Its user in PostgreSQL has
+`SELECT (id, status) ON payments`. All that is written above holds for this slot too, with its own name. After a lost slot, step 3 is:
+
+```sql
+UPDATE payments SET status = status WHERE next_call_at IS NULL AND created_at > now() - INTERVAL '1 day';
+```
+
+Take a longer time than a day when Debezium was away for longer.
+
 `debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
-`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
+`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. `debezium/test.sh bank` runs the same cases with the database of a bank, without that end. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
 change, and by hand: Actions, Debezium test, Run workflow.
 
 ## The load test of the ledger

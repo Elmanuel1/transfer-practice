@@ -69,6 +69,7 @@ class SendLimitSpec extends Specification {
     private static BankProxyProperties settings(int claim, int trusted) {
         def seconds = { Duration.ofSeconds(it) }
         new BankProxyProperties(URI.create('http://bank'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
-                seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300))
+                seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300), seconds(300),
+                new BankProxyProperties.Breaker(20, 50, 3, seconds(15)))
     }
 }

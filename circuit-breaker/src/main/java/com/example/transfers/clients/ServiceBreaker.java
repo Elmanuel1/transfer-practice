@@ -4,6 +4,7 @@ import com.example.transfers.config.Metrics;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,35 @@ public class ServiceBreaker {
      */
     public <T> T call(Supplier<T> call) {
         breaker.acquirePermission();
+        return record(call);
+    }
+
+    public boolean isOpen() {
+        return breaker.getState() == State.OPEN;
+    }
+
+    /** Takes work that needs a call, and only while a call is permitted. The call for it is made with callPermitted. */
+    public <T> Optional<T> takeWork(Supplier<Optional<T>> take) {
+        if (!breaker.tryAcquirePermission()) {
+            return Optional.empty();
+        }
+        Optional<T> work = Optional.empty();
+        try {
+            work = take.get();
+            return work;
+        } finally {
+            if (work.isEmpty()) {
+                breaker.releasePermission();
+            }
+        }
+    }
+
+    /** For work of takeWork, and for a call that follows from the answer to it. */
+    public <T> T callPermitted(Supplier<T> call) {
+        return record(call);
+    }
+
+    private <T> T record(Supplier<T> call) {
         long start = breaker.getCurrentTimestamp();
         try {
             T answer = call.get();

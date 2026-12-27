@@ -15,9 +15,11 @@ class PaymentWorker implements DisposableBean {
 
     private final DueWork<SavedSend> sends;
     private final DueWork<ClaimedPayment<Payment.Open>> questions;
+    private final PaymentService payments;
     private final BankProxyProperties properties;
 
     PaymentWorker(PaymentService payments, BankProxyProperties properties) {
+        this.payments = payments;
         this.properties = properties;
         sends = new DueWork<>("sends", properties.openCalls(), payments::saveNextSend, payments::send);
         questions = new DueWork<>("questions", properties.openCalls(), payments::claimNextQuestion, payments::ask);
@@ -27,6 +29,10 @@ class PaymentWorker implements DisposableBean {
     void callBank() {
         send();
         ask();
+        boolean stopped = true;
+        while (stopped) {
+            stopped = payments.stopNextUnsent();
+        }
     }
 
     void send() {

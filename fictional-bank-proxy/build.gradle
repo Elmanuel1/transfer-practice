@@ -22,6 +22,7 @@ dependencies {
 
     testImplementation project(':bank-api')
     testImplementation project(':database')
+    testImplementation project(':metrics')
     testImplementation testFixtures(project(':bank-proxy'))
     testImplementation testFixtures(project(':database'))
     testImplementation libs.spock.spring

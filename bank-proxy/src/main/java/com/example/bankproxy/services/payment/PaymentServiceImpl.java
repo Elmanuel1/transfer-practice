@@ -3,6 +3,7 @@ package com.example.bankproxy.services.payment;
 import com.example.bankproxy.clients.BankClient;
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.config.BankProxyProperties;
+import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.Reaction;
 import com.example.bankproxy.models.payment.CancellationMessage;
@@ -13,18 +14,16 @@ import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
-import com.example.bankproxy.models.payment.PaymentLog;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.bankproxy.models.payment.SendReply;
 import com.example.bankproxy.models.payment.StatusCheck;
 import com.example.bankproxy.models.payment.StatusReply;
-import com.example.bankproxy.repositories.payment.PaymentRepository;
 import com.example.bankproxy.repositories.payment.PaymentRepository.LockedPayment;
+import com.example.bankproxy.repositories.payment.PaymentRepository;
 import com.example.transfers.database.Committed;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
-import com.example.transfers.database.StandbyMark;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -42,19 +41,21 @@ class PaymentServiceImpl implements PaymentService {
 
     private final Database database;
     private final PaymentRepository payments;
-    private final StandbyMark mark;
     private final BankClient bank;
+    private final PaymentLog paymentLog;
     private final RetryPolicy policy;
     private final Duration claimFor;
+    private final Duration stopUnsentAfter;
 
     PaymentServiceImpl(
-            Database database, PaymentRepository payments, StandbyMark mark, BankClient bank, BankProxyProperties properties) {
+            Database database, PaymentRepository payments, BankClient bank, PaymentLog paymentLog, BankProxyProperties properties) {
         this.database = database;
         this.payments = payments;
-        this.mark = mark;
         this.bank = bank;
+        this.paymentLog = paymentLog;
         policy = properties.retryPolicy();
         claimFor = properties.claimFor();
+        stopUnsentAfter = properties.stopUnsentAfter();
     }
 
     @Override
@@ -62,7 +63,7 @@ class PaymentServiceImpl implements PaymentService {
         Payment.Pending payment = new Payment.Pending(order);
         boolean isNew = database.inTransaction((DbTransaction tx) -> payments.insert(tx, payment));
         if (isNew) {
-            PaymentLog.info(order.id()).log("Payment {} of {} {} is saved", order.id(), order.amount(), order.currency());
+            paymentLog.info(order.id()).log("Payment {} of {} {} is saved", order.id(), order.amount(), order.currency());
             return payment;
         }
         Payment existing = findAll(List.of(order.id())).getFirst();
@@ -73,11 +74,12 @@ class PaymentServiceImpl implements PaymentService {
     // After a restart, PostgreSQL shows a commit that the standby does not have yet. So a read waits for the standby too.
     @Override
     public List<Payment> findAll(List<PaymentId> ids) {
-        return database.inTransaction(tx -> {
-            List<Payment> found = payments.findAll(ids);
-            mark.insert(tx);
-            return found;
-        });
+        return database.inTransaction((DbTransaction tx) -> payments.findAll(tx, ids));
+    }
+
+    @Override
+    public Optional<Instant> findOldestOpen() {
+        return payments.findOldestOpen();
     }
 
     // Saves a payment that is not here yet, so that it is never sent when it comes later. While a call to the bank is open, its
@@ -91,7 +93,7 @@ class PaymentServiceImpl implements PaymentService {
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
                 follow(tx, locked, new Decision.AskAgain(open), locked.claimedUntil());
-                PaymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id());
+                paymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id());
             }
             return changed;
         });
@@ -99,21 +101,36 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public Optional<SavedSend> saveNextSend() {
-        return database.commit(tx -> payments.findNextToSendForUpdate(tx)
+        return bank.takeWork(() -> database.commit(tx -> payments.findNextToSendForUpdate(tx, Duration.ZERO)
                         .map(locked -> claim(tx, locked, locked.payment().send(locked.now(), policy))))
-                .map(SavedSend::new);
+                .map(SavedSend::new));
+    }
+
+    @Override
+    public boolean stopNextUnsent() {
+        return bank.isDown()
+                && database.inTransaction((DbTransaction tx) -> {
+                    Optional<LockedPayment<Payment.Pending>> next = payments.findNextToSendForUpdate(tx, stopUnsentAfter);
+                    next.ifPresent(locked -> {
+                        PaymentId id = locked.payment().order().id();
+                        paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id);
+                        Payment.Open stopped = locked.payment().requestCancellation(CancelledBy.BANK_UNAVAILABLE, locked.now(), policy);
+                        follow(tx, locked, new Decision.AskAgain(stopped), null);
+                    });
+                    return next.isPresent();
+                });
     }
 
     @Override
     public Optional<ClaimedPayment<Payment.Open>> claimNextQuestion() {
-        return database.inTransaction((DbTransaction tx) ->
-                payments.findNextToAskForUpdate(tx).map(locked -> claim(tx, locked, locked.payment())));
+        return bank.takeWork(() -> database.inTransaction((DbTransaction tx) ->
+                payments.findNextToAskForUpdate(tx).map(locked -> claim(tx, locked, locked.payment()))));
     }
 
     @Override
     public void send(SavedSend send) {
         ClaimedPayment<Payment.InProgress> claimed = send.claimed();
-        PaymentLog.info(claimed.id()).log("Payment {} goes to the bank, send {}", claimed.id(), claimed.payment().count().sends());
+        paymentLog.send(claimed.id(), claimed.payment().count().sends());
         SendReply reply = bank.send(send);
         saveAnswer(claimed, payment -> payment.contradiction(reply.result()), (payment, now) -> inProgress(payment).decide(reply, now));
     }
@@ -123,7 +140,7 @@ class PaymentServiceImpl implements PaymentService {
         Payment.Open payment = claimed.payment();
         CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
-            PaymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
+            paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
             CancellationReply reply = bank.requestCancellation(payment.order(), message);
             saveAnswer(claimed, locked -> reply.contradiction(locked.cancellation(), message), (locked, now) -> inProgress(locked).decide(reply, now));
             return;
@@ -155,7 +172,7 @@ class PaymentServiceImpl implements PaymentService {
             String said = contradiction.apply(locked.payment());
             if (said != null) {
                 payments.insertMessage(tx, null, claimed.id(), said);
-                PaymentLog.callPerson(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said));
+                paymentLog.rejectAnswer(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said));
             }
             // As long as the claim is ours, nobody else has saved an answer. A customer can have asked for a cancellation.
             Payment.Open open = locked.openFor(claimed);
@@ -164,7 +181,7 @@ class PaymentServiceImpl implements PaymentService {
             }
             Decision decision = decide.apply(open, locked.now());
             if (decision instanceof Decision.SendAgain again) {
-                PaymentLog.callPersonWhenOverdue(locked.payment(), locked.now(), policy);
+                paymentLog.follow(locked.payment(), again, locked.now(), policy);
                 return Optional.of(claim(tx, locked, again.payment()));
             }
             follow(tx, locked, decision, null);
@@ -173,21 +190,12 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     private void follow(DbTransaction tx, LockedPayment<?> locked, Decision decision, @Nullable Instant claimedUntil) {
-        PaymentId id = locked.payment().order().id();
         switch (decision.payment()) {
-            case Payment.Final result -> {
-                payments.updateResult(tx, locked, result);
-                PaymentLog.info(id).log("Payment {} is {}", id, result.status());
-            }
-            case Payment.Open open -> {
-                PaymentLog.callPersonWhenOverdue(locked.payment(), locked.now(), policy);
-                payments.updateOpen(tx, locked, open, claimedUntil);
-            }
+            case Payment.Final result -> payments.updateResult(tx, locked, result);
+            case Payment.Open open -> payments.updateOpen(tx, locked, open, claimedUntil);
             case Payment.Pending _ -> throw new IllegalStateException();
         }
-        if (decision instanceof Decision.CallPerson call) {
-            PaymentLog.callPerson(id, call.reason());
-        }
+        paymentLog.follow(locked.payment(), decision, locked.now(), policy);
     }
 
     // The answer waits for the standby in any case, because the bank does not send the message again after it.
@@ -196,26 +204,25 @@ class PaymentServiceImpl implements PaymentService {
         PaymentId id = message.paymentId();
         database.inTransaction((DbTransaction tx) -> {
             if (!payments.insertMessage(tx, message.id(), id, message.code())) {
-                mark.insert(tx);
                 return;
             }
             LockedPayment<Payment> locked = payments.findReportedForUpdate(tx, id).orElse(null);
             if (locked == null) {
-                PaymentLog.callPerson(id, "is not here, and the bank reports about it");
+                paymentLog.rejectAnswer(id, "is not here, and the bank reports about it");
                 return;
             }
             // While a call to the bank is open, its claim stays.
             switch (message.decide(locked.payment(), locked.now(), policy)) {
                 case Reaction.Nothing _ -> log.debug("Message {} changes nothing", message.id());
-                case Reaction.CallPerson call -> PaymentLog.callPerson(id, call.reason());
+                case Reaction.CallPerson call -> paymentLog.rejectAnswer(id, call.reason());
                 case Reaction.Follow next -> follow(tx, locked, next.decision(), locked.claimedUntil());
                 case Reaction.Return back -> {
                     back.decisions().forEach(decision -> follow(tx, locked, decision, null));
                     if (payments.insertReturn(tx, locked, back.reasonCode())) {
-                        PaymentLog.info(id).log("The money of payment {} came back", id);
+                        paymentLog.info(id).log("The money of payment {} came back", id);
                         return;
                     }
-                    PaymentLog.callPerson(id, "got its money back twice");
+                    paymentLog.rejectAnswer(id, "got its money back twice");
                 }
             }
         });

@@ -108,6 +108,10 @@ public record PaymentRow(
         };
     }
 
+    public @Nullable Instant toClaimedUntil() {
+        return get(claimedUntil, OffsetDateTime::toInstant);
+    }
+
     private NextCall toNextCall() {
         return new NextCall(
                 NextCall.Kind.valueOf(Objects.requireNonNull(nextCall)),

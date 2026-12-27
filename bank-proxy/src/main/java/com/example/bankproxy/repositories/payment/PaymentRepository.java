@@ -4,6 +4,7 @@ import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -17,11 +18,14 @@ public interface PaymentRepository {
      */
     boolean insert(DbTransaction tx, Payment.Pending payment);
 
-    /** The ones that exist, in any order. */
-    List<Payment> findAll(List<PaymentId> ids);
+    /** The ones that exist, in any order. The end of the transaction waits until the standby has them too. */
+    List<Payment> findAll(DbTransaction tx, List<PaymentId> ids);
 
-    /** One that is due to be sent, and that nobody else has locked. */
-    Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx);
+    /** When the oldest payment without a result came. */
+    Optional<Instant> findOldestOpen();
+
+    /** One that is due to be sent for at least this long, and that nobody else has locked. It never has a cancellation request. */
+    Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx, Duration dueFor);
 
     /** One that the bank is due to be asked about, and that nobody else has locked or claimed. */
     Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx);
@@ -37,10 +41,10 @@ public interface PaymentRepository {
     /** With its cancellation request. */
     void updateResult(DbTransaction tx, LockedPayment<?> locked, Payment.Final result);
 
-    /** False, and nothing is saved, for a message that is saved already. An answer to a call has no message id. */
+    /** False for a message that is saved already, and then the end of the transaction waits until the standby has it. An answer to a call has no message id. */
     boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code);
 
-    /** False, and nothing is saved, when its money came back before. */
+    /** Changes the payment too, which tells the transfer side. False, and nothing is saved, when its money came back before. */
     boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode);
 
     /**

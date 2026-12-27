@@ -35,6 +35,8 @@ class FictionalBank implements AutoCloseable {
     final Map<String, Map> payments = new ConcurrentHashMap<>()
     /** The id of each payment that the bank took. One that it took twice is in here twice. */
     final Queue<String> taken = new ConcurrentLinkedQueue<>()
+    /** While it is, every call ends without an answer. */
+    volatile boolean isDown
 
     private final Map<String, Queue<Closure>> sendAnswers = new ConcurrentHashMap<>()
     private final Map<String, Queue<Closure>> cancellationAnswers = new ConcurrentHashMap<>()
@@ -148,6 +150,9 @@ class FictionalBank implements AutoCloseable {
                 return
             }
             requests << [method: call.requestMethod, paymentId: id, body: content, at: System.nanoTime()]
+            if (isDown) {
+                return
+            }
             def cancels = content.cancellationRequestId
             def next = (cancels ? cancellationAnswers : sent ? sendAnswers : statusAnswers)[id]?.poll()
             (next ?: (cancels ? decides() : sent ? takes('ACSC') : truth()))(this, call, id)

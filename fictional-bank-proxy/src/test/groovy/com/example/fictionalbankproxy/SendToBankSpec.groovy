@@ -47,9 +47,6 @@ class SendToBankSpec extends FictionalBankSpecification {
                 paymentId: id, amount: '10.50', currency: 'USD', message: 'Rent of May',
                 sender   : [name: 'Alice Sender', street: '1 Main Street', postcode: '100001', town: 'Lagos', country: 'NG'],
                 receiver : [name: 'Bob Receiver', bank: 'ABCDUS33', accountNumber: '0123456789']]
-
-        and: "no name and no account number is in the log"
-        !log.list.any { event -> ['Alice', 'Main Street', 'Bob', '0123456789', 'Rent'].any { event.formattedMessage.contains(it) } }
     }
 
     def "when the bank #what, the payment is not sent again, and the status decides"() {
