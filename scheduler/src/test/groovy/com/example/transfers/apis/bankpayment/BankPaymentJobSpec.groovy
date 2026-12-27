@@ -17,8 +17,10 @@ import org.spockframework.spring.SpringBean
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.scheduling.config.ScheduledTaskHolder
 import org.springframework.test.annotation.DirtiesContext
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -30,6 +32,8 @@ import static com.example.transfers.models.bank.Bank.NORTH
 import static com.example.transfers.models.bank.Bank.PARTNER
 import static com.example.transfers.models.currency.Currency.EUR
 import static com.example.transfers.models.currency.Currency.USD
+import static org.springframework.scheduling.config.TaskExecutionOutcome.Status.ERROR
+import static org.springframework.scheduling.config.TaskExecutionOutcome.Status.SUCCESS
 
 // The app, with a mock for the proxies of the banks. The timers do nothing after the start: the tests run the jobs themselves.
 @DirtiesContext
@@ -55,9 +59,16 @@ class BankPaymentJobSpec extends Specification {
     @Autowired
     MeterRegistry registry
 
+    @Autowired
+    ScheduledTaskHolder timers
+
     def log = new ListAppender<ILoggingEvent>()
 
     def setup() {
+        // Each timer runs its job once at the start, and that run would take the payments of a test.
+        new PollingConditions(timeout: 5, delay: 0.02).eventually {
+            assert timers.scheduledTasks.every { it.task.lastExecutionOutcome.status() in [SUCCESS, ERROR] }
+        }
         log.start()
         logger().addAppender(log)
     }
@@ -290,6 +301,22 @@ class BankPaymentJobSpec extends Specification {
         amount | currency
         9.10   | EUR
         9.20   | USD
+    }
+
+    def "a return of another amount than the one that is saved already is not confirmed, and calls a person"() {
+        given:
+        def id = save(jdbc, [status: 'SETTLED'])
+        proxies.findReturns(PARTNER) >>> [[returned(id)], [], [returned(id, 9.10)]]
+        proxies.findReturns(NORTH) >> []
+        runJobs()
+
+        when:
+        runJobs()
+
+        then:
+        0 * proxies.confirmReturn(*_)
+        errors().size() == 1
+        errors().first().contains(id)
     }
 
     def "a return through another bank than the one that got the payment, or for no transfer, is not saved"() {
