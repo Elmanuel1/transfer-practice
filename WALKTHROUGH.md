@@ -71,7 +71,8 @@ nothing: 1.09 dollars is 1 yen at a rate of 0.92, and less than 1 yen at 0.90.
 
 **What if the customer cancels on the payment date, at the same moment?**
 Both lock the row of the transfer, so one waits for the other. When the cancellation is first, the transfer waits for `RETURN`, and the job skips it.
-When the job is first, it is too late, and the customer sees `REJECTED`.
+When the job is first and sends the payment, it is too late, and the customer sees `REJECTED`. When the job finds that the rate fell by more
+than the limit, the money is already on its way back, so the customer sees `ACCEPTED` once it is there.
 
 **Does the limit count for a payment of today?**
 No. The customer uses the quote within its 30 seconds and gets exactly its price, as at Airwallex and Thunes. The limit
