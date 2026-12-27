@@ -1,6 +1,7 @@
 package com.example.transfers.models.transfer;
 
 import com.example.transfers.exception.BankEventNotApplicableException;
+import com.example.transfers.exception.TransferFinishedException;
 import com.example.transfers.exception.TransferNotFoundException;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.bankevent.BankEventType;
@@ -23,6 +24,9 @@ public sealed interface Transfer
     Price price();
 
     TransferStatus status();
+
+    /** Null unless the customer asked to cancel. */
+    @Nullable Cancellation cancellation();
 
     /**
      * Picks the route, and what to ask the ledger first. Inside, the money goes to the receiver at once. Through a bank
@@ -62,6 +66,14 @@ public sealed interface Transfer
             throw new TransferNotFoundException(id());
         }
         return this;
+    }
+
+    /**
+     * What the transfer is, or waits for, after the customer asked to cancel it, once or again. Refuses it when the transfer
+     * is finished, unless it was cancelled because the customer asked.
+     */
+    default Transfer cancel(Instant now) {
+        throw new TransferFinishedException(id(), status().name());
     }
 
     /** What the transfer is, or waits for, after a bank reported this. Refuses it, unless the state says what it changes. */

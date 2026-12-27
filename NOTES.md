@@ -73,6 +73,7 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 | R29 | A limit in percent on a fall of the rate, per transfer or as a setting: a later payment is then sent at the rate of the moment it is sent, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
 | R30 | A quote is a resource of its own: it never changes, and stays readable next to the rate that was used | asked |
 | R31 | An account holds one balance per currency. Money moves between them at a quoted rate; the wrong balance is never used | asked |
+| R32 | A customer can cancel a transfer until its money goes to the receiver or a payment is with a bank. All the money comes back, also the fee. Later, but before the transfer has ended, the request is accepted and the answer is `REJECTED`. One that has ended is `409` | asked |
 
 **Quote, then transfer**: a quote says what the customer asked for and what it costs. It has its own table and
 endpoint, and moves no money. Sending its id creates the transfer. `Counterparty` is our own account or someone
@@ -122,8 +123,8 @@ transfer; the services pass its `tx` along.
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
 receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, omitted_fields, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
-reason_code, exchange_rate, received_amount, waiting_for, waiting_since)`, `bank_events(bank + event_id primary key)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. An empty `bank` means that the money stays
+reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation)`, `bank_events(bank + event_id primary key)`,
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used.
 
@@ -140,7 +141,7 @@ transactions, and a transaction moves money between two accounts, in one currenc
 | `pay` | created, to one of our accounts | the amount from the sender to the receiver, and the fee to `fee_income` |
 | `send` | created, through a bank or with a later date | the amount from the sender to `in_transit`, and the fee to `fee_income` |
 | `deliver` | `SETTLED`, or the date of an inside transfer has come | the amount from `in_transit` to the bank, `bank_clearing_<bank>`, or to the receiver |
-| `return` | `REJECTED`, or the rate fell too far | the amount and the fee back to the sender |
+| `return` | `REJECTED`, the rate fell too far, or the customer cancelled | the amount and the fee back to the sender |
 | `return` | `RETURNED` | the amount from the bank back to the sender. The fee stays with us |
 
 Between two currencies the money goes through our account `exchange`: it takes in what the sender sends, and pays out what the receiver gets.
@@ -170,6 +171,12 @@ the ledger can have the money of a transfer that still waits. The cost is one mo
 Until then the transfer keeps its status and waits: with `Deliver` after `SETTLED`, and with `Return` after `REJECTED`, or after `RETURNED` on a
 `Settled`. A `ReturnedEarly` that settles waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second. An `InProgress`
 that becomes `ReturnedEarly` waits for nothing, because its money stays in transit.
+
+**Cancelling**: `cancel` is a move of each state, decided from the row alone, under its lock. A `ScheduledTransfer` waits for `Return`, and is then a
+`CancelledTransfer`. A `Send` that has no answer only keeps the wish, because the ledger may or may not have the money. Once the ledger says that it took it, also when we learn that late, the
+transfer waits for `Return`. So money is given back only after we know that it was taken. In each other state that has not ended it is too late, and `REJECTED` is saved. The column has
+`REQUESTED` or `REJECTED`, and the customer sees `ACCEPTED` when a transfer with `REQUESTED` is `CANCELLED`. A check in the database keeps `REQUESTED` only where it still leads to `CANCELLED`.
+So an older version of an app cannot send a cancelled transfer to a bank: its change is refused, and tried again.
 
 **The status before the ledger answers**: a transfer that is not for a later day is saved as `PENDING` before the ledger is asked, and a timeout leaves it so. It means
 that we do not know yet whether the money was taken. `IN_PROGRESS` is saved once, when the ledger says that it took the money for a bank. `TransferResponse` shows a
@@ -341,7 +348,7 @@ had its turn. Each run starts with counting them and writes the number in one `E
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `sendScheduled`, `carryOut` and `saveAnswer` on `TransferService`, and `receive` on `BankEventService`, each
+**Transactions**: `sendScheduled`, `cancel`, `carryOut` and `saveAnswer` on `TransferService`, and `receive` on `BankEventService`, each
 open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `receive` saves the event together with what the transfer waits for. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
 transaction opens, and the ledger is never called inside one. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
@@ -420,7 +427,7 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
   an outbox row, saved with the state of the transfer, and a worker that sends the holder, the receiver and the message to it.
 - A completed transfer between our accounts cannot be refunded. That is for our own staff, so it needs an admin API with
   a login. The ledger needs a request for it.
-- A scheduled transfer cannot be cancelled by the customer. The ledger can do it with `return`, but no request of the API asks for it.
+- A payment that is with a bank cannot be cancelled. That needs a request to the bank, and its answer.
 - Without a limit on the rate change, the price of a scheduled transfer stays fixed for up to 30 days
   (`transfers.max-days-ahead`), and we carry the risk of the rate. `transfers.default-max-rate-change-percent` moves
   that risk to the customer.

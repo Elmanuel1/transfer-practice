@@ -115,7 +115,7 @@ database. PostgreSQL warns there while `wal_level` is not `logical`, which [Debe
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
 | `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
 | `transfer-consumer` | `quotes`, `transfers` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |

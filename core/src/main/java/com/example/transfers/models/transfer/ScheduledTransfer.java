@@ -5,11 +5,18 @@ import com.example.transfers.models.quote.Quote;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import lombok.With;
+import org.jspecify.annotations.Nullable;
 
 /** Has a later payment date. The money already left the account of the sender, so it cannot be short on the day. */
-public record ScheduledTransfer(String id, Quote quote) implements HeldTransfer, ReturnableTransfer {
+public record ScheduledTransfer(String id, Quote quote, @With @Nullable Cancellation cancellation)
+        implements HeldTransfer, ReturnableTransfer {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
+    ScheduledTransfer(String id, Quote quote) {
+        this(id, quote, null);
+    }
 
     @Override
     public Price price() {
@@ -44,12 +51,18 @@ public record ScheduledTransfer(String id, Quote quote) implements HeldTransfer,
         return sendAt(price().withExchangeRate(exchangeRate).withReceivedAmount(received), now);
     }
 
-    CancelledTransfer cancel() {
-        return new CancelledTransfer(id, quote);
+    /** No bank has heard of it, so nobody has to be asked. */
+    @Override
+    public WaitingTransfer.Return cancel(Instant now) {
+        return new WaitingTransfer.Return(withCancellation(Cancellation.REQUESTED), null, now);
+    }
+
+    CancelledTransfer giveBack() {
+        return new CancelledTransfer(id, quote, cancellation);
     }
 
     CompletedTransfer complete(Price price) {
-        return new CompletedTransfer(id, quote, price);
+        return new CompletedTransfer(id, quote, price, cancellation);
     }
 
     // Through a bank the ledger has nothing to do yet: the money is in transit already.
@@ -57,6 +70,6 @@ public record ScheduledTransfer(String id, Quote quote) implements HeldTransfer,
         if (quote.bank() == null) {
             return new WaitingTransfer.DeliverInside(this, price, now);
         }
-        return new BankTransfer.InProgress(id, quote, price);
+        return new BankTransfer.InProgress(id, quote, price, cancellation);
     }
 }

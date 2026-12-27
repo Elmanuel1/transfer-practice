@@ -2,7 +2,7 @@ package com.example.transfers.apis.transfer;
 
 import com.example.transfers.config.Metrics;
 import com.example.transfers.models.transfer.LedgerRequest;
-import com.example.transfers.services.transfer.TransferService;
+import com.example.transfers.services.waitingtransfer.WaitingTransferService;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
 
@@ -10,12 +10,12 @@ import org.springframework.stereotype.Component;
 @Component
 class WaitingTransferAge {
 
-    WaitingTransferAge(TransferService transfers, Metrics metrics) {
+    WaitingTransferAge(WaitingTransferService waitingTransfers, Metrics metrics) {
         for (LedgerRequest request : LedgerRequest.values()) {
             metrics.age(
                     "transfer.requests.oldest.age",
                     "Time that the oldest request waits for its answer",
-                    () -> transfers.findOldestWaitingSince(request).orElseGet(Instant::now),
+                    () -> waitingTransfers.findOldestWaitingSince(request).orElseGet(Instant::now),
                     "request",
                     request.name());
         }

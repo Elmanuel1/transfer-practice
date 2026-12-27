@@ -2,7 +2,6 @@ package com.example.transfers.services.transfer;
 
 import com.example.ledgerclient.clients.LedgerClient;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
-import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.clients.LedgerRequestMapper;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
@@ -11,7 +10,6 @@ import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.exception.RequestTooRecentException;
 import com.example.transfers.models.transfer.BankTransfer;
 import com.example.transfers.models.transfer.FirstRequest;
-import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.quote.Quote;
@@ -24,7 +22,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -104,6 +101,20 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
+    public Transfer cancel(String id, Instant now) {
+        return database.inTransaction(tx -> {
+            Transfer transfer = transfers.findByIdForUpdate(tx, id);
+            Transfer after = transfer.cancel(now);
+            if (!after.equals(transfer)) {
+                transfers.update(tx, after);
+                log.atInfo().addKeyValue("transfer_id", id).log(
+                        "The customer cancels transfer {}, which is {}: {}, next is {}", id, transfer.status(), after.cancellation(), nextOf(after));
+            }
+            return after;
+        });
+    }
+
+    @Override
     public Optional<WaitingTransfer> carryOut(String id, Duration minAge, Duration maxAge, Instant now) {
         Transfer seen = transfers.findById(id);
         if (seen instanceof FirstRequest first && first.since().plus(minAge).isAfter(now)) {
@@ -118,11 +129,6 @@ class TransferServiceImpl implements TransferService {
             throw new LedgerDidNotAnswerException(id, cause);
         }
         return saveAnswer(waiting, answer, now.minus(maxAge), now).map(saved -> waiting);
-    }
-
-    @Override
-    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
-        return transfers.findOldestWaitingSince(request);
     }
 
     @Override
@@ -141,26 +147,6 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
-        return transfers.findWaiting(since, afterId, size);
-    }
-
-    @Override
-    public Map<String, LedgerAnswer> confirm(List<WaitingTransfer> waiting, Instant closeBefore) {
-        return ledger.confirm(waiting.stream()
-                .map(transfer -> new RequestToConfirm(
-                        transfer.id(),
-                        LedgerRequestMapper.toRequest(transfer),
-                        transfer instanceof FirstRequest && transfer.since().isBefore(closeBefore)))
-                .toList());
-    }
-
-    @Override
-    public int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore) {
-        return transfers.countWaiting(request, takesMoneyBefore, recordsResultBefore);
-    }
-
-    @Override
     public Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now) {
         Optional<Transfer> saved = switch (answer) {
             case LedgerAnswer.Recorded ignored ->
@@ -170,8 +156,9 @@ class TransferServiceImpl implements TransferService {
                         waiting -> asked.since().isBefore(closeBefore)
                                 ? waiting.recordedLate(CLOSED, now)
                                 : waiting.recorded(now));
-            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest first ->
-                saveIfStillWaiting(asked, ignored -> first.refused(switch (reason) {
+            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest ->
+                // The row, and not what was asked: the customer may have cancelled during the call.
+                saveIfStillWaiting(asked, waiting -> ((FirstRequest) waiting).refused(switch (reason) {
                             case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
                             case CLOSED -> CLOSED;
                         }));

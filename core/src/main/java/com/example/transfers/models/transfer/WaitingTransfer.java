@@ -53,6 +53,17 @@ public sealed interface WaitingTransfer extends Transfer
         }
 
         @Override
+        public @Nullable Cancellation cancellation() {
+            return held.cancellation();
+        }
+
+        /** Too late: the ledger is moving the money to the receiver. */
+        @Override
+        public Transfer cancel(Instant now) {
+            return new DeliverInside(held.withCancellation(Cancellation.REJECTED), price, since);
+        }
+
+        @Override
         public CompletedTransfer recorded(Instant now) {
             return held.complete(price);
         }
@@ -84,6 +95,17 @@ public sealed interface WaitingTransfer extends Transfer
         @Override
         public TransferStatus status() {
             return sent.status();
+        }
+
+        @Override
+        public @Nullable Cancellation cancellation() {
+            return sent.cancellation();
+        }
+
+        /** Too late: the bank paid the receiver. */
+        @Override
+        public Transfer cancel(Instant now) {
+            return new Deliver(sent.withCancellation(Cancellation.REJECTED), since);
         }
 
         @Override
@@ -137,6 +159,24 @@ public sealed interface WaitingTransfer extends Transfer
         }
 
         @Override
+        public @Nullable Cancellation cancellation() {
+            return before.cancellation();
+        }
+
+        /** The money is on its way back already. Only a scheduled transfer then ends as the customer wants. */
+        @Override
+        public Transfer cancel(Instant now) {
+            return switch (before) {
+                case ScheduledTransfer scheduled ->
+                    new Return(scheduled.withCancellation(Cancellation.REQUESTED), reasonCode, since);
+                case BankTransfer.InProgress inProgress when cancellation() == null ->
+                    new Return(inProgress.withCancellation(Cancellation.REJECTED), reasonCode, since);
+                case BankTransfer.InProgress _ -> this;
+                case BankTransfer.Settled _ -> WaitingTransfer.super.cancel(now);
+            };
+        }
+
+        @Override
         public boolean returnReceived() {
             return before instanceof BankTransfer.Settled;
         }
@@ -144,8 +184,8 @@ public sealed interface WaitingTransfer extends Transfer
         @Override
         public Transfer recorded(Instant now) {
             return switch (before) {
-                case ScheduledTransfer scheduled -> scheduled.cancel();
-                case BankTransfer.InProgress inProgress -> inProgress.reject(reasonCode);
+                case ScheduledTransfer scheduled -> scheduled.giveBack();
+                case BankTransfer.InProgress inProgress -> inProgress.giveBack(reasonCode);
                 case BankTransfer.Settled settled -> settled.giveBack(reasonCode);
             };
         }

@@ -23,7 +23,7 @@ class PermissionsSpec extends Specification {
     static void database(DynamicPropertyRegistry settings) {
         PostgresDatabase.useAs('scheduler', settings, [
                 'SELECT ON quotes, transfers, exchange_rates',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers',
                 // PostgreSQL asks for this to lock a quote. The app never changes one.
                 'UPDATE (id) ON quotes'])
     }

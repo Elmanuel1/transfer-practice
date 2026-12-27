@@ -137,6 +137,22 @@ class DatabaseRulesSpec extends ApiSpecification {
         [return_received: true, status: 'SETTLED', waiting_for: 'RETURN', waiting_since: NOW] | null
     }
 
+    def "a wish to cancel is saved only while it leads to CANCELLED, and a refusal of it never is there"() {
+        given:
+        def transfer = newTransfer('through a bank')
+        def possible = { cancellation ->
+            [TransferStatus.values()*.name(), [null, 'SEND', 'DELIVER', 'RETURN']].combinations().findAll { status, request ->
+                def state = [status: status, waiting_for: request, waiting_since: request ? NOW : null]
+                brokenRule(transfer, state) == null && brokenRule(transfer, state + [cancellation: cancellation]) != 'cancellation_fits_the_status'
+            } as Set
+        }
+
+        expect:
+        possible('REQUESTED') == [['CANCELLED', null], ['PENDING', 'SEND'], ['SCHEDULED', 'SEND'], ['SCHEDULED', 'RETURN'], ['IN_PROGRESS', 'RETURN']] as Set
+        possible(null) - possible('REJECTED') == [['CANCELLED', null]] as Set
+        brokenRule(transfer, [cancellation: 'ACCEPTED']) == 'cancellation_fits_the_status'
+    }
+
     def "a payment #route that is rejected because of #reason breaks #rule"() {
         expect:
         brokenRule(newTransfer(route), [status: 'REJECTED', reason_code: reason]) == rule
