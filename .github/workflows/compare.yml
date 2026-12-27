@@ -5,16 +5,21 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
+  load:
     strategy:
       fail-fast: false
       matrix:
-        part: [ledger]
-        delay: [none, network]
+        what: [speed 50, speed 200, speed 2000, copies 200, copies 2000, limit 200]
+        round: [1, 2]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: compare/run.sh ${{ matrix.part }} ${{ matrix.delay }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - run: git apply bankload/trial.patch && ./gradlew --quiet :fictional-bank-proxy:bootJar
+      - run: bankload/run.sh ${{ matrix.what }}
       - if: always()
-        run: cat build/compare/report.md >> "$GITHUB_STEP_SUMMARY"
+        run: cat build/bankload/report.md >> "$GITHUB_STEP_SUMMARY"

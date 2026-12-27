@@ -1,0 +1,361 @@
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/apis/payment/PaymentWorker.java b/bank-proxy/src/main/java/com/example/bankproxy/apis/payment/PaymentWorker.java
+index 287ff35..022bc8a 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/apis/payment/PaymentWorker.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/apis/payment/PaymentWorker.java
+@@ -41,7 +41,66 @@ class PaymentWorker implements DisposableBean {
+         }
+     }
+ 
++    private static final boolean PICKS_BATCHES = !"one".equals(System.getProperty("trial.mode", "one"));
++    private static final boolean LIMITED = !"none".equals(System.getProperty("trial.limit", "none"));
++    private static final int BATCH = Integer.getInteger("trial.batch", 50);
++
++    private final java.util.concurrent.atomic.AtomicBoolean picking = new java.util.concurrent.atomic.AtomicBoolean();
++    private final java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
++
++    /** One picker for each copy. It takes as many payments as calls are free, until none is left. */
++    private void pick(java.util.concurrent.Semaphore free) {
++        try {
++            while (true) {
++                free.acquire();
++                int most = 1;
++                while (most < BATCH && free.tryAcquire()) {
++                    most++;
++                }
++                java.util.List<SavedSend> next = java.util.List.of();
++                try {
++                    next = payments.saveNextSends(most);
++                } finally {
++                    free.release(most - next.size());
++                }
++                for (SavedSend send : next) {
++                    threads.execute(() -> {
++                        try {
++                            payments.send(send);
++                        } catch (RuntimeException failed) {
++                            log.warn("Could not finish one of the sends. It is tried again", failed);
++                        } finally {
++                            free.release();
++                        }
++                    });
++                }
++                if (next.isEmpty() && !LIMITED) {
++                    return;
++                }
++                if (next.isEmpty()) {
++                    Thread.sleep(10);
++                }
++            }
++        } catch (InterruptedException stopped) {
++            Thread.currentThread().interrupt();
++        } catch (RuntimeException failed) {
++            log.warn("Could not pick payments. It is tried again", failed);
++        } finally {
++            picking.set(false);
++        }
++    }
++
++    private java.util.concurrent.@org.jspecify.annotations.Nullable Semaphore free;
++
+     void send() {
++        if (PICKS_BATCHES) {
++            if (picking.compareAndSet(false, true)) {
++                java.util.concurrent.Semaphore calls = free == null ? new java.util.concurrent.Semaphore(properties.openCalls()) : free;
++                free = calls;
++                threads.execute(() -> pick(calls));
++            }
++            return;
++        }
+         sends.start();
+     }
+ 
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/clients/BankClient.java b/bank-proxy/src/main/java/com/example/bankproxy/clients/BankClient.java
+index 5f1d78a..885ce60 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/clients/BankClient.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/clients/BankClient.java
+@@ -161,4 +161,8 @@ public class BankClient {
+             return noAnswer;
+         }
+     }
++
++    public <T> java.util.List<T> takeAll(int most, java.util.function.IntFunction<java.util.List<T>> take) {
++        return breaker.takeAll(most, take);
++    }
+ }
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepository.java b/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepository.java
+index e5320aa..206e3cb 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepository.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepository.java
+@@ -30,6 +30,20 @@ public interface PaymentRepository {
+     /** One that the bank is due to be asked about, and that nobody else has locked or claimed. */
+     Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx);
+ 
++    java.util.List<LockedPayment<Payment.Pending>> findAllToSendForUpdate(DbTransaction tx, int most);
++
++    /** How many sends the bank may get now from all the copies together. The row stays locked until the end. */
++    int findAllowedForUpdate(DbTransaction tx, int most, double perSecond, double burst);
++
++    void updateAllowed(DbTransaction tx, int taken, double perSecond);
++
++    void updateClaims(DbTransaction tx, java.util.List<Payment.InProgress> claimed, Instant claimedUntil);
++
++    /** Only those without a cancellation request. */
++    java.util.List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, java.util.List<PaymentId> ids);
++
++    void updatePaid(DbTransaction tx, java.util.List<PaymentId> ids);
++
+     LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id);
+ 
+     /** Empty for a payment that we do not have, because a bank can name any. */
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepositoryImpl.java b/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepositoryImpl.java
+index 4b6d3a8..007fc94 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepositoryImpl.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/repositories/payment/PaymentRepositoryImpl.java
+@@ -217,4 +217,93 @@ class PaymentRepositoryImpl implements PaymentRepository {
+             return new LockedPayment<>(state.cast(payment.toPayment(cancellation)), now, payment.toClaimedUntil());
+         }
+     }
++
++    private static String[] texts(List<PaymentId> ids) {
++        return ids.stream().map(PaymentId::value).toArray(String[]::new);
++    }
++
++    @Override
++    public List<LockedPayment<Payment.Pending>> findAllToSendForUpdate(DbTransaction tx, int most) {
++        return jdbc
++                .sql(
++                        """
++                        SELECT *, CURRENT_TIMESTAMP AS now
++                        FROM payments
++                        WHERE (next_call = 'SEND') = TRUE AND next_call_at <= CURRENT_TIMESTAMP
++                          AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
++                        ORDER BY next_call_at
++                        LIMIT :most
++                        FOR UPDATE SKIP LOCKED
++                        """)
++                .param("most", most)
++                .query(LOCKED)
++                .list()
++                .stream()
++                .map(row -> row.with(null, Payment.Pending.class))
++                .toList();
++    }
++
++    @Override
++    public int findAllowedForUpdate(DbTransaction tx, int most, double perSecond, double burst) {
++        jdbc.sql("SELECT 1 FROM trial_rate FOR UPDATE").query(Integer.class).single();
++        int allowed = jdbc.sql(
++                        "SELECT CAST(floor((:burst::float8 / :perSecond - greatest(extract(epoch FROM next_at - clock_timestamp()), 0)) * :perSecond) AS INT) FROM trial_rate")
++                .param("burst", burst)
++                .param("perSecond", perSecond)
++                .query(Integer.class)
++                .single();
++        return Math.clamp(allowed, 0, most);
++    }
++
++    @Override
++    public void updateAllowed(DbTransaction tx, int taken, double perSecond) {
++        jdbc.sql("UPDATE trial_rate SET next_at = greatest(next_at, clock_timestamp()) + make_interval(secs => :seconds)")
++                .param("seconds", taken / perSecond)
++                .update();
++    }
++
++    @Override
++    public void updateClaims(DbTransaction tx, List<Payment.InProgress> claimed, Instant claimedUntil) {
++        PaymentRow first = PaymentRow.from(claimed.getFirst(), claimedUntil);
++        jdbc.sql(
++                        """
++                        UPDATE payments
++                        SET status = :status, sends = :sends, first_sent_at = :firstSentAt, last_sent_at = :lastSentAt,
++                            next_call = :nextCall, next_call_at = :nextCallAt, claimed_until = :claimedUntil
++                        WHERE id = ANY (:ids)
++                        """)
++                .param("status", first.status())
++                .param("sends", first.sends())
++                .param("firstSentAt", first.firstSentAt())
++                .param("lastSentAt", first.lastSentAt())
++                .param("nextCall", first.nextCall())
++                .param("nextCallAt", first.nextCallAt())
++                .param("claimedUntil", first.claimedUntil())
++                .param("ids", texts(claimed.stream().map(payment -> payment.order().id()).toList()))
++                .update();
++    }
++
++    @Override
++    public List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids) {
++        List<LockedRow> rows = jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = ANY (:ids) ORDER BY id FOR UPDATE")
++                .param("ids", texts(ids))
++                .query(LOCKED)
++                .list();
++        List<@Nullable String> cancelled = jdbc.sql("SELECT payment_id FROM cancellation_requests WHERE payment_id = ANY (:ids)")
++                .param("ids", texts(ids))
++                .query(String.class)
++                .list();
++        return rows.stream()
++                .filter(row -> !cancelled.contains(row.payment().id()))
++                .map(row -> row.with(null, Payment.class))
++                .toList();
++    }
++
++    @Override
++    public void updatePaid(DbTransaction tx, List<PaymentId> ids) {
++        jdbc.sql(
++                        "UPDATE payments SET status = 'PAID', next_call = NULL, next_call_at = NULL, claimed_until = NULL WHERE id = ANY (:ids)")
++                .param("ids", texts(ids))
++                .update();
++    }
+ }
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentService.java b/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentService.java
+index 1525356..87ffc9c 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentService.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentService.java
+@@ -22,6 +22,8 @@ public interface PaymentService {
+     /** Takes a payment that the bank does not have yet, and saves that it is sent now. Empty when none is due, or the bank is down. */
+     Optional<SavedSend> saveNextSend();
+ 
++    java.util.List<SavedSend> saveNextSends(int most);
++
+     /**
+      * While the bank is down, stops a payment that has waited too long to be sent. The bank is asked about it once it is back. False
+      * when there is none.
+diff --git a/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentServiceImpl.java b/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentServiceImpl.java
+index 734fe15..533e3a3 100644
+--- a/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentServiceImpl.java
++++ b/bank-proxy/src/main/java/com/example/bankproxy/services/payment/PaymentServiceImpl.java
+@@ -131,6 +131,13 @@ class PaymentServiceImpl implements PaymentService {
+     public void send(SavedSend send) {
+         ClaimedPayment<Payment.InProgress> claimed = send.claimed();
+         SendReply reply = bank.send(send);
++        if (SAVES_IN_BATCHES && reply instanceof SendReply.Paid) {
++            Answer answer = new Answer(claimed, reply, new java.util.concurrent.CompletableFuture<>());
++            answers.add(answer);
++            if (answer.saved().join()) {
++                return;
++            }
++        }
+         saveAnswer(claimed, payment -> payment.contradiction(reply.result()), (payment, now) -> inProgress(payment).decide(reply, now));
+     }
+ 
+@@ -226,4 +233,82 @@ class PaymentServiceImpl implements PaymentService {
+             }
+         });
+     }
++
++    private static final boolean SAVES_IN_BATCHES = "both".equals(System.getProperty("trial.mode"));
++    private static final String LIMIT = System.getProperty("trial.limit", "none");
++    private static final double PER_SECOND = Double.parseDouble(System.getProperty("trial.rate", "1"));
++    private static final double BURST = Double.parseDouble(System.getProperty("trial.burst", "1"));
++
++    private record Answer(ClaimedPayment<Payment.InProgress> claimed, SendReply reply, java.util.concurrent.CompletableFuture<Boolean> saved) {}
++
++    private final java.util.concurrent.BlockingQueue<Answer> answers = new java.util.concurrent.LinkedBlockingQueue<>();
++    // Seconds, on the clock of this copy. Only the one thread that picks uses it.
++    private double nextAt;
++
++    {
++        for (int i = 0; SAVES_IN_BATCHES && i < 2; i++) {
++            Thread.ofPlatform().daemon().name("answers-" + i).start(this::saveAnswers);
++        }
++    }
++
++    private void saveAnswers() {
++        while (true) {
++            List<Answer> batch = new java.util.ArrayList<>();
++            try {
++                batch.add(answers.take());
++                answers.drainTo(batch, 199);
++                java.util.Set<PaymentId> saved = database.inTransaction((DbTransaction tx) -> saveAll(tx, batch));
++                batch.forEach(answer -> answer.saved().complete(saved.contains(answer.claimed().id())));
++            } catch (InterruptedException stopped) {
++                return;
++            } catch (RuntimeException failed) {
++                log.warn("Could not save {} answers together", batch.size(), failed);
++                batch.forEach(answer -> answer.saved().complete(false));
++            }
++        }
++    }
++
++    private java.util.Set<PaymentId> saveAll(DbTransaction tx, List<Answer> batch) {
++        java.util.Map<PaymentId, Answer> byId = new java.util.HashMap<>();
++        batch.forEach(answer -> byId.put(answer.claimed().id(), answer));
++        List<PaymentId> paid = new java.util.ArrayList<>();
++        for (LockedPayment<Payment> locked : payments.findAllForUpdate(tx, List.copyOf(byId.keySet()))) {
++            Answer answer = java.util.Objects.requireNonNull(byId.get(locked.payment().order().id()));
++            Payment.Open open = locked.openFor(answer.claimed());
++            if (open instanceof Payment.InProgress inProgress && inProgress.decide(answer.reply(), locked.now()) instanceof Decision.End end) {
++                paymentLog.follow(locked.payment(), end, locked.now(), policy);
++                paid.add(answer.claimed().id());
++            }
++        }
++        payments.updatePaid(tx, paid);
++        return java.util.Set.copyOf(paid);
++    }
++
++    @Override
++    public List<SavedSend> saveNextSends(int most) {
++        double now = System.nanoTime() / 1e9;
++        int allowed = "local".equals(LIMIT) ? (int) Math.clamp(Math.floor(BURST - Math.max(nextAt - now, 0) * PER_SECOND), 0, most) : most;
++        List<SavedSend> sends = bank.takeAll(allowed, permitted -> database.commitAll(tx -> claimAll(tx, permitted)).stream()
++                .map(SavedSend::new)
++                .toList());
++        nextAt = Math.max(nextAt, now) + sends.size() / PER_SECOND;
++        return sends;
++    }
++
++    private List<ClaimedPayment<Payment.InProgress>> claimAll(DbTransaction tx, int permitted) {
++        boolean shared = "shared".equals(LIMIT);
++        int allowed = shared ? payments.findAllowedForUpdate(tx, permitted, PER_SECOND, BURST) : permitted;
++        List<LockedPayment<Payment.Pending>> due = allowed == 0 ? List.of() : payments.findAllToSendForUpdate(tx, allowed);
++        if (due.isEmpty()) {
++            return List.of();
++        }
++        if (shared) {
++            payments.updateAllowed(tx, due.size(), PER_SECOND);
++        }
++        Instant now = due.getFirst().now();
++        Instant claimedUntil = now.plus(claimFor).truncatedTo(ChronoUnit.MICROS);
++        List<Payment.InProgress> sent = due.stream().map(locked -> locked.payment().send(now, policy)).toList();
++        payments.updateClaims(tx, sent, claimedUntil);
++        return sent.stream().map(payment -> new ClaimedPayment<>(payment, now, claimedUntil)).toList();
++    }
+ }
+diff --git a/circuit-breaker/src/main/java/com/example/transfers/clients/ServiceBreaker.java b/circuit-breaker/src/main/java/com/example/transfers/clients/ServiceBreaker.java
+index bc0a7e8..e6fc622 100644
+--- a/circuit-breaker/src/main/java/com/example/transfers/clients/ServiceBreaker.java
++++ b/circuit-breaker/src/main/java/com/example/transfers/clients/ServiceBreaker.java
+@@ -104,4 +104,21 @@ public class ServiceBreaker {
+             throw failed;
+         }
+     }
++
++    public <T> java.util.List<T> takeAll(int most, java.util.function.IntFunction<java.util.List<T>> take) {
++        int permitted = 0;
++        while (permitted < most && breaker.tryAcquirePermission()) {
++            permitted++;
++        }
++        int used = 0;
++        try {
++            java.util.List<T> work = permitted == 0 ? java.util.List.of() : take.apply(permitted);
++            used = work.size();
++            return work;
++        } finally {
++            for (int i = used; i < permitted; i++) {
++                breaker.releasePermission();
++            }
++        }
++    }
+ }
+diff --git a/database/src/main/java/com/example/transfers/database/Database.java b/database/src/main/java/com/example/transfers/database/Database.java
+index 732c7d2..7459e9f 100644
+--- a/database/src/main/java/com/example/transfers/database/Database.java
++++ b/database/src/main/java/com/example/transfers/database/Database.java
+@@ -44,4 +44,9 @@ public class Database {
+             return true;
+         });
+     }
++
++    public <T> java.util.List<Committed<T>> commitAll(Function<DbTransaction, java.util.List<T>> work) {
++        long startedAt = System.nanoTime();
++        return inTransaction(work).stream().map(saved -> new Committed<>(saved, startedAt)).toList();
++    }
+ }
