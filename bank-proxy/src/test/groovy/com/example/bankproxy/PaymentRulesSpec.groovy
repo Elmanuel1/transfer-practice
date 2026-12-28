@@ -122,7 +122,7 @@ class PaymentRulesSpec extends Specification {
     }
 
     private static Payment.InProgress payment(RetryPolicy policy = POLICY) {
-        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)).send(SENT, policy)
+        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)).toInProgress(SENT, policy)
     }
 
     private static StatusCheck check(Payment.InProgress payment, int askedAt, StatusReply reply) {

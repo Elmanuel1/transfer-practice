@@ -102,7 +102,7 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public Optional<SavedSend> saveNextSend() {
         return bank.takeWork(() -> database.commit(tx -> payments.findNextToSendForUpdate(tx, Duration.ZERO)
-                        .map(locked -> claim(tx, locked, locked.payment().send(locked.now(), policy))))
+                        .map(locked -> claim(tx, locked, locked.payment().toInProgress(locked.now(), policy))))
                 .map(SavedSend::new));
     }
 

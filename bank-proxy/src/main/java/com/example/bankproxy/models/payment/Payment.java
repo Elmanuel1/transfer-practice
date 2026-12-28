@@ -33,7 +33,7 @@ public sealed interface Payment {
             return null;
         }
 
-        public InProgress send(Instant now, RetryPolicy policy) {
+        public InProgress toInProgress(Instant now, RetryPolicy policy) {
             return InProgress.sent(order, new SendCount(1, now, now), null, policy);
         }
 
