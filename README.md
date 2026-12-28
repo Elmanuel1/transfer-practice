@@ -456,7 +456,7 @@ the deployment deletes them after a set time.
 | A `default` in a `switch` of the library for the proxies, so a new state cannot be forgotten | `config/pmd/no-default.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |
-| Production code that is written twice, in one module or in two | `RepeatedCodeSpec` |
+| 60 tokens or more of production code that are written twice, in one module or in two | `RepeatedCodeSpec` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |
 | Unused imports, trailing whitespace | `gradle/spotless.gradle` |
 
