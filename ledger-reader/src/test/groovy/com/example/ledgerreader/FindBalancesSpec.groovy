@@ -149,7 +149,8 @@ class FindBalancesSpec extends ReaderSpecification {
         then:
         def refused = thrown(StatusRuntimeException)
         refused.status.code == Status.Code.INVALID_ARGUMENT
-        refused.status.description == 'The reader does not accept the ACCOUNT_ID'
+        refused.status.description.startsWith('The request is not valid: account_id ')
+        value.empty || !refused.status.description.contains(value)
 
         where:
         value << ['', 'Bob Smith', 'a' * 65, 'acc\0']

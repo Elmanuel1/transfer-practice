@@ -4,7 +4,7 @@ import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.models.ledger.LedgerAnswer;
-import com.example.transfers.apis.request.RequestValidator;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /** Writes one line for each answer. */
@@ -12,6 +12,9 @@ import lombok.extern.slf4j.Slf4j;
 final class AnswerLog {
 
     static final String TRANSFER_ID = "transfer_id";
+
+    // The same form is in ledger.proto.
+    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_:-]{1,64}");
 
     private AnswerLog() {}
 
@@ -34,6 +37,6 @@ final class AnswerLog {
 
     // A wrong one can be anything, such as an email address, so it is not shown.
     static String transferId(RecordRequest request) {
-        return RequestValidator.isId(request.getClientId()) ? request.getClientId() : InvalidLedgerRequestException.NOT_SHOWN;
+        return ID.matcher(request.getClientId()).matches() ? request.getClientId() : InvalidLedgerRequestException.NOT_SHOWN;
     }
 }

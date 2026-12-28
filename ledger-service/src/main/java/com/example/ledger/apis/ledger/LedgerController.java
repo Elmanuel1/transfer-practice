@@ -23,6 +23,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
 
     private final LedgerQueue queue;
     private final LedgerMetrics metrics;
+    private final LedgerRequestValidator validator;
 
     private static final Duration LAST_REPLIES = Duration.ofSeconds(5);
 
@@ -38,6 +39,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
     @Override
     public void record(RecordRequest request, StreamObserver<RecordResponse> response) {
         CompletableFuture.completedFuture(request)
+                .thenApply(validator::requireValid)
                 .thenApply(LedgerRequestMapper::toRequest)
                 .thenApply(LedgerQuestion.ToRecord::new)
                 .thenCompose(queue::add)
@@ -52,7 +54,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
         List<ConfirmReply.Asked> all = request.getRequestsList().stream()
                 .map(asked -> new ConfirmReply.Asked(
                         asked.getRequest(),
-                        checked.thenApply(_ -> LedgerRequestMapper.toQuestion(asked)).thenCompose(queue::add)))
+                        checked.thenApply(_ -> validator.requireValid(asked)).thenApply(LedgerRequestMapper::toQuestion).thenCompose(queue::add)))
                 .toList();
         CompletableFuture.allOf(all.stream().map(ConfirmReply.Asked::future).toArray(CompletableFuture[]::new))
                 .whenCompleteAsync(new ConfirmReply(all, Context.current(), response, metrics), replies);

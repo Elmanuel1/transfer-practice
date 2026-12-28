@@ -1,8 +1,6 @@
 package com.example.ledger.apis.ledger;
 
-import static com.example.ledger.apis.ledger.LedgerRequestMapper.VALIDATOR;
 import static com.example.ledger.apis.ledger.LedgerRequestMapper.toAmount;
-import static com.example.ledger.apis.ledger.LedgerRequestMapper.toCurrency;
 
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.InvalidLedgerRequestException.Field;
@@ -18,10 +16,10 @@ final class PayMapper {
     private PayMapper() {}
 
     static LedgerRequest toPay(ClientId id, Pay pay) {
-        Currency currency = toCurrency(pay.getSenderCurrency());
-        Currency receiverCurrency = toCurrency(pay.getReceiverCurrency());
-        String sender = VALIDATOR.id(Field.SENDER_ACCOUNT_ID, pay.getSenderAccountId());
-        String receiver = VALIDATOR.id(Field.RECEIVER, pay.getReceiverAccountId());
+        Currency currency = Currency.valueOf(pay.getSenderCurrency());
+        Currency receiverCurrency = Currency.valueOf(pay.getReceiverCurrency());
+        String sender = pay.getSenderAccountId();
+        String receiver = pay.getReceiverAccountId();
         Amount sent = toAmount(pay.getSentAmount(), currency);
         Amount received = toAmount(pay.getReceivedAmount(), receiverCurrency);
         if (currency == receiverCurrency && !sent.equals(received)) {
@@ -31,6 +29,6 @@ final class PayMapper {
             throw new InvalidLedgerRequestException(Field.RECEIVER, receiver);
         }
         return new LedgerRequest.Pay(
-                id, new SentMoney(sender, sent, VALIDATOR.amountOrZero(Field.AMOUNT, pay.getFee(), currency)), receiver, received);
+                id, new SentMoney(sender, sent, toAmount(pay.getFee(), currency).value()), receiver, received);
     }
 }

@@ -459,7 +459,7 @@ class RecordSpec extends LedgerSpecification {
 
     def "a wrong value cannot start a new log line or fill the log"() {
         when:
-        def message = new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.CLIENT_ID, 'a\nb' + 'x' * 5000).message
+        def message = new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.RECEIVER, 'a\nb' + 'x' * 5000).message
 
         then:
         message.contains('a?bx')

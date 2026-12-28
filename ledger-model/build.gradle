@@ -1,1 +1,7 @@
 // The currencies with their decimals, the banks, the id of a balance, and the checks of what one app gets from another. It has no tables. Every module has what it needs.
+
+dependencies {
+    // For the checks.
+    implementation libs.grpc.stub
+    implementation libs.protovalidate
+}
