@@ -36,7 +36,7 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses(TRUSTED_AFTER, it) }
+        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -87,7 +87,7 @@ class InstanceSpec extends FictionalBankSpecification {
         row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(sends, 1)

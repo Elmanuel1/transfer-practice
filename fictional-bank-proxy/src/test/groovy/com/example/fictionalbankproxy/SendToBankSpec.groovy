@@ -133,21 +133,21 @@ class SendToBankSpec extends FictionalBankSpecification {
         nextCheckIsIn(177_000, 187_000)
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(2, 3)
         row().sends == 2
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(3, 5)
         row().sends == 3
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then: "no fourth one. The bank never had it, and says so to a cancellation request too"
         settled(3, 7)
@@ -163,14 +163,14 @@ class SendToBankSpec extends FictionalBankSpecification {
         when:
         send()
         settled(1, 0)
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then: "not found, sent again, failed, and asked at once"
         settled(2, 2)
         row().status == 'IN_PROGRESS'
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(2, 3)
@@ -184,7 +184,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         settled(1, 1)
 
         then:
@@ -259,7 +259,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when: "the claim of the first question runs out, and the next one is answered"
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
         timePasses('61 seconds')
 
@@ -283,7 +283,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then: "nothing is sent, nothing is final, and the bank is asked again in 5 minutes"
         settled(1, 1)
@@ -307,7 +307,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         settled(1, 0)
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
         bank.payments[id] = [paymentId: id, status: first]
         timePasses('61 seconds')

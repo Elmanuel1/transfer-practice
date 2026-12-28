@@ -40,7 +40,7 @@ start_the_proxy() {
         SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/bank" SPRING_DATASOURCE_USERNAME=postgres \
         java -Xmx384m -jar "$(ls "$JARS"/fictional-bank-proxy/build/libs/fictional-bank-proxy-*[0-9].jar)" --management.otlp.metrics.export.enabled=false \
         --bank-proxy.connect-timeout=1s --bank-proxy.answer-timeout=2s --bank-proxy.send-valid-for=1s --bank-proxy.claim-for=5s \
-        --bank-proxy.not-found-trusted-after=10s --bank-proxy.status-every=5s --bank-proxy.cancellation-status-every=2s \
+        --bank-proxy.not-found-counts-after=10s --bank-proxy.status-every=5s --bank-proxy.cancellation-status-every=2s \
         --bank-proxy.cancellation-status-for=4s > "$log" 2>&1 &
     pids[fictional-bank-proxy]=$!
     until_true grep -q 'Started .*Application in' "$log"

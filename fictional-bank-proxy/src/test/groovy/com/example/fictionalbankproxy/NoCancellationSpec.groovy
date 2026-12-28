@@ -42,7 +42,7 @@ class NoCancellationSpec extends FictionalBankSpecification {
 
         when:
         [2, 3].each {
-            timePasses(TRUSTED_AFTER)
+            timePasses(NOT_FOUND_COUNTS_AFTER)
             settled(it, it - 1)
         }
 
@@ -51,7 +51,7 @@ class NoCancellationSpec extends FictionalBankSpecification {
 
         when: "the first question that counts gets no answer"
         bank.onStatus(id, says(500, 'error'))
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         settled(3, 3)
         2.times {
             timePasses('5 minutes')

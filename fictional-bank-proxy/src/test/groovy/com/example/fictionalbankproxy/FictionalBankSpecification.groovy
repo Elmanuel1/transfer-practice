@@ -29,7 +29,7 @@ abstract class FictionalBankSpecification extends Specification {
     JdbcClient jdbc = JdbcClient.create(BankDatabase.dataSource())
 
     /** A send can reach the bank for 7 seconds here: 5 until it starts, and the two limits of the call. Then the 3 minutes begin. */
-    static final String TRUSTED_AFTER = '3 minutes 7 seconds'
+    static final String NOT_FOUND_COUNTS_AFTER = '3 minutes 7 seconds'
 
     static final List<String> PRIVATE = ['Alice', 'Main Street', '100001', 'Bob', '0123456789', 'Rent of', FictionalBank.KEY, FictionalBank.WEBHOOK_KEY]
 

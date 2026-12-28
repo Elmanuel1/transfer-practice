@@ -49,7 +49,7 @@ class BreakerSpec extends FictionalBankSpecification {
 
         when:
         bank.isDown = false
-        [id, *older, atTheBank, *others].each { timePasses(TRUSTED_AFTER, it) }
+        [id, *older, atTheBank, *others].each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
 
         then:
         soon.eventually {

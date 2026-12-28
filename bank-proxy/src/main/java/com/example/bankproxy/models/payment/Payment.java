@@ -62,7 +62,7 @@ public sealed interface Payment {
 
         private static InProgress sent(
                 PaymentOrder order, SendCount count, @Nullable CancellationRequest cancellation, RetryPolicy policy) {
-            return new InProgress(order, count, cancellation, NextCall.findStatus(policy.trustedFrom(count)));
+            return new InProgress(order, count, cancellation, NextCall.findStatus(policy.notFoundCountsFrom(count)));
         }
 
         static InProgress withRequest(PaymentOrder order, SendCount count, CancellationRequest request, Instant now) {

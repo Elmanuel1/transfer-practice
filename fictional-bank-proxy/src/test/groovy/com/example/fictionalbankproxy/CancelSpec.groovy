@@ -134,7 +134,7 @@ class CancelSpec extends FictionalBankSpecification {
         row().status == 'IN_PROGRESS'
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(0, 4)
@@ -154,7 +154,7 @@ class CancelSpec extends FictionalBankSpecification {
         errors().size() == 1
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(0, 3)
@@ -303,7 +303,7 @@ class CancelSpec extends FictionalBankSpecification {
         request().subMap('status', 'answer', 'answer_reason_code') == [status: 'PENDING', answer: 'RJCR', answer_reason_code: 'NOOR']
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(1, 2)
@@ -380,7 +380,7 @@ class CancelSpec extends FictionalBankSpecification {
 
         when:
         bank.payments.remove(id)
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(2, 2)
@@ -423,7 +423,7 @@ class CancelSpec extends FictionalBankSpecification {
         def open = new CountDownLatch(1)
         inProgress()
         bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
 
         when:
@@ -490,10 +490,10 @@ class CancelSpec extends FictionalBankSpecification {
         app.calls.send(payment(id))
         settled(1, 0)
         [2, 3].each {
-            timePasses(TRUSTED_AFTER)
+            timePasses(NOT_FOUND_COUNTS_AFTER)
             settled(it, it - 1)
         }
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         settled(3, 4)
 
         when:
