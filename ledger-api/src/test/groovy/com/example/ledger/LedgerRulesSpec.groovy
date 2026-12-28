@@ -130,7 +130,7 @@ class LedgerRulesSpec extends Specification {
         where:
         what                             | named         | request
         'anything to do'                 | 'request'     | record(send()).toBuilder().clearRequest().build()
-        'a receiver'                     | 'send'        | record(send().clearReceiver())
+        'a receiver'                     | 'send.receiver' | record(send().clearReceiver().clearPayingBank())
         'a bank for someone outside'     | 'paying_bank' | record(send().clearPayingBank())
         'someone outside for its bank'   | 'paying_bank' | record(send().setReceiverAccountId('acc_2'))
         'a product'                      | 'product'     | record(send()).toBuilder().clearProduct().build()
