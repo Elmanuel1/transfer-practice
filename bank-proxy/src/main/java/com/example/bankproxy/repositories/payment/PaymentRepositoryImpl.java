@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.CancellationRow;
+import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -73,13 +75,46 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx, Duration dueFor) {
-        return findNext(true, dueFor).map(row -> row.with(null, Payment.Pending.class));
+    public Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor) {
+        return jdbc.sql(
+                        """
+                        SELECT *, CURRENT_TIMESTAMP AS now
+                        FROM payments
+                        WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP - CAST(:dueFor AS INTERVAL)
+                          AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
+                        ORDER BY next_call_at
+                        LIMIT 1
+                        FOR UPDATE SKIP LOCKED
+                        """)
+                .param("dueFor", dueFor.toString())
+                .query(LOCKED)
+                .optional()
+                .map(row -> row.with(null, Payment.Pending.class));
     }
 
+    // MATERIALIZED: the row is picked once, before the update.
     @Override
-    public Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx) {
-        return findNext(false, Duration.ZERO).map(row -> row.with(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class));
+    public Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor) {
+        return jdbc.sql(
+                        """
+                        WITH next AS MATERIALIZED (
+                            SELECT id
+                            FROM payments
+                            WHERE next_call <> 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
+                              AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
+                            ORDER BY next_call_at
+                            LIMIT 1
+                            FOR UPDATE SKIP LOCKED)
+                        UPDATE payments SET claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
+                        FROM next
+                        WHERE payments.id = next.id
+                        RETURNING payments.*, CURRENT_TIMESTAMP AS now
+                        """)
+                .param("claimFor", claimFor.toString())
+                .query(LOCKED)
+                .optional()
+                .map(row -> row.with(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class))
+                .map(locked -> new ClaimedPayment<>(locked.payment(), locked.now(), Objects.requireNonNull(locked.claimedUntil())));
     }
 
     @Override
@@ -156,23 +191,6 @@ class PaymentRepositoryImpl implements PaymentRepository {
                         .param("reasonCode", reasonCode)
                         .update()
                 == 1;
-    }
-
-    private Optional<LockedRow> findNext(boolean toSend, Duration dueFor) {
-        return jdbc.sql(
-                        """
-                        SELECT *, CURRENT_TIMESTAMP AS now
-                        FROM payments
-                        WHERE (next_call = 'SEND') = :toSend AND next_call_at <= CURRENT_TIMESTAMP - CAST(:dueFor AS INTERVAL)
-                          AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
-                        ORDER BY next_call_at
-                        LIMIT 1
-                        FOR UPDATE SKIP LOCKED
-                        """)
-                .param("toSend", toSend)
-                .param("dueFor", dueFor.toString())
-                .query(LOCKED)
-                .optional();
     }
 
     private record LockedRow(PaymentRow payment, Instant now) {

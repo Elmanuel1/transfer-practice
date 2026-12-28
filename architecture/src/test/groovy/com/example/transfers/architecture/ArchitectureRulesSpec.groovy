@@ -142,7 +142,7 @@ class ArchitectureRulesSpec extends Specification {
                     .as('Services do not build or set jOOQ records; mappers do'),
 
             methods().that().areDeclaredInClassesThat(REPOSITORY).and().arePublic()
-                    .and().haveNameMatching('(insert|update|upsert|save|delete).*|.*ForUpdate')
+                    .and().haveNameMatching('(insert|update|upsert|save|delete).*|.*(ForUpdate|SkipLocked)')
                     .and().haveFullNameNotMatching(WRITES_ALONE)
                     .should(takeAnOpenTransaction())
                     .as('A repository method that locks or writes takes the open DbTransaction, except the inserts of a quote and of exchange rates'),

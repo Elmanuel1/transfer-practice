@@ -101,7 +101,7 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public Optional<SavedSend> saveNextSend() {
-        return bank.takeWork(() -> database.commit(tx -> payments.findNextToSendForUpdate(tx, Duration.ZERO)
+        return bank.takeWork(() -> database.commit(tx -> payments.findNextToSendSkipLocked(tx, Duration.ZERO)
                         .map(locked -> claim(tx, locked, locked.payment().toInProgress(locked.now(), policy))))
                 .map(SavedSend::new));
     }
@@ -110,7 +110,7 @@ class PaymentServiceImpl implements PaymentService {
     public boolean stopNextUnsent() {
         return bank.isDown()
                 && database.inTransaction((DbTransaction tx) -> {
-                    Optional<LockedPayment<Payment.Pending>> next = payments.findNextToSendForUpdate(tx, stopUnsentAfter);
+                    Optional<LockedPayment<Payment.Pending>> next = payments.findNextToSendSkipLocked(tx, stopUnsentAfter);
                     next.ifPresent(locked -> {
                         PaymentId id = locked.payment().order().id();
                         paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id);
@@ -123,8 +123,7 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public Optional<ClaimedPayment<Payment.Open>> claimNextQuestion() {
-        return bank.takeWork(() -> database.inTransaction((DbTransaction tx) ->
-                payments.findNextToAskForUpdate(tx).map(locked -> claim(tx, locked, locked.payment()))));
+        return bank.takeWork(() -> database.inTransaction((DbTransaction tx) -> payments.updateNextToAskSkipLocked(tx, claimFor)));
     }
 
     @Override
