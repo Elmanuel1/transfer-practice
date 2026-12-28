@@ -2,6 +2,8 @@
 // number is never used again, and a field is never removed or changed.
 //
 // The rules next to the fields of a request are checked before anything else. A request that breaks one is not accepted.
+//
+// The long pattern of a text refuses what is only white space, as Java's Character.isWhitespace has it. The public API does the same.
 
 syntax = "proto3";
 
@@ -216,11 +218,11 @@ message Send {
 
 message OutsideAccount {
   string name = 1 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   string bank = 2 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   string account_number = 3 [(buf.validate.field).string.pattern = "^[A-Za-z0-9]{1,34}$"];

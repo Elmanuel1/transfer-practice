@@ -4,4 +4,9 @@ dependencies {
     // For the checks.
     implementation libs.grpc.stub
     implementation libs.protovalidate
+    constraints {
+        implementation(libs.guava) {
+            because 'gRPC brings 33.6.0, which has CVE-2026-102554'
+        }
+    }
 }

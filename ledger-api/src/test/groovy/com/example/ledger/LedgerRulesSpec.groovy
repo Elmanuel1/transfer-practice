@@ -75,6 +75,41 @@ class LedgerRulesSpec extends Specification {
         'receiver_outside.account_number' | '1' * 35
     }
 
+    def "the value '#value' in #field of a payment inside is refused"() {
+        given:
+        def pay = Pay.newBuilder().setSenderAccountId('acc_1').setSentAmount('40').setFee('0').setSenderCurrency('USD')
+                .setReceiverAccountId('acc_2').setReceivedAmount('40').setReceiverCurrency('USD')
+        def request = RecordRequest.newBuilder().setProduct('TRANSFER').setClientId('tr_1')
+
+        expect:
+        validator.findProblem(request.setPay(pay).build()).empty
+        validator.findProblem(request.setPay(pay.setField(Pay.descriptor.findFieldByName(field), value)).build()).orElseThrow().startsWith("pay.$field ")
+
+        where:
+        field                 | value
+        'sender_account_id'   | 'Bob Smith'
+        'sent_amount'         | '0'
+        'fee'                 | '-1'
+        'receiver_account_id' | 'Bob Smith'
+        'received_amount'     | '0'
+    }
+
+    def "a payment inside names its receiver by an id"() {
+        expect:
+        validator.findProblem(record(send().clearPayingBank().setReceiverAccountId('acc_2'))).empty
+        validator.findProblem(record(send().clearPayingBank().setReceiverAccountId('Bob Smith'))).orElseThrow().startsWith('send.receiver_account_id ')
+    }
+
+    def "a text of only white space is refused, as in the public API"() {
+        given:
+        def whiteSpace = (1..0xFFFF).findAll { Character.isWhitespace(it) }.collect { Character.toString(it) }
+
+        expect:
+        whiteSpace.size() > 20
+        whiteSpace.every { blank -> ['name', 'bank'].every { isRefused(it, blank) } }
+        !isRefused('name', '\u3000Bob\u3000')
+    }
+
     def "a request without #what is refused"() {
         expect:
         validator.findProblem(request).orElseThrow().contains(named)
@@ -123,6 +158,12 @@ class LedgerRulesSpec extends Specification {
         def banks = rules.findAll { it.key.name in ['paying_bank', 'paid_by_bank'] }
         banks.size() == 2
         banks.values().every { it == Bank.values()*.name() }
+    }
+
+    private boolean isRefused(String field, String value) {
+        def payment = send()
+        payment.receiverOutsideBuilder.setField(OutsideAccount.descriptor.findFieldByName(field), value)
+        validator.findProblem(record(payment)).present
     }
 
     private static Send.Builder send() {

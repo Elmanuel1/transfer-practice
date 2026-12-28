@@ -1,5 +1,6 @@
 package com.example.ledger.apis.ledger;
 
+import build.buf.validate.ValidateProto;
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.generated.RecordRequest;
@@ -13,8 +14,13 @@ final class AnswerLog {
 
     static final String TRANSFER_ID = "transfer_id";
 
-    // The same form is in ledger.proto.
-    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_:-]{1,64}");
+    // The rule of ledger.proto.
+    private static final Pattern ID = Pattern.compile(RecordRequest.getDescriptor()
+            .findFieldByNumber(RecordRequest.CLIENT_ID_FIELD_NUMBER)
+            .getOptions()
+            .getExtension(ValidateProto.field)
+            .getString()
+            .getPattern());
 
     private AnswerLog() {}
 

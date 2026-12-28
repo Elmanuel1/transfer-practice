@@ -58,7 +58,7 @@ final class LedgerRequestMapper {
 
     static Amount toAmount(String value, Currency currency) {
         try {
-            return new Amount(currency.exact(new BigDecimal(value)), currency);
+            return new Amount(new BigDecimal(value), currency);
         } catch (TooManyDecimalsException wrong) {
             throw new InvalidLedgerRequestException(Field.AMOUNT, value, wrong);
         }

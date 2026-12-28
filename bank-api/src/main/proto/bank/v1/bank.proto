@@ -2,6 +2,8 @@
 // field number is never used again, and a field is never removed or changed.
 //
 // The rules next to the fields of a request are checked before the call. A request that breaks one is not accepted.
+//
+// The long pattern of a text refuses what is only white space, as Java's Character.isWhitespace has it. The public API does the same.
 
 syntax = "proto3";
 
@@ -125,19 +127,19 @@ message Money {
 message Sender {
   string account_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   string name = 2 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   string street = 3 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   string postcode = 4 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 16
   }];
   string town = 5 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   // An ISO 3166 code, such as NG.
@@ -146,7 +148,7 @@ message Sender {
 
 message Receiver {
   string name = 1 [(buf.validate.field).string = {
-    pattern: "^[^\\x00]*[^\\s\\x00][^\\x00]*$"
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
     max_len: 140
   }];
   // A BIC.

@@ -53,6 +53,24 @@ class BankRulesSpec extends Specification {
         request << [SendRequest, CancelRequest, RequestCancellationRequest, ConfirmReturnRequest]*.defaultInstance
     }
 
+    def "a cancellation without an amount is refused"() {
+        expect:
+        validator.findProblem(request).orElseThrow().startsWith('amount ')
+
+        where:
+        request << [CancelRequest.newBuilder().setPaymentId('tr_1').build(), RequestCancellationRequest.newBuilder().setPaymentId('tr_1').build()]
+    }
+
+    def "a text of only white space is refused, as in the public API"() {
+        given:
+        def whiteSpace = (1..0xFFFF).findAll { Character.isWhitespace(it) }.collect { Character.toString(it) }
+
+        expect:
+        whiteSpace.size() > 20
+        whiteSpace.every { blank -> ['name', 'street', 'postcode', 'town'].every { isRefused('sender', it, blank) } && isRefused('receiver', 'name', blank) }
+        !isRefused('receiver', 'name', '\u3000Bob\u3000')
+    }
+
     def "a call to find #count payments is #result"() {
         expect:
         validator.findProblem(FindRequest.newBuilder().addAllPaymentIds((0..<count)*.toString()).build()).empty == (result == 'allowed')
@@ -67,6 +85,13 @@ class BankRulesSpec extends Specification {
     def "the rules know every currency that we have, and no other"() {
         expect:
         Money.descriptor.findFieldByName('currency').options.getExtension(ValidateProto.field).string.inList == Currency.values()*.name()
+    }
+
+    private boolean isRefused(String party, String field, String value) {
+        def payment = payment()
+        def person = payment.getFieldBuilder(SendRequest.descriptor.findFieldByName(party))
+        person.setField(person.descriptorForType.findFieldByName(field), value)
+        validator.findProblem(payment.build()).present
     }
 
     private static SendRequest.Builder payment() {
