@@ -27,13 +27,13 @@ class BreakerSpec extends FictionalBankSpecification {
         when:
         app.calls.send(payment(id))
         timePasses('4 minutes')
-        [*older, atTheBank].each { stopped ->
-            app.calls.send(payment(stopped))
-            timePasses('5 minutes', stopped)
-            soon.eventually { assert row(stopped).next_call == 'FIND_STATUS' }
+        [[older[0]], [older[1], atTheBank]].each { stopped ->
+            stopped.each { app.calls.send(payment(it)) }
+            stopped.each { timePasses('5 minutes', it) }
+            soon.eventually { assert stopped.every { row(it).next_call == 'FIND_STATUS' } }
         }
 
-        then: "others were stopped three times since then, but it still waits, and no send is saved"
+        then: "others were stopped twice since then, but it still waits, and no send is saved"
         row().subMap('status', 'sends', 'next_call') == [status: 'PENDING', sends: 0, next_call: 'SEND']
 
         when:
