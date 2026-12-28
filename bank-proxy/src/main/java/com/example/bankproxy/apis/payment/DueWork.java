@@ -25,7 +25,7 @@ class DueWork<T> implements Runnable {
     private final Semaphore free;
     // Only one thread looks for work, so a busy moment leaves the other database connections to the callers and the answers.
     private final ReentrantLock taking = new ReentrantLock();
-    private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     DueWork(String name, int limit, Supplier<Optional<T>> take, Consumer<T> work) {
         this.name = name;
@@ -39,7 +39,7 @@ class DueWork<T> implements Runnable {
             return;
         }
         try {
-            threads.execute(this);
+            executor.execute(this);
         } catch (RejectedExecutionException stopped) {
             log.debug("The app stops, so it takes no more {}", name);
         }
@@ -65,7 +65,7 @@ class DueWork<T> implements Runnable {
     private Optional<T> takeNext() {
         taking.lock();
         try {
-            return threads.isShutdown() ? Optional.empty() : take.get();
+            return executor.isShutdown() ? Optional.empty() : take.get();
         } finally {
             taking.unlock();
         }
@@ -73,12 +73,12 @@ class DueWork<T> implements Runnable {
 
     /** A thread that is just looking for work still does what it finds. */
     void takeNoMore() {
-        threads.shutdown();
+        executor.shutdown();
     }
 
     /** Lets the open calls end, with what they save. */
     void awaitOpenCalls(Duration longest) throws InterruptedException {
-        if (!threads.awaitTermination(longest.toMillis(), TimeUnit.MILLISECONDS)) {
+        if (!executor.awaitTermination(longest.toMillis(), TimeUnit.MILLISECONDS)) {
             log.warn("The app stops with open {}. The bank is asked about them later", name);
         }
     }
