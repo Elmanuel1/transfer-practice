@@ -135,9 +135,9 @@ class DatabaseDownSpec extends Specification {
         '//127.0.0.1:1/ledger?PGHOST=x:not-for-the-log@host' | 2           || 'cannot read the URL'
         '//127.0.0.1:1/ledger:not-for-the-log?@ledger'       | 2           || 'cannot read the URL'
         '//127.0.0.1:54x2/ledger'                            | 2           || 'cannot read the URL'
-        '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || 'changes settings'
-        '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || 'changes settings'
-        '//127.0.0.1:1/ledger?options=-c%20work_mem=64MB'    | 2           || 'changes settings'
+        '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || '[socketTimeout]'
+        '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || '[logServerErrorDetail]'
+        '//127.0.0.1:1/ledger?options=-c%20work_mem=64MB'    | 2           || '[options]'
         '//127.0.0.1:1/ledger'                               | 5           || 'posted-reads must be lower'
     }
 }

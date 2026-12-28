@@ -21,6 +21,7 @@ dependencies {
     testImplementation project(':bank-proxy')
     testImplementation project(':fictional-bank-proxy')
     testImplementation libs.archunit
+    testImplementation libs.pmd.java
 }
 
 // The rules run once for each base package. Each run names some classes that it must find, so it cannot pass on nothing.
@@ -28,6 +29,8 @@ test {
     systemProperty 'architecture.basePackage', basePackage
     systemProperty 'architecture.expectedClasses',
             'models.transfer.Transfer,TransferServiceApplication,SchedulerApplication,ExchangeRatesApplication,config.Metrics'
+    // For RepeatedCodeSpec, which reads the source files of all modules.
+    inputs.files(rootProject.fileTree(rootDir) { include '*/src/main/java/**/*.java' })
 }
 
 def checkRules = { String name, String app, String rootPackage, String expectedClasses ->
@@ -37,6 +40,7 @@ def checkRules = { String name, String app, String rootPackage, String expectedC
         testClassesDirs = sourceSets.test.output.classesDirs
         classpath = sourceSets.test.runtimeClasspath
         useJUnitPlatform()
+        exclude '**/RepeatedCodeSpec*'
         systemProperty 'architecture.basePackage', rootPackage
         systemProperty 'architecture.expectedClasses', expectedClasses
     }
