@@ -70,6 +70,7 @@ class LedgerRulesSpec extends Specification {
         'receiver_outside.name'           | EURO_NOTE * 141
         'receiver_outside.name'           | 'Bob\0'
         'receiver_outside.bank'           | ''
+        'receiver_outside.bank'           | 'b' * 141
         'receiver_outside.account_number' | ''
         'receiver_outside.account_number' | 'GB29 NWBK'
         'receiver_outside.account_number' | '1' * 35
@@ -89,9 +90,21 @@ class LedgerRulesSpec extends Specification {
         field                 | value
         'sender_account_id'   | 'Bob Smith'
         'sent_amount'         | '0'
+        'sent_amount'         | '1E+9'
         'fee'                 | '-1'
         'receiver_account_id' | 'Bob Smith'
         'received_amount'     | '0'
+        'received_amount'     | '1E+9'
+    }
+
+    def "a delivery needs an amount without an exponent"() {
+        given:
+        def deliver = Deliver.newBuilder().setReceivedAmount('40').setReceiverCurrency('USD')
+        def request = RecordRequest.newBuilder().setProduct('TRANSFER').setClientId('tr_1')
+
+        expect:
+        validator.findProblem(request.setDeliver(deliver).build()).empty
+        validator.findProblem(request.setDeliver(deliver.setReceivedAmount('1E+9')).build()).orElseThrow().startsWith('deliver.received_amount ')
     }
 
     def "a payment inside names its receiver by an id"() {

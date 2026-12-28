@@ -41,6 +41,9 @@ class BankRulesSpec extends Specification {
         'receiver'                | { it.clearReceiver() }
         'message'                 | { it.message = 'm' * 141 }
         'message'                 | { it.message = 'a\0' }
+        'sender.name'             | { it.senderBuilder.name = 'n' * 141 }
+        'sender.town'             | { it.senderBuilder.town = 't' * 141 }
+        'receiver.name'           | { it.receiverBuilder.name = 'n' * 141 }
         'receiver.bank'           | { it.receiverBuilder.bank = 'ABCDUS3' }
         'sender.country'          | { it.senderBuilder.country = 'ng' }
     }
@@ -53,12 +56,17 @@ class BankRulesSpec extends Specification {
         request << [SendRequest, CancelRequest, RequestCancellationRequest, ConfirmReturnRequest]*.defaultInstance
     }
 
-    def "a cancellation without an amount is refused"() {
+    def "a cancellation needs the id of a payment and an amount"() {
+        given:
+        def amount = Money.newBuilder().setValue('10.50').setCurrency('USD')
+
         expect:
-        validator.findProblem(request).orElseThrow().startsWith('amount ')
+        validator.findProblem(request.setPaymentId('tr_1').build()).orElseThrow().startsWith('amount ')
+        validator.findProblem(request.setAmount(amount).build()).empty
+        validator.findProblem(request.setPaymentId('Bob Smith').build()).orElseThrow().startsWith('payment_id ')
 
         where:
-        request << [CancelRequest.newBuilder().setPaymentId('tr_1').build(), RequestCancellationRequest.newBuilder().setPaymentId('tr_1').build()]
+        request << [CancelRequest, RequestCancellationRequest]*.newBuilder()
     }
 
     def "a text of only white space is refused, as in the public API"() {
