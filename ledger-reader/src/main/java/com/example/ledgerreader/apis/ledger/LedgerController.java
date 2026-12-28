@@ -20,14 +20,14 @@ class LedgerController extends LedgerReaderGrpc.LedgerReaderImplBase {
 
     @Override
     public void findBalances(FindBalancesRequest request, StreamObserver<FindBalancesResponse> response) {
-        response.onNext(ResponseMapper.toBalances(balances.findAll(Require.accountId(request.getAccountId()), request.getWithPostedAmount())));
+        response.onNext(ResponseMapper.toBalances(balances.findAll(RequestMapper.toAccountId(request.getAccountId()), request.getWithPostedAmount())));
         response.onCompleted();
     }
 
     @Override
     public void findEntries(FindEntriesRequest request, StreamObserver<FindEntriesResponse> response) {
         response.onNext(ResponseMapper.toEntries(
-                ledger.findEntriesBefore(Require.accountId(request.getAccountId()), Require.beforeId(request.getBeforeId()))));
+                ledger.findEntriesBefore(RequestMapper.toAccountId(request.getAccountId()), RequestMapper.toBeforeId(request.getBeforeId()))));
         response.onCompleted();
     }
 }

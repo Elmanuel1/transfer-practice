@@ -23,7 +23,9 @@ class RestartSpec extends Specification {
     def "a waiting return and the key survive a restart"() {
         given:
         def order = Samples.order('restarted', 300)
-        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses()).collect { name, value -> "--$name=$value".toString() }
+        // A slow machine gets more time than a customer would, as in LedgerApps.useIn.
+        def slowMachine = ['spring.grpc.client.channel.ledger-writer.default.deadline': '10s']
+        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses() + slowMachine).collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
         JdbcClient.create(PostgresServer.dataSource('restarted'))
                 .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()

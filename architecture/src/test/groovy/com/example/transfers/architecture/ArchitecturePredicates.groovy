@@ -2,11 +2,14 @@ package com.example.transfers.architecture
 
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.JavaConstructorCall
 import com.tngtech.archunit.core.domain.JavaMethod
 import com.tngtech.archunit.core.domain.JavaMethodCall
 import com.tngtech.archunit.core.domain.JavaModifier
 import com.tngtech.archunit.core.domain.properties.CanBeAnnotated
+import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.ArchCondition
 import com.tngtech.archunit.lang.ConditionEvents
 import com.tngtech.archunit.lang.SimpleConditionEvent
@@ -22,8 +25,13 @@ class ArchitecturePredicates {
     static final String BANK_PROXY = 'com.example.bankproxy'
     static final List<String> SHARED_WITH_BANK_PROXY = [BANK_PROXY, 'com.example.bank.generated', DATABASE_PACKAGE,
                                                         'com.example.transfers.exception', 'com.example.transfers.models.currency',
+                                                        'com.example.transfers.apis.request',
                                                         'com.example.transfers.config.Metrics',
                                                         'com.example.transfers.clients.ServiceBreaker', 'com.example.transfers.clients.BreakerConfig']
+    // A shared module has callers in the apps with another base package.
+    static final JavaClasses EVERY_APP = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages('com.example')
     static final List<String> LAYERS = ['apis', 'services', 'repositories', 'models']
     static final List<String> SHARED = ['exception', 'config', 'database', 'clients']
     static final String DSL_CONTEXT = 'org.jooq.DSLContext'
@@ -311,8 +319,8 @@ class ArchitecturePredicates {
         new ArchCondition<JavaMethod>('not be used just once, by their own class') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
-                def callers = method.accessesToSelf
-                if (callers.size() == 1 && callers.first().originOwner == method.owner
+                def callers = EVERY_APP.get(method.owner.name).methods.find { it.fullName == method.fullName }.accessesToSelf
+                if (callers.size() == 1 && callers.first().originOwner.name == method.owner.name
                         && !writtenByTheCompiler(method) && !overridesAParent(method) && method.annotations.empty) {
                     events.add(SimpleConditionEvent.violated(method,
                             "${method.fullName} is only called from ${callers.first().origin.fullName} in ${method.sourceCodeLocation}"))

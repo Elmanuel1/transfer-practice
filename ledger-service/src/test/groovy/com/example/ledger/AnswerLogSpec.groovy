@@ -50,7 +50,8 @@ class AnswerLogSpec extends LedgerSpecification {
         soon.eventually { assert log.about(transfer).size() == 1 }
         with(log.about(transfer).first()) {
             level == Level.WARN
-            throwableProxy.message.contains("AMOUNT '1.234'")
+            throwableProxy.message.contains('AMOUNT')
+            throwableProxy.cause.message.contains('1.234')
             throwableProxy.stackTraceElementProxyArray.length > 0
         }
     }
