@@ -64,8 +64,8 @@ class ArchitectureRulesSpec extends Specification {
             classes().that(SERVICE_NAMED_OR_PLACED).should(liveInItsEntityFolder('services', 'Service'))
                     .as('<Entity>Service lives in services.<entity>'),
 
-            classes().that(REPOSITORY_NAMED_OR_PLACED).should(liveInItsEntityFolder('repositories', 'Repository'))
-                    .as('<Entity>Repository lives in repositories.<entity>'),
+            classes().that(REPOSITORY_NAMED_OR_PLACED).and(not(PART_OF_ANOTHER_ENTITY)).should(liveInItsEntityFolder('repositories', 'Repository'))
+                    .as('<Entity>Repository lives in repositories.<entity>, or without a public interface in the folder of the entity it is part of'),
 
             noClasses().that(CONTROLLER).or(EVENT_CONSUMER)
                     .should().dependOnClassesThat(REPOSITORY)
@@ -93,8 +93,8 @@ class ArchitectureRulesSpec extends Specification {
                     .should().haveNameMatching(CRUD_VERBS)
                     .as('Public repository methods are named find/insert/update/upsert/save/delete/count'),
 
-            classes().that(REPOSITORY).should(notDependOnServicesOrOtherRepositories())
-                    .as('Repositories do not depend on services or other repositories'),
+            classes().that(REPOSITORY).should(notDependOnServicesOrRepositoriesElsewhere())
+                    .as('Repositories do not depend on services, or on repositories of another folder'),
 
             classes().should(notUseAnotherEntitysRepository())
                     .as("An entity folder reaches another entity's data through that entity's service, never its repository"),

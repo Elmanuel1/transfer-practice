@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +30,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
             row.getObject("now", OffsetDateTime.class).toInstant());
 
     private final JdbcClient jdbc;
+    private final CancellationRequestRepository cancellations;
     private final StandbyWait standby;
 
     @Override
@@ -79,7 +79,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx) {
-        return findNext(false, Duration.ZERO).map(row -> row.with(findCancellation(row.payment().id()), Payment.Open.class));
+        return findNext(false, Duration.ZERO).map(row -> row.with(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class));
     }
 
     @Override
@@ -93,7 +93,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 .param("id", id.value())
                 .query(LOCKED)
                 .optional()
-                .map(row -> row.with(findCancellation(id.value()), Payment.class));
+                .map(row -> row.with(cancellations.findByPaymentId(id.value()).orElse(null), Payment.class));
     }
 
     @Override
@@ -107,7 +107,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                         """)
                 .paramSource(PaymentRow.from(payment, claimedUntil))
                 .update();
-        saveCancellation(locked.payment(), payment);
+        cancellations.save(tx, locked.payment(), payment);
     }
 
     @Override
@@ -121,7 +121,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                         """)
                 .paramSource(PaymentRow.from(result, null))
                 .update();
-        saveCancellation(locked.payment(), result);
+        cancellations.save(tx, locked.payment(), result);
     }
 
     @Override
@@ -173,42 +173,6 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 .param("dueFor", dueFor.toString())
                 .query(LOCKED)
                 .optional();
-    }
-
-    // On its own, after the lock: a join would show the request as it was before the wait for the lock.
-    private @Nullable CancellationRequest findCancellation(String paymentId) {
-        return jdbc.sql("SELECT " + CancellationRow.COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = :id")
-                .param("id", paymentId)
-                .query(CANCELLATION)
-                .optional()
-                .map(CancellationRow::toRequest)
-                .orElse(null);
-    }
-
-    private void saveCancellation(Payment before, Payment after) {
-        CancellationRequest request = after.cancellation();
-        if (Objects.equals(before.cancellation(), request)) {
-            return;
-        }
-        if (request == null) {
-            jdbc.sql("DELETE FROM cancellation_requests WHERE payment_id = :id")
-                    .param("id", after.order().id().value())
-                    .update();
-            return;
-        }
-        jdbc.sql(
-                        """
-                        INSERT INTO cancellation_requests (payment_id, requested_by, status, reason_code, answer, answer_reason_code,
-                                                           messages, message_id, requested_at, sent_at, decided_at)
-                        VALUES (:paymentId, :requestedBy, :cancellationStatus, :cancellationReasonCode, :answer, :answerReasonCode,
-                                :messages, :messageId, :requestedAt, :sentAt, :decidedAt)
-                        ON CONFLICT (payment_id) DO UPDATE
-                        SET requested_by = EXCLUDED.requested_by, status = EXCLUDED.status, reason_code = EXCLUDED.reason_code,
-                            answer = EXCLUDED.answer, answer_reason_code = EXCLUDED.answer_reason_code, messages = EXCLUDED.messages,
-                            message_id = EXCLUDED.message_id, sent_at = EXCLUDED.sent_at, decided_at = EXCLUDED.decided_at
-                        """)
-                .paramSource(CancellationRow.from(after.order().id(), request))
-                .update();
     }
 
     private record LockedRow(PaymentRow payment, Instant now) {
