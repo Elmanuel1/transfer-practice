@@ -1,8 +1,13 @@
 package com.example.bankproxy
 
+import com.example.bank.generated.FindReturnsRequest
 import com.example.bank.generated.PaymentStatus
+import com.example.bankproxy.models.message.BankMessage
+import com.example.bankproxy.models.payment.PaymentId
+import com.example.bankproxy.services.payment.PaymentService
 import com.example.transfers.database.PostgresServer
 import io.grpc.Status
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
 import spock.util.concurrent.PollingConditions
 
@@ -13,6 +18,9 @@ import java.util.concurrent.TimeUnit
 class StandbySpec extends ProxySpecification {
 
     static final JdbcClient SERVER = JdbcClient.create(PostgresServer.dataSource())
+
+    @Autowired
+    PaymentService payments
 
     def soon = new PollingConditions(timeout: 5, delay: 0.01)
 
@@ -45,6 +53,32 @@ class StandbySpec extends ProxySpecification {
         'a new payment'            | false  | false
         'a repeated payment'       | true   | false
         'a payment that is found'  | true   | true
+    }
+
+    def "#what waits for the standby, although it saves nothing"() {
+        given:
+        jdbc.sql('INSERT INTO bank_messages (message_id, payment_id, code) VALUES (?, ?, ?)').params(id, id, 'ACSC').update()
+        waitForTheStandby(true)
+
+        when:
+        def call = CompletableFuture.runAsync {
+            repeatsMessage ? payments.receive(new BankMessage(id, new PaymentId(id), 'ACSC', null, null)) : proxy.findReturns(FindReturnsRequest.defaultInstance)
+        }
+
+        then:
+        soon.eventually { assert waiting().size() == 1 }
+        !call.done
+
+        when:
+        waitForTheStandby(false)
+
+        then:
+        call.get(5, TimeUnit.SECONDS) == null
+
+        where:
+        what                                   | repeatsMessage
+        'the list of the money that came back' | false
+        'a message that the bank sends twice'  | true
     }
 
     def "when the wait for the standby ends early by #how, the caller is told to try again, and the repeat waits too"() {
