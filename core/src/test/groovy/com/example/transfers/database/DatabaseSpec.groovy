@@ -27,28 +27,30 @@ class DatabaseSpec extends Specification {
         steps == ['work', 'commit', 'first', 'second']
     }
 
-    def "when #what fails, nothing that waits for the commit runs"() {
-        given:
-        def manager = Stub(PlatformTransactionManager) {
-            getTransaction(_) >> new SimpleTransactionStatus()
-            commit(_) >> { throw new TransactionSystemException('no commit') }
-        }
-
+    def "when the work fails, nothing that waits for the commit runs"() {
         when:
-        new Database(manager).inTransaction({ tx ->
+        new Database(transactions).inTransaction({ tx ->
             tx.afterCommit { steps << 'too early' }
-            if (what == 'the work') {
-                throw new IllegalStateException()
-            }
+            throw new IllegalStateException()
         } as Consumer<DbTransaction>)
 
         then:
-        thrown(failure)
-        steps.empty
+        thrown(IllegalStateException)
+        steps == ['rollback']
+    }
 
-        where:
-        what         | failure
-        'the work'   | IllegalStateException
-        'the commit' | TransactionSystemException
+    def "a commit that ends with an error can be saved, so what waits for it runs"() {
+        given:
+        def manager = Stub(PlatformTransactionManager) {
+            getTransaction(_) >> new SimpleTransactionStatus()
+            commit(_) >> { throw new TransactionSystemException('no answer') }
+        }
+
+        when:
+        new Database(manager).inTransaction({ tx -> tx.afterCommit { steps << 'told' } } as Consumer<DbTransaction>)
+
+        then:
+        thrown(TransactionSystemException)
+        steps == ['told']
     }
 }

@@ -467,9 +467,11 @@ class CancelSpec extends FictionalBankSpecification {
             }
         }
 
-        when: "the app sends them in this order, and the customers cancel from the other end"
-        jdbc.sql("UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id")
-                .param(ids as String[]).update()
+        when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
+        jdbc.sql("""
+                UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' + CASE WHEN position > 180 THEN INTERVAL '1 hour' ELSE INTERVAL '0' END
+                FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id""").param(ids as String[]).update()
+        soon.eventually { assert row(ids.first()).sends == 1 }
         ids.reverse().collect { each -> Thread.startVirtualThread { app.calls.requestCancellation(cancellation('10.50', each)) } }*.join()
 
         then:
@@ -481,8 +483,9 @@ class CancelSpec extends FictionalBankSpecification {
         def wrong = ids.findAll { each -> bank.taken.count { it == each } != (saved[each] == 'PAID' ? 1 : 0) }
         wrong.empty
 
-        and: "each side came first some of the time, so they did meet"
-        saved.values().toSet().size() == 2
+        and: "each side came first for some, so they met in between"
+        saved[ids.first()] == 'PAID'
+        saved[ids.last()] == 'CANCELLED'
     }
 
     def "a request that comes while the bank is asked for the status goes out after the answer"() {

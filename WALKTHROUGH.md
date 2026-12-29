@@ -195,7 +195,8 @@ architecture test makes sure that a new repository method that locks or writes t
 from keeping the object after its block ends, as Rust would, so it must not be stored in a field.
 
 **When is a change logged?**
-After it is saved. A block gives the log line to `tx.afterCommit`, so the log and the counters never tell of a change that was rolled back.
+After the commit. A block gives the log line to `tx.afterCommit`, and it never runs when the work in the block failed. It does run when the commit ends with an error,
+because the change can be saved all the same. A repeat then finds it saved and logs nothing, so an error for a person would be lost.
 
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such

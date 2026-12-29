@@ -30,9 +30,15 @@ public class Database {
             throw new OpenTransactionException();
         }
         DbTransaction tx = new DbTransaction();
-        T result = transactions.execute(status -> work.apply(tx));
-        tx.committed();
-        return result;
+        try {
+            return transactions.execute(status -> {
+                T result = work.apply(tx);
+                tx.workDone();
+                return result;
+            });
+        } finally {
+            tx.runAfterCommit();
+        }
     }
 
     /** For a value that must not be used before it is saved. Empty when the work has nothing to save. */
