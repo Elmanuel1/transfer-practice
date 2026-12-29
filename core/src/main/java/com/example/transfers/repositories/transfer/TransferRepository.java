@@ -15,7 +15,7 @@ public interface TransferRepository {
 
     Optional<Transfer> findByQuoteId(DbTransaction tx, String quoteId);
 
-    /** Saves nothing when the quote has a transfer. While another transaction saves one, it waits for the end of that. */
+    /** Saves nothing when the quote has a transfer, and waits while another transaction saves one. */
     boolean insert(DbTransaction tx, Transfer transfer);
 
     /** Saves the state and the price that was used. The quote never changes. */

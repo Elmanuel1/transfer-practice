@@ -8,7 +8,7 @@ import java.util.Optional;
 /** Part of a payment, so only {@link PaymentRepository} uses it. */
 interface CancellationRequestRepository {
 
-    /** Read on its own, after the payment is locked: a join would show the request as it was before the wait for the lock. */
+    /** Reads the request after the payment is locked, because a join would show it as it was before the wait for the lock. */
     Optional<CancellationRequest> findByPaymentId(String paymentId);
 
     /** Does nothing when the request of the payment did not change. */

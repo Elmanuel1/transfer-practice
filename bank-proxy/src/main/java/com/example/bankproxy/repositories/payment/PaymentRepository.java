@@ -27,7 +27,7 @@ public interface PaymentRepository {
     /** One that is due to be sent for at least this long, and that nobody else has locked. It never has a cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
-    /** Picks and claims, in one statement, one that the bank is due to be asked about and that nobody else has locked or claimed. */
+    /** Picks and claims, in one statement, one that the bank is due to be asked about and that no other instance has locked or claimed. */
     Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor);
 
     LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id);
