@@ -13,6 +13,7 @@ on:
   push:
     paths:
       - 'load/**'
+      - 'ledger-api/src/main/proto/**'
       - '.github/workflows/load-test.yml'
 
 permissions:

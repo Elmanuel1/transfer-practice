@@ -16,7 +16,7 @@ export const options = { scenarios };
 
 const connect = (port) => {
   const client = new grpc.Client();
-  client.load(['/proto'], 'ledger/v1/ledger.proto');
+  client.load(['/proto', '/imported-proto'], 'ledger/v1/ledger.proto');
   return { client, port, connected: false };
 };
 const writers = [connect(9190), connect(9191)];
