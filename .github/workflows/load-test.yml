@@ -28,11 +28,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [run.sh, lost_database.sh]
+        test: [try.sh]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -45,6 +47,7 @@ jobs:
       - name: Run the ledger under load, and break things
         run: load/${{ matrix.test }}
         env:
+          OLD: 240741058c948877d9b1b43c11cee5f7482ff62c
           CALLERS: ${{ inputs.callers || '200' }}
           DURATION: ${{ inputs.duration || '20s' }}
 
