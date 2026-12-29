@@ -240,6 +240,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         settled(1, 0)
+        ProxyApp.awaitIdle()
         log.list.findAll { it.level == Level.WARN }*.formattedMessage ==
                 ["The bank answered with HTTP status $code about payment $id, and not what became of it".toString()]
 

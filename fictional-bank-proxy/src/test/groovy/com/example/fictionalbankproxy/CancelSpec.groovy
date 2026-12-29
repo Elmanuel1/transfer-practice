@@ -7,11 +7,18 @@ import com.example.bank.generated.Money
 import com.example.bank.generated.Payment
 import com.example.bank.generated.PaymentStatus
 import com.example.bank.generated.RequestCancellationRequest
+import com.example.bankproxy.BankDatabase
+import com.example.fictionalbank.FictionalBank
+import com.sun.net.httpserver.HttpExchange
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
 import spock.lang.AutoCleanup
 import spock.lang.Shared
+import spock.util.concurrent.PollingConditions
 
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 
 import static com.example.fictionalbank.FictionalBank.after
@@ -416,6 +423,66 @@ class CancelSpec extends FictionalBankSpecification {
         result | saved       | questions | requests | cancellation
         'PDNG' | 'CANCELLED' | 1         | 1        | 'ACCEPTED'
         'ACSC' | 'PAID'      | 0         | 0        | 'REJECTED'
+    }
+
+    def "a request that comes while an instance saves its send waits for that, and keeps the send"() {
+        given:
+        saveUnsent()
+        def other = BankDatabase.dataSource().connection
+        other.autoCommit = false
+
+        def instance = JdbcClient.create(new SingleConnectionDataSource(other, true))
+
+        when: "the other instance has picked the payment"
+        instance.sql('SELECT id FROM payments WHERE id = ? FOR NO KEY UPDATE').param(id).query(String).single()
+        def request = CompletableFuture.supplyAsync { requestCancellation() }
+        soon.eventually {
+            assert jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND usename = ?").param(BankDatabase.APP).query(Integer).single() == 1
+        }
+
+        and: "saves that it sends it"
+        instance.sql("""
+                UPDATE payments SET status = 'IN_PROGRESS', sends = 1, first_sent_at = now(), last_sent_at = now(), next_call = 'FIND_STATUS',
+                    next_call_at = now() + INTERVAL '187 seconds', claimed_until = now() + INTERVAL '1 minute' WHERE id = ?""").param(id).update()
+        other.commit()
+
+        then:
+        request.get().status == PaymentStatus.PAYMENT_STATUS_IN_PROGRESS
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+        row().claimed_until != null
+
+        cleanup:
+        other?.close()
+    }
+
+    def "of many payments that are sent and cancelled at the same moment, each is paid once or never reaches the bank"() {
+        given:
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each {
+            saveUnsent(it)
+            // Until it has the payment, this bank says that it does not have it, as a real one would.
+            bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
+                sleep(200)
+                takes('ACSC')(slow, call, paymentId)
+            }
+        }
+
+        when: "the app sends them in this order, and the customers cancel from the other end"
+        jdbc.sql("UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id")
+                .param(ids as String[]).update()
+        ids.reverse().collect { each -> Thread.startVirtualThread { app.calls.requestCancellation(cancellation('10.50', each)) } }*.join()
+
+        then:
+        def saved = [:]
+        new PollingConditions(timeout: 5, delay: 0.1).eventually {
+            jdbc.sql('SELECT id, status FROM payments WHERE id = ANY (?)').param(ids as String[]).query().listOfRows().each { saved[it.id] = it.status }
+            assert saved.values().every { it in ['PAID', 'CANCELLED'] }
+        }
+        def wrong = ids.findAll { each -> bank.taken.count { it == each } != (saved[each] == 'PAID' ? 1 : 0) }
+        wrong.empty
+
+        and: "each side came first some of the time, so they did meet"
+        saved.values().toSet().size() == 2
     }
 
     def "a request that comes while the bank is asked for the status goes out after the answer"() {

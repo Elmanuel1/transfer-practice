@@ -21,14 +21,16 @@ import org.springframework.stereotype.Repository;
 class BankPaymentRepositoryImpl implements BankPaymentRepository {
 
     private static final RowMapper<Transfer> TRANSFER = new TransferMapper();
-    private static final String FIND_WITH_SENDER = "WITH waiting AS (" + TransferMapper.SELECT
+    private static final String FIND_WITH_SENDER = "SELECT " + TransferMapper.COLUMNS
             + """
-              WHERE t.id = :id AND t.waiting_for IN ('SEND_TO_BANK', 'RESULT'))
-              SELECT waiting.*, u.name AS sender_name, u.street AS sender_street, u.postcode AS sender_postcode,
-                     u.town AS sender_town, u.country AS sender_country
-              FROM waiting
-              JOIN accounts a ON a.id = waiting.account_id
+              , u.name AS sender_name, u.street AS sender_street, u.postcode AS sender_postcode,
+              u.town AS sender_town, u.country AS sender_country
+              """
+            + TransferMapper.TABLES
+            + """
+              JOIN accounts a ON a.id = q.account_id
               JOIN users u ON u.id = a.user_id
+              WHERE t.id = :id AND t.waiting_for IN ('SEND_TO_BANK', 'RESULT')
               """;
 
     private final JdbcClient jdbc;

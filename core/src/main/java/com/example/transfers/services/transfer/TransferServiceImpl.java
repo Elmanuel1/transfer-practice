@@ -49,15 +49,15 @@ class TransferServiceImpl implements TransferService {
     public Transfer create(String quoteId, InstantSource clock) {
         // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
         String id = UUID.randomUUID().toString();
+        Quote quote = quotes.find(quoteId);
+        Transfer created = Transfer.start(id, quote, clock.instant());
         Transfer saved = database.inTransaction(tx -> {
-            // The lock comes first: a second request for this quote waits here, then finds the transfer of the first.
-            Quote quote = quotes.findForUpdate(tx, quoteId);
-            return transfers.findByQuoteId(quoteId).orElseGet(() -> {
-                // The wait for the lock counts too. A copy of this request may have been told that the quote has expired.
-                Transfer first = Transfer.start(id, quote, clock.instant());
-                transfers.insert(tx, first);
-                return first;
-            });
+            if (!transfers.insert(tx, created)) {
+                return transfers.findByQuoteId(tx, quoteId).orElseThrow();
+            }
+            // The insert waits for another request for this quote. That one may have been told that the quote has expired.
+            quote.requireNotExpired(clock.instant());
+            return created;
         });
         if (!(saved instanceof FirstRequest first) || !saved.id().equals(id)) {
             return saved;
@@ -92,12 +92,12 @@ class TransferServiceImpl implements TransferService {
             }
             Transfer sent = scheduled.send(rate, now);
             transfers.update(tx, sent);
-            log.atInfo().addKeyValue("transfer_id", id).log(
+            tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", id).log(
                     "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
                     id,
                     nextOf(sent),
                     scheduled.price().exchangeRate(),
-                    rate);
+                    rate));
         });
     }
 
@@ -108,8 +108,8 @@ class TransferServiceImpl implements TransferService {
             Transfer after = transfer.cancel(now);
             if (!after.equals(transfer)) {
                 transfers.update(tx, after);
-                log.atInfo().addKeyValue("transfer_id", id).log(
-                        "The customer cancels transfer {}, which is {}: {}, next is {}", id, transfer.status(), after.cancellation(), nextOf(after));
+                tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", id).log(
+                        "The customer cancels transfer {}, which is {}: {}, next is {}", id, transfer.status(), after.cancellation(), nextOf(after)));
             }
             return after;
         });

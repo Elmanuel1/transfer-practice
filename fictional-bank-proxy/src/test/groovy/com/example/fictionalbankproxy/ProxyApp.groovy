@@ -9,18 +9,23 @@ import io.grpc.ManagedChannelBuilder
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
+import spock.util.concurrent.PollingConditions
+
+import java.util.concurrent.ConcurrentHashMap
 
 /** One instance of the app. The tests start and stop it themselves, because a second one would take payments from the first. */
 class ProxyApp implements AutoCloseable {
 
     final ConfigurableApplicationContext context
     final BankPaymentsGrpc.BankPaymentsBlockingStub calls
+    private static final Set<ProxyApp> RUNNING = ConcurrentHashMap.newKeySet()
     private final ManagedChannel channel
 
     ProxyApp(String bankUrl, Map<String, Object> settings = [:]) {
         context = new SpringApplicationBuilder(FictionalBankProxyApplication).run(arguments(bankUrl, settings) as String[])
         channel = ManagedChannelBuilder.forAddress('127.0.0.1', grpcPort()).usePlaintext().build()
         calls = TestCaller.of(channel)
+        RUNNING << this
     }
 
     /** The bank answers faster here than a real one, so the tests need not wait as long. All other times are those of production. A setting that is null is left out. */
@@ -51,6 +56,16 @@ class ProxyApp implements AutoCloseable {
         context.environment.getProperty('local.server.port', Integer)
     }
 
+    /** The log lines and counters of a change come after it is saved. Once no work is open, they are all there. */
+    static void awaitIdle() {
+        new PollingConditions(timeout: 5, delay: 0.01).eventually {
+            assert RUNNING.every { app ->
+                def calls = app.context.environment.getRequiredProperty('bank-proxy.open-calls', Integer)
+                [app.worker().sends, app.worker().questions].every { it.free.availablePermits() == calls }
+            }
+        }
+    }
+
     /** Shows which work is open, which nothing outside the app can tell. */
     Object worker() {
         context.getBean('paymentWorker')
@@ -58,6 +73,7 @@ class ProxyApp implements AutoCloseable {
 
     @Override
     void close() {
+        RUNNING.remove(this)
         channel.shutdownNow()
         context.close()
     }

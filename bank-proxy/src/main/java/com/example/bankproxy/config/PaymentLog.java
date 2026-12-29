@@ -55,7 +55,7 @@ public class PaymentLog {
         callPerson(id, reason);
     }
 
-    /** What was decided about a payment, before it is saved: its next call says when the last answer came. */
+    /** What was decided about a payment. As it was before, its next call says when the last answer came. */
     public void follow(Payment before, Decision decision, Instant now, RetryPolicy policy) {
         PaymentId id = before.order().id();
         if (decision.payment() instanceof Payment.Final result) {

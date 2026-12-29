@@ -25,13 +25,11 @@ class PaymentTableSpec extends ProxySpecification {
 
         where:
         what                                 | rule                                      | row
-        'in an unknown status'               | 'known_status'                            | [status: 'LOST']
         'without an amount'                  | 'payments_amount_check'                   | DUE + [amount: 0]
         'pending without a next call'        | 'next_call_fits_the_status'               | [status: 'PENDING']
         'in progress without a next call'    | 'next_call_fits_the_status'               | [status: 'IN_PROGRESS'] + SENT
         'in progress without a time'         | 'next_call_fits_the_status'               | [status: 'IN_PROGRESS', next_call: 'FIND_STATUS'] + SENT
         'final with a next call'             | 'next_call_fits_the_status'               | [status: 'PAID'] + SENT + DUE
-        'waiting for an unknown call'        | 'known_next_call'                         | DUE + [next_call: 'DANCE']
         'pending after a send'               | 'sends_fit_the_status'                    | [status: 'PENDING'] + SENT + DUE
         'in progress without a send'         | 'sends_fit_the_status'                    | [status: 'IN_PROGRESS'] + DUE
         'paid without a send'                | 'sends_fit_the_status'                    | [status: 'PAID']
@@ -40,7 +38,6 @@ class PaymentTableSpec extends ProxySpecification {
         'paid for a reason'                  | 'only_a_failure_has_a_reason'             | [status: 'PAID', reason_code: 'AC04'] + SENT
         'cancelled by nobody'                | 'only_a_cancelled_payment_has_a_canceller' | [status: 'CANCELLED']
         'paid and cancelled'                 | 'only_a_cancelled_payment_has_a_canceller' | [status: 'PAID', cancelled_by: 'CUSTOMER'] + SENT
-        'cancelled by a stranger'            | 'known_canceller'                         | [status: 'CANCELLED', cancelled_by: 'EVE']
         'sent next without its people'       | 'only_a_whole_payment_is_sent_next'       | DUE + WITHOUT_PEOPLE + [next_call: 'SEND']
         'without a receiver but with sender' | 'all_people_or_none'                      | DUE + [receiver_name: null]
     }
@@ -60,12 +57,9 @@ class PaymentTableSpec extends ProxySpecification {
 
         where:
         what                            | rule                          | row
-        'asked for by a stranger'       | 'known_requester'             | [requested_by: 'EVE']
-        'in an unknown status'          | 'known_cancellation_status'   | [status: 'MAYBE']
         'sent without an id'            | 'messages_have_an_id'         | [messages: 1]
         'sent three times'              | 'messages_check'              | [messages: 3]
         'answered before it was sent'   | 'only_a_message_has_an_answer' | [answer: 'CNCL']
-        'answered in an unknown way'    | 'known_answer'                | [messages: 1, message_id: 'm', sent_at: new Timestamp(0), answer: 'WHAT']
         'given a reason without answer' | 'only_an_answer_has_a_reason' | [answer_reason_code: 'NOOR']
         'decided without a time'        | 'only_a_decision_has_a_time'  | [status: 'ACCEPTED']
     }

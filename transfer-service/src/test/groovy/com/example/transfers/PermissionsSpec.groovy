@@ -18,9 +18,7 @@ class PermissionsSpec extends ApiSpecification {
         PostgresDatabase.useAs('transfer_service', settings, [
                 'SELECT ON users, accounts, quotes, transfers, exchange_rates',
                 'INSERT ON quotes, transfers',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired

@@ -43,7 +43,7 @@ class TransferServiceSpec extends Specification {
 
     def repository = Mock(TransferRepository)
     def ledger = Mock(LedgerClient)
-    def quotes = Stub(QuoteService) { findForUpdate(*_) >> IN_PROGRESS.quote() }
+    def quotes = Stub(QuoteService) { find(*_) >> IN_PROGRESS.quote() }
     int open = 0
     def transactions = Stub(PlatformTransactionManager) {
         getTransaction(*_) >> { open++; new SimpleTransactionStatus() }
@@ -65,8 +65,7 @@ class TransferServiceSpec extends Specification {
 
         then:
         result == (answer == 'refused' ? InsufficientFundsException : found)
-        1 * repository.findByQuoteId('q') >> Optional.empty()
-        1 * repository.insert(*_) >> { tx, transfer -> assert transfer instanceof FirstRequest.Send }
+        1 * repository.insert(*_) >> { tx, transfer -> transfer instanceof FirstRequest.Send }
         1 * ledger.record(*_) >> new LedgerAnswer.Recorded()
         1 * repository.findByIdForUpdate(*_) >> found
         1 * repository.findById(*_) >> found
@@ -98,7 +97,6 @@ class TransferServiceSpec extends Specification {
         given:
         def duringTheCall = null
         def inserted = false
-        repository.findByQuoteId('q') >> Optional.empty()
         repository.insert(*_) >> { inserted = true }
         repository.findByIdForUpdate(*_) >> IN_PROGRESS
 
@@ -120,8 +118,7 @@ class TransferServiceSpec extends Specification {
 
         then:
         described == (created instanceof FirstRequest.Send ? 'waiting' : [created.status().name(), created.reasonCode()])
-        1 * repository.findByQuoteId('q') >> Optional.empty()
-        1 * repository.insert(*_) >> { tx, transfer -> row = transfer }
+        1 * repository.insert(*_) >> { tx, transfer -> row = transfer; true }
         1 * ledger.record(*_) >> answer
         (0..1) * repository.findByIdForUpdate(*_) >> { row }
         (0..1) * repository.update(*_) >> { tx, transfer -> row = transfer }
@@ -148,7 +145,7 @@ class TransferServiceSpec extends Specification {
         1 * repository.findById('tr') >> waiting
         1 * ledger.record(*_) >> new LedgerAnswer.Refused(reason)
         1 * repository.findByIdForUpdate(*_) >> waiting
-        1 * repository.update(*_) >> { tx, transfer -> saved = transfer }
+        1 * repository.update(*_) >> { tx, transfer -> saved = transfer; true }
         saved == new BankTransfer.Rejected('tr', IN_PROGRESS.quote(), PRICE, code, null)
 
         where:
@@ -299,7 +296,6 @@ class TransferServiceSpec extends Specification {
 
         then:
         created.status() == TransferStatus.IN_PROGRESS
-        1 * repository.findByQuoteId('q') >> Optional.empty()
         1 * repository.insert(_ as DbTransaction, _ as FirstRequest.Send) >> { tx, transfer -> saved = transfer }
         1 * ledger.record(_ as String, _ as LedgerRequest.Send) >> new LedgerAnswer.Recorded()
         1 * repository.findByIdForUpdate(_ as DbTransaction, _ as String) >> { new FirstRequest.Send(saved.sent(), rounded) }

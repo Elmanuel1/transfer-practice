@@ -32,7 +32,6 @@ public sealed interface Transfer
      * it is in transit until the bank reports, and before the payment date until that day.
      */
     static FirstRequest start(String id, Quote quote, Instant now) {
-        quote.requireNotExpired(now);
         if (quote.order().isForLater(now)) {
             return new FirstRequest.Send(new ScheduledTransfer(id, quote), now);
         }

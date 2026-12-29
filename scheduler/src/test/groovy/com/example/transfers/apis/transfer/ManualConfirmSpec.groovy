@@ -327,7 +327,7 @@ class ManualConfirmSpec extends Specification {
         def id = UUID.randomUUID().toString()
         def since = Instant.now().minus(Duration.ofMinutes(minutes)).truncatedTo(ChronoUnit.MICROS)
         def quoteId = quotes.create(UUID.randomUUID().toString(), Samples.order('acc_1', amount, to), Instant.now()).id()
-        database.inTransaction({ tx -> repository.insert(tx, make(id, quotes.findForUpdate(tx, quoteId), since)) } as Consumer<DbTransaction>)
+        database.inTransaction({ tx -> repository.insert(tx, make(id, quotes.find(quoteId), since)) } as Consumer<DbTransaction>)
         id
     }
 

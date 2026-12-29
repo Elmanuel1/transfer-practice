@@ -84,7 +84,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                           AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                         ORDER BY next_call_at
                         LIMIT 1
-                        FOR UPDATE SKIP LOCKED
+                        FOR NO KEY UPDATE SKIP LOCKED
                         """)
                 .param("dueFor", dueFor.toString())
                 .query(LOCKED)
@@ -104,7 +104,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                             ORDER BY next_call_at
                             LIMIT 1
-                            FOR UPDATE SKIP LOCKED)
+                            FOR NO KEY UPDATE SKIP LOCKED)
                         UPDATE payments SET claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
                         FROM next
                         WHERE payments.id = next.id
@@ -124,7 +124,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public Optional<LockedPayment<Payment>> findReportedForUpdate(DbTransaction tx, PaymentId id) {
-        return jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = :id FOR UPDATE")
+        return jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = :id FOR NO KEY UPDATE")
                 .param("id", id.value())
                 .query(LOCKED)
                 .optional()

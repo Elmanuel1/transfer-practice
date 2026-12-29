@@ -93,7 +93,7 @@ class PaymentServiceImpl implements PaymentService {
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
                 follow(tx, locked, new Decision.AskAgain(open), locked.claimedUntil());
-                paymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id());
+                tx.afterCommit(() -> paymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id()));
             }
             return changed;
         });
@@ -113,7 +113,7 @@ class PaymentServiceImpl implements PaymentService {
                     Optional<LockedPayment<Payment.Pending>> next = payments.findNextToSendSkipLocked(tx, stopUnsentAfter);
                     next.ifPresent(locked -> {
                         PaymentId id = locked.payment().order().id();
-                        paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id);
+                        tx.afterCommit(() -> paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id));
                         Payment.Open stopped = locked.payment().requestCancellation(CancelledBy.BANK_UNAVAILABLE, locked.now(), policy);
                         follow(tx, locked, new Decision.AskAgain(stopped), null);
                     });
@@ -170,7 +170,7 @@ class PaymentServiceImpl implements PaymentService {
             String said = contradiction.apply(locked.payment());
             if (said != null) {
                 payments.insertMessage(tx, null, claimed.id(), said);
-                paymentLog.rejectAnswer(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said));
+                tx.afterCommit(() -> paymentLog.rejectAnswer(claimed.id(), "is %s, and the bank says %s".formatted(locked.payment().status(), said)));
             }
             // As long as the claim is ours, nobody else has saved an answer. A customer can have asked for a cancellation.
             Payment.Open open = locked.openFor(claimed);
@@ -179,7 +179,7 @@ class PaymentServiceImpl implements PaymentService {
             }
             Decision decision = decide.apply(open, locked.now());
             if (decision instanceof Decision.SendAgain again) {
-                paymentLog.follow(locked.payment(), again, locked.now(), policy);
+                tx.afterCommit(() -> paymentLog.follow(locked.payment(), again, locked.now(), policy));
                 return Optional.of(claim(tx, locked, again.payment()));
             }
             follow(tx, locked, decision, null);
@@ -193,7 +193,7 @@ class PaymentServiceImpl implements PaymentService {
             case Payment.Open open -> payments.updateOpen(tx, locked, open, claimedUntil);
             case Payment.Pending _ -> throw new IllegalStateException();
         }
-        paymentLog.follow(locked.payment(), decision, locked.now(), policy);
+        tx.afterCommit(() -> paymentLog.follow(locked.payment(), decision, locked.now(), policy));
     }
 
     // The answer waits for the standby in any case, because the bank does not send the message again after it.
@@ -206,21 +206,21 @@ class PaymentServiceImpl implements PaymentService {
             }
             LockedPayment<Payment> locked = payments.findReportedForUpdate(tx, id).orElse(null);
             if (locked == null) {
-                paymentLog.rejectAnswer(id, "is not here, and the bank reports about it");
+                tx.afterCommit(() -> paymentLog.rejectAnswer(id, "is not here, and the bank reports about it"));
                 return;
             }
             // While a call to the bank is open, its claim stays.
             switch (message.decide(locked.payment(), locked.now(), policy)) {
-                case Reaction.Nothing _ -> log.debug("Message {} changes nothing", message.id());
-                case Reaction.CallPerson call -> paymentLog.rejectAnswer(id, call.reason());
+                case Reaction.Nothing _ -> tx.afterCommit(() -> log.debug("Message {} changes nothing", message.id()));
+                case Reaction.CallPerson call -> tx.afterCommit(() -> paymentLog.rejectAnswer(id, call.reason()));
                 case Reaction.Follow next -> follow(tx, locked, next.decision(), locked.claimedUntil());
                 case Reaction.Return back -> {
                     back.decisions().forEach(decision -> follow(tx, locked, decision, null));
                     if (payments.insertReturn(tx, locked, back.reasonCode())) {
-                        paymentLog.info(id).log("The money of payment {} came back", id);
+                        tx.afterCommit(() -> paymentLog.info(id).log("The money of payment {} came back", id));
                         return;
                     }
-                    paymentLog.rejectAnswer(id, "got its money back twice");
+                    tx.afterCommit(() -> paymentLog.rejectAnswer(id, "got its money back twice"));
                 }
             }
         });

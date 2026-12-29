@@ -40,7 +40,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         when:
         inTransaction { tx ->
-            def quote = quotes.findForUpdate(tx, quoteId)
+            def quote = quotes.find(quoteId)
             waiting = make(id, quote, quote.price())
             repository.insert(tx, waiting)
         }

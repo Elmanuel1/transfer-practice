@@ -29,7 +29,10 @@ public class Database {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new OpenTransactionException();
         }
-        return transactions.execute(status -> work.apply(new DbTransaction()));
+        DbTransaction tx = new DbTransaction();
+        T result = transactions.execute(status -> work.apply(tx));
+        tx.committed();
+        return result;
     }
 
     /** For a value that must not be used before it is saved. Empty when the work has nothing to save. */
