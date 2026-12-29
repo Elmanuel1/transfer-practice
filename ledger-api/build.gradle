@@ -29,6 +29,10 @@ protobuf {
     }
     generateProtoTasks {
         all().configureEach { task ->
+            // For the load test: each of its callers would read the proto file with all its imports, which takes seconds.
+            task.generateDescriptorSet = true
+            task.descriptorSetOptions.includeImports = true
+            task.descriptorSetOptions.path = layout.buildDirectory.file("descriptors/${task.sourceSet.name}.protoset").get().asFile.path
             task.plugins {
                 grpc {
                     option '@generated=omit'

@@ -94,7 +94,7 @@ check() {
 start_callers() { # <name> <payments> <callers> <readers> <bad requests> <duration>
     : > "$OUT/$1.tsv"
     docker run --rm --name "$CLIENTS" --network host --memory 2g --user "$(id -u)" -v "$PWD/load:/load:ro" -v "$OUT:/out" \
-        -v "$PWD/ledger-api/src/main/proto:/proto:ro" -v "$PWD/ledger-api/build/extracted-include-protos/main:/imported-proto:ro" -e NAME="$1" -e PAYMENTS="$2" -e CALLERS="$3" -e READERS="$4" \
+        -v "$PWD/ledger-api/build/descriptors:/descriptors:ro" -e NAME="$1" -e PAYMENTS="$2" -e CALLERS="$3" -e READERS="$4" \
         -e BAD_REQUESTS="$5" -e DURATION="$6" "$K6" run --quiet --log-format raw --console-output "/out/$1.tsv" /load/callers.js \
         > "$OUT/$1-k6.log" 2>&1 &
     callers=$!
