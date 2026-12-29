@@ -32,6 +32,7 @@ speed_the_bank_up() { toxiproxy DELETE /bank/toxics/slow; }
 no_message_arrives() { is_true_of_the_bank "SELECT max(received_at) < now() - INTERVAL '10 seconds' FROM bank_messages"; }
 
 # The same settings as in production, but it asks the bank sooner after a call without an answer.
+# The version before calls not-found-counts-after not-found-trusted-after, and each version ignores the name that it does not know.
 proxy_starts=0
 start_the_proxy() {
     proxy_starts=$((proxy_starts + 1))
@@ -40,7 +41,7 @@ start_the_proxy() {
         SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/bank" SPRING_DATASOURCE_USERNAME=postgres \
         java -Xmx384m -jar "$(ls "$JARS"/fictional-bank-proxy/build/libs/fictional-bank-proxy-*[0-9].jar)" --management.otlp.metrics.export.enabled=false \
         --bank-proxy.connect-timeout=1s --bank-proxy.answer-timeout=2s --bank-proxy.send-valid-for=1s --bank-proxy.claim-for=5s \
-        --bank-proxy.not-found-counts-after=10s --bank-proxy.status-every=5s --bank-proxy.cancellation-status-every=2s \
+        --bank-proxy.not-found-counts-after=10s --bank-proxy.not-found-trusted-after=10s --bank-proxy.status-every=5s --bank-proxy.cancellation-status-every=2s \
         --bank-proxy.cancellation-status-for=4s > "$log" 2>&1 &
     pids[fictional-bank-proxy]=$!
     until_true grep -q 'Started .*Application in' "$log"
