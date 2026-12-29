@@ -20,7 +20,8 @@ const connect = (port) => {
   return { client, port, connected: false };
 };
 const writers = [connect(9190), connect(9191)];
-const readers = [connect(9290), connect(9291)];
+// Each caller loads the contract once for each app, so without reads it leaves these out.
+const readers = READERS > 0 ? [connect(9290), connect(9291)] : [];
 let writer = 0;
 
 // Undefined when there was no answer.
