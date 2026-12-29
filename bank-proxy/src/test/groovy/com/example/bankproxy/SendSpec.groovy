@@ -131,38 +131,47 @@ class SendSpec extends ProxySpecification {
         answer.cancelledBy == CancelledBy.CANCELLED_BY_UNSPECIFIED
     }
 
+    def "an amount that its currency does not have is refused"() {
+        when:
+        def refused = failure { send(payment().tap { amountBuilder.value = '1.005' }) }
+
+        then:
+        refused.code == Status.Code.INVALID_ARGUMENT
+        refused.description.contains('1.005')
+    }
+
     def "a payment with a wrong #field is refused, and the value is in no log"() {
         when:
         def refused = failure { send(change(payment())) }
 
         then:
         refused.code == Status.Code.INVALID_ARGUMENT
-        refused.description == "The $field is missing or not valid"
+        refused.description.startsWith("The request is not valid: $field ")
+        !refused.description.contains('wrong-')
         jdbc.sql('SELECT count(*) FROM payments WHERE id = ?').param(id).query(Integer).single() == 0
         !log.list.any { it.formattedMessage.contains('wrong-') }
 
         where:
         field                     | change
-        'PAYMENT_ID'              | { it.setPaymentId('') }
-        'PAYMENT_ID'              | { it.setPaymentId('wrong-id with spaces') }
-        'PAYMENT_ID'              | { it.setPaymentId('x' * 65) }
-        'AMOUNT'                  | { it.clearAmount().tap { amountBuilder.currency = 'USD' } }
-        'AMOUNT'                  | { it.tap { amountBuilder.value = '0' } }
-        'AMOUNT'                  | { it.tap { amountBuilder.value = '-1' } }
-        'AMOUNT'                  | { it.tap { amountBuilder.value = '1E+9' } }
-        'AMOUNT'                  | { it.tap { amountBuilder.value = '1.005' } }
-        'AMOUNT'                  | { it.tap { amountBuilder.value = '12345678901234567' } }
-        'CURRENCY'                | { it.tap { amountBuilder.currency = 'XXX' } }
-        'SENDER_ACCOUNT_ID'       | { it.tap { senderBuilder.accountId = '' } }
-        'SENDER_NAME'             | { it.tap { senderBuilder.name = ' ' } }
-        'SENDER_STREET'           | { it.tap { senderBuilder.street = 'wrong-' * 30 } }
-        'SENDER_POSTCODE'         | { it.tap { senderBuilder.postcode = '1' * 17 } }
-        'SENDER_TOWN'             | { it.tap { senderBuilder.town = 'a\0' } }
-        'SENDER_COUNTRY'          | { it.tap { senderBuilder.country = 'wrong-country' } }
-        'RECEIVER_NAME'           | { it.tap { receiverBuilder.name = '' } }
-        'RECEIVER_BANK'           | { it.tap { receiverBuilder.bank = 'wrong-bank' } }
-        'RECEIVER_ACCOUNT_NUMBER' | { it.tap { receiverBuilder.accountNumber = 'wrong-number' } }
-        'MESSAGE'                 | { it.setMessage('wrong-' * 30) }
+        'payment_id'              | { it.setPaymentId('') }
+        'payment_id'              | { it.setPaymentId('wrong-id with spaces') }
+        'payment_id'              | { it.setPaymentId('x' * 65) }
+        'amount.value'            | { it.clearAmount().tap { amountBuilder.currency = 'USD' } }
+        'amount.value'            | { it.tap { amountBuilder.value = '0' } }
+        'amount.value'            | { it.tap { amountBuilder.value = '-1' } }
+        'amount.value'            | { it.tap { amountBuilder.value = '1E+9' } }
+        'amount.value'            | { it.tap { amountBuilder.value = '12345678901234567' } }
+        'amount.currency'         | { it.tap { amountBuilder.currency = 'XXX' } }
+        'sender.account_id'       | { it.tap { senderBuilder.accountId = '' } }
+        'sender.name'             | { it.tap { senderBuilder.name = ' ' } }
+        'sender.street'           | { it.tap { senderBuilder.street = 'wrong-' * 30 } }
+        'sender.postcode'         | { it.tap { senderBuilder.postcode = '1' * 17 } }
+        'sender.town'             | { it.tap { senderBuilder.town = 'a\0' } }
+        'sender.country'          | { it.tap { senderBuilder.country = 'wrong-country' } }
+        'receiver.name'           | { it.tap { receiverBuilder.name = '' } }
+        'receiver.bank'           | { it.tap { receiverBuilder.bank = 'wrong-bank' } }
+        'receiver.account_number' | { it.tap { receiverBuilder.accountNumber = 'wrong-number' } }
+        'message'                 | { it.setMessage('wrong-' * 30) }
     }
 
     def "an amount of #amount #currency is kept as it is"() {

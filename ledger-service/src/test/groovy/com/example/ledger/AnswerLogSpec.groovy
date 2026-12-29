@@ -79,15 +79,15 @@ class AnswerLogSpec extends LedgerSpecification {
         soon.eventually { assert log.about(transfer).size() == 1 }
         with(log.about(transfer).first().throwableProxy.message) {
             contains(field)
-            contains('not shown')
+            !contains('Bob Smith')
         }
 
         where:
         field      | change
-        'AMOUNT'   | { it.sendBuilder.sentAmount = 'Bob Smith' }
-        'CURRENCY' | { it.sendBuilder.senderCurrency = 'Bob Smith' }
-        'PRODUCT'  | { it.product = 'Bob Smith' }
-        'BANK'     | { it.sendBuilder.setReceiverAccountId('any').payingBank = 'Bob Smith' }
+        'sent_amount' | { it.sendBuilder.sentAmount = 'Bob Smith' }
+        'sender_currency' | { it.sendBuilder.senderCurrency = 'Bob Smith' }
+        'product' | { it.product = 'Bob Smith' }
+        'paying_bank' | { it.sendBuilder.setReceiverAccountId('any').payingBank = 'Bob Smith' }
     }
 
     def "an account number in the place of an account id is not in the log"() {

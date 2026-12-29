@@ -1,8 +1,9 @@
 package com.example.bankproxy.apis.payment;
 
 import com.example.bankproxy.exception.DifferentPaymentException;
-import com.example.bankproxy.exception.InvalidPaymentException;
 import com.example.bankproxy.exception.ReturnNotFoundException;
+import com.example.transfers.exception.InvalidRequestException;
+import com.example.transfers.exception.TooManyDecimalsException;
 import io.grpc.Status;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.grpc.server.advice.GrpcAdvice;
@@ -14,8 +15,8 @@ import org.springframework.grpc.server.advice.GrpcExceptionHandler;
 @GrpcAdvice
 public class PaymentExceptionHandler {
 
-    @GrpcExceptionHandler
-    public Status invalid(InvalidPaymentException wrong) {
+    @GrpcExceptionHandler({InvalidRequestException.class, TooManyDecimalsException.class})
+    public Status invalid(RuntimeException wrong) {
         log.error("Refused a call: {}", wrong.getMessage());
         return Status.INVALID_ARGUMENT.withDescription(wrong.getMessage());
     }
