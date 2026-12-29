@@ -46,6 +46,29 @@ class InstanceSpec extends FictionalBankSpecification {
         apps*.close()
     }
 
+    def "two instances share the questions, and the bank gets each once"() {
+        given:
+        def ids = (1..300).collect { UUID.randomUUID().toString() }
+        ids.each {
+            saveUnsent(it)
+            bank.payments[it] = [paymentId: it, status: 'ACSC']
+        }
+        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+
+        when: "all are due at the same moment"
+        jdbc.sql("""
+                UPDATE payments SET status = 'IN_PROGRESS', sends = 1, first_sent_at = now() - INTERVAL '1 hour', last_sent_at = now() - INTERVAL '1 hour',
+                    next_call = 'FIND_STATUS', next_call_at = now() WHERE id = ANY (?)""").param(ids as String[]).update()
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+        ProxyApp.awaitIdle()
+        ids.countBy { bank.questions(it).size() } == [1: 300]
+
+        cleanup:
+        apps*.close()
+    }
+
     def "a payment that an instance saved and did not send is taken by another one within 2 seconds"() {
         given:
         def first = new ProxyProcess(bank.url(), ['bank-proxy.open-calls': 0])

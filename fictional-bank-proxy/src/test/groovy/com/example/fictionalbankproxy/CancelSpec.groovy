@@ -460,7 +460,7 @@ class CancelSpec extends FictionalBankSpecification {
         def ids = (1..200).collect { UUID.randomUUID().toString() }
         ids.each {
             saveUnsent(it)
-            // Until it has the payment, this bank says that it does not have it, as a real one would.
+            // The send stays open for 0.2 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
             bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
                 sleep(200)
                 takes('ACSC')(slow, call, paymentId)
