@@ -143,14 +143,14 @@ class InstanceSpec extends FictionalBankSpecification {
         def ids = (1..200).collect { UUID.randomUUID().toString() }
         ids.each {
             saveUnsent(it)
-            // The send stays open for 0.2 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
+            // The send stays open for 0.05 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
             bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
-                sleep(200)
+                sleep(50)
                 takes('ACSC')(slow, call, paymentId)
             }
         }
-        // In batches, all sends are over before the first cancellation comes.
-        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['bank-proxy.batch-size': 1])
+        // 5 sends are open at a time. So the last of the 180 that are due goes out after 1.75 seconds, and cancellations come before.
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['bank-proxy.open-calls': 5])
 
         when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
         jdbc.sql("""
