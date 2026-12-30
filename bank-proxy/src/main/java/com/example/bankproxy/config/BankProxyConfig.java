@@ -16,10 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-/**
- * The app of a bank imports this and bank-proxy.properties. It adds a translator for each request, a BankMessageTranslator, a
- * BankSignatureVerifier and its settings.
- */
+/** Adds the library to the app of a bank, which brings its translators, its BankSignatureVerifier and its settings. */
 @Configuration
 @EnableScheduling
 @EnableConfigurationProperties(BankProxyProperties.class)
