@@ -18,7 +18,7 @@ class TransferRepositoryImpl implements TransferRepository {
 
     private static final String SELECT_BY_ID = TransferMapper.SELECT + "WHERE t.id = :id";
 
-    /** Scheduled, not sent, and its payment date has come. */
+    // Scheduled, not sent, and its payment date has come.
     private static final String DUE = TransferMapper.TABLES + "WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day ";
 
     private final JdbcClient jdbc;

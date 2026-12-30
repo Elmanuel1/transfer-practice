@@ -5,7 +5,7 @@ import com.example.transfers.services.transfer.TransferService;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
 
-/** Reports how late the oldest scheduled transfer is. No request waits for it. */
+/** Reports how late the oldest scheduled transfer is, because no request waits for it. */
 @Component
 class OldestTransferAge {
 
