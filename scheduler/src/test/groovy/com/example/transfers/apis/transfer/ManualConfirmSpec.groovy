@@ -11,15 +11,20 @@ import com.example.transfers.config.Metrics
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.models.quote.Counterparty
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
+import com.example.transfers.models.transfer.Cancellation
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.TransferStatus
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
+import com.example.transfers.services.waitingtransfer.WaitingTransferService
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
@@ -43,6 +48,7 @@ class ManualConfirmSpec extends Specification {
 
     static final Counterparty BEN = new Counterparty.OurAccount('acc_2')
     static final Closure<Transfer> SEND = { id, quote, since -> new FirstRequest.Send(new BankTransfer.InProgress(id, quote, quote.price()), since) }
+    static final Closure<Transfer> SEND_LATER = { id, quote, since -> new FirstRequest.Send(new ScheduledTransfer(id, quote), since) }
     static final Closure<Transfer> DELIVER = { id, quote, since -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(id, quote, quote.price()), since) }
 
     @DynamicPropertySource
@@ -119,6 +125,33 @@ class ManualConfirmSpec extends Specification {
                 .params(id, 'acc_1').query(BigDecimal).single() == 0
     }
 
+    def "a #status transfer that was cancelled while #minutes minutes went by without an answer is given back"() {
+        given:
+        def id = waiting(minutes, make)
+        def late = request(id)
+        transfers.cancel(id, Instant.now())
+        if (recorded) {
+            ledger.record(id, late)
+        }
+
+        when:
+        job.run()
+        transfers.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now())
+
+        then: "a ledger that never took the money rejects both"
+        transfers.find(id).with { [it.status(), it.cancellation()] } == (recorded
+                ? [TransferStatus.CANCELLED, Cancellation.REQUESTED]
+                : [TransferStatus.REJECTED, Cancellation.REJECTED])
+
+        where:
+        status      | minutes | recorded | make
+        'PENDING'   | 6       | true     | SEND
+        'PENDING'   | 16      | true     | SEND
+        'PENDING'   | 16      | false    | SEND
+        'SCHEDULED' | 16      | true     | SEND_LATER
+        'SCHEDULED' | 16      | false    | SEND_LATER
+    }
+
     def "money that moved to another customer stays there, also when it is only found after 15 minutes"() {
         given:
         def id = waiting(16, { transferId, quote, since -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), since) }, BEN)
@@ -189,6 +222,22 @@ class ManualConfirmSpec extends Specification {
         version(id) == before
     }
 
+    def "a transfer that waits for its bank is not asked for at the ledger, and is not overdue there"() {
+        given:
+        def id = waiting(2000) { transferId, quote, since -> new WaitingForBank(new BankTransfer.InProgress(transferId, quote, quote.price()), request, since) }
+        def before = version(id)
+
+        when:
+        job.run()
+
+        then:
+        version(id) == before
+        ['PAY', 'SEND', 'DELIVER', 'RETURN'].every { overdue(it) == 0 }
+
+        where:
+        request << BankRequest.values()
+    }
+
     def "a request that the ledger has with another amount keeps waiting"() {
         given:
         def id = waiting(6, SEND)
@@ -255,7 +304,8 @@ class ManualConfirmSpec extends Specification {
     def "an answer that cannot be saved does not stop the next one"() {
         given:
         def broken = Mock(TransferService)
-        def confirm = new WaitingTransferConfirm(broken, new Metrics(new SimpleMeterRegistry()))
+        def waitingTransfers = Mock(WaitingTransferService)
+        def confirm = new WaitingTransferConfirm(waitingTransfers, broken, new Metrics(new SimpleMeterRegistry()))
         def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transfers.find(it) as WaitingTransfer }
         def recorded = new LedgerAnswer.Recorded()
         def (since, closeBefore) = [Instant.now(), Instant.now() - Duration.ofMinutes(15)]
@@ -264,11 +314,11 @@ class ManualConfirmSpec extends Specification {
         confirm.confirm(since, closeBefore, 2)
 
         then:
-        1 * broken.findWaiting(since, '', 2) >> [first, second]
-        1 * broken.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
+        1 * waitingTransfers.findWaiting(since, '', 2) >> [first, second]
+        1 * waitingTransfers.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
         1 * broken.saveAnswer(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
         1 * broken.saveAnswer(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
-        1 * broken.findWaiting(since, second.id(), 2) >> []
+        1 * waitingTransfers.findWaiting(since, second.id(), 2) >> []
     }
 
     private String waiting(int minutes, Closure<Transfer> make, Counterparty to = Samples.ADA, BigDecimal amount = 1) {

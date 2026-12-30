@@ -10,11 +10,13 @@ import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.ApiExceptionHandler
 import com.example.transfers.exception.LedgerDidNotAnswerException
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -72,10 +74,12 @@ class WaitingTransferApiSpec extends ApiSpecification {
         'SCHEDULED'   | 'DELIVER' | 'inside'                | { transferId, from, cost -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(transferId, from), cost, SINCE) }
         'SCHEDULED'   | 'RETURN'  | 'inside'                | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
         'SCHEDULED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
+        'IN_PROGRESS' | 'SEND_TO_BANK' | 'through a bank'   | { transferId, from, cost -> new WaitingForBank(new BankTransfer.InProgress(transferId, from, cost), BankRequest.SEND_TO_BANK, SINCE) }
+        'IN_PROGRESS' | 'RESULT'  | 'through a bank'        | { transferId, from, cost -> new WaitingForBank(new BankTransfer.InProgress(transferId, from, cost), BankRequest.RESULT, SINCE) }
         'IN_PROGRESS' | 'DELIVER' | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(transferId, from, cost), SINCE) }
-        'IN_PROGRESS' | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04'), SINCE) }
+        'IN_PROGRESS' | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04', null), SINCE) }
         'IN_PROGRESS' | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.InProgress(transferId, from, cost), 'AC04', SINCE) }
-        'SETTLED'     | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
+        'SETTLED'     | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost, null), 'AC04', SINCE) }
     }
 
     def "a transfer that the ledger could not save waits, and its money moves later, once"() {

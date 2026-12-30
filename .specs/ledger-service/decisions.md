@@ -52,12 +52,12 @@ A transfer can wait for one request to the ledger. The status and the request to
 | Status and request | Used when | The ledger moves the money | Becomes |
 |---|---|---|---|
 | `PENDING`, `PAY` | it stays inside, today | from the sender to the receiver | `COMPLETED` |
-| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `IN_PROGRESS`. When it is confirmed after more than 15 minutes, `RETURN` waits next, see [manual confirm](#manual-confirm) |
-| `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED` |
+| `PENDING`, `SEND` | a bank pays it today | from the sender into transit | `IN_PROGRESS`. When it is confirmed after more than 15 minutes, or the customer cancelled, `RETURN` waits next, see [manual confirm](#manual-confirm) |
+| `SCHEDULED`, `SEND` | the payment date is later | from the sender into transit | `SCHEDULED`. When the customer cancelled, `RETURN` waits next |
 | `SCHEDULED`, `DELIVER` | the date came, and it stays inside | from transit to the receiver | `COMPLETED` |
-| `SCHEDULED`, `RETURN` | the rate fell too far | from transit back to the sender | `CANCELLED` |
+| `SCHEDULED`, `RETURN` | the rate fell too far, or the customer cancelled | from transit back to the sender | `CANCELLED` |
 | `IN_PROGRESS`, `DELIVER` | the bank settled | from transit to the clearing account of the bank | `SETTLED`. After an early return, `RETURN` waits next |
-| `IN_PROGRESS`, `RETURN` | the bank refused, or the money was confirmed too late | from transit back to the sender | `REJECTED` |
+| `IN_PROGRESS`, `RETURN` | the bank refused, the money was confirmed too late, or the customer cancelled before that | from transit back to the sender | `REJECTED`, or `CANCELLED` when the customer cancelled |
 | `SETTLED`, `RETURN` | the bank sent the money back | from the clearing account of the bank back to the sender | `RETURNED` |
 
 - **No request:** a scheduled transfer that a bank pays becomes `IN_PROGRESS` on its day without a request, because its money waits already. The

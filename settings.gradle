@@ -4,5 +4,5 @@ plugins {
 }
 
 rootProject.name = 'transfer-practice'
-include 'ledger-model', 'database', 'ledger-api', 'ledger-client', 'ledger-service', 'ledger-reader', 'core', 'transfer-service', 'scheduler', 'transfer-consumer', 'exchange-rates', 'metrics', 'jobs', 'retries', 'cache', 'circuit-breaker', 'bank-api', 'bank-proxy', 'fictional-bank-proxy', 'architecture'
+include 'ledger-model', 'database', 'ledger-api', 'ledger-client', 'ledger-service', 'ledger-reader', 'core', 'transfer-service', 'scheduler', 'transfer-consumer', 'exchange-rates', 'metrics', 'jobs', 'retries', 'cache', 'circuit-breaker', 'bank-api', 'bank-client', 'bank-proxy', 'fictional-bank-proxy', 'architecture'
 apply from: 'gradle/removal-warnings.gradle'

@@ -3,6 +3,9 @@ package com.example.transfers.config
 import com.example.transfers.exception.NoAnswerException
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
+import tools.jackson.databind.json.JsonMapper
+
+import java.time.Duration
 
 class RequestListenerSpec extends Specification {
 
@@ -11,8 +14,12 @@ class RequestListenerSpec extends Specification {
             new IllegalStateException('balance 12.50'), new ClassCastException('balance 12.50'), new StackOverflowError('balance 12.50')]
 
     def registry = new SimpleMeterRegistry()
-    def handler = Mock(RequestHandler) { requests() >> ['DELIVER', 'RETURN'] }
-    def listener = new RequestListener(handler, TOPICS, new Metrics(registry))
+    def handler = Mock(RequestHandler) {
+        requests() >> ['DELIVER', 'RETURN']
+        topic() >> 'requests'
+        delays() >> [Duration.ofSeconds(30), Duration.ofMinutes(3)]
+    }
+    def listener = new RequestListener(handler, new Metrics(registry))
 
     def "a request is given to the app once, and nothing is counted"() {
         when:
@@ -33,6 +40,17 @@ class RequestListenerSpec extends Specification {
 
         where:
         message << [new WaitingRequest('tr', null), null]
+    }
+
+    def "the message #json asks for #request"() {
+        expect:
+        JsonMapper.shared().readValue(json, WaitingRequest) == new WaitingRequest('tr', request)
+
+        where:
+        json                                  | request
+        '{"id":"tr","waiting_for":"DELIVER"}' | 'DELIVER'
+        '{"id":"tr","waiting_for":null}'      | null
+        '{"id":"tr","status":"PAID"}'         | 'PAID'
     }
 
     def "after #failure.class.simpleName on #topic, the request goes to the next topic, without the text of the failure"() {

@@ -54,9 +54,10 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
-| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
+| `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app can have several, each with a topic of its own. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
 | `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
-| `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client` and `bank-proxy` use it |
+| `bank-client` | Calls the proxy of each bank, once and with a time limit for each call, and stops calling one that is down, while the others go on. An app has the `metrics` module, imports `BankProxyClientConfig` and `bank-client.properties`, and gives the address of each proxy |
+| `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client`, `bank-client` and `bank-proxy` use it |
 | `bank-api` | The gRPC contract between the transfer apps and the proxy of a bank, in `bank.proto` |
 | `bank-proxy` | The library for the proxy of a bank: it saves a payment once, sends it to the bank, asks for its status until it is final, cancels it, takes the messages of the bank, and answers what became of it. It cannot run alone. The app of a bank imports `BankProxyConfig` and `bank-proxy.properties` |
 | `fictional-bank-proxy` | The proxy of the fictional banks: how they talk, on top of `bank-proxy`. It runs once for each bank, with the address, the two keys and the database of that bank, and two ports of its own: one for the transfer apps, and one for the messages of the bank. The bank itself is only in its tests |
@@ -115,7 +116,7 @@ their database, for its publication. PostgreSQL warns there while `wal_level` is
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`), `quotes` (`id`) |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
 | `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
 | `transfer-consumer` | `quotes`, `transfers` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |

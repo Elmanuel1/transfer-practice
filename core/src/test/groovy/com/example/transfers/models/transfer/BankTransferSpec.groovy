@@ -74,9 +74,9 @@ class BankTransferSpec extends Specification {
         name                    | before                                                    | event    | next                                             | request
         'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | SETTLED  | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
         'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | REJECTED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
-        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | RETURNED | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC04') | 'nothing'
-        'returned early'        | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC01') | SETTLED | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
-        'settled'               | new BankTransfer.Settled('tr', QUOTE, PRICE)              | RETURNED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
+        'at the bank'           | new BankTransfer.InProgress('tr', QUOTE, PRICE)              | RETURNED | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC04', null) | 'nothing'
+        'returned early'        | new BankTransfer.ReturnedEarly('tr', QUOTE, PRICE, 'AC01', null) | SETTLED | new WaitingTransfer.Deliver(before, NOW)         | 'DELIVER'
+        'settled'               | new BankTransfer.Settled('tr', QUOTE, PRICE, null)              | RETURNED | new WaitingTransfer.Return(before, 'AC04', NOW)  | 'RETURN'
     }
 
     def "#next can never apply after #events"() {
