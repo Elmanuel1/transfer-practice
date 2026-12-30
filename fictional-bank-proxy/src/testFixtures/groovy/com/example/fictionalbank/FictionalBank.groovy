@@ -25,12 +25,13 @@ class FictionalBank implements AutoCloseable {
     static final String KEY = System.getenv('BANK_KEY') ?: 'the key of the tests'
     static final String WEBHOOK_KEY = System.getenv('BANK_WEBHOOK_KEY') ?: 'the key for the messages'
 
-    // Two proxies open 400 connections in one moment. By default the server keeps 50 that wait to be opened, and 200 that are idle, and
-    // resets the others.
-    private static final int CONNECTIONS = 1000
+    // Two proxies open 400 connections in one moment. By default the server keeps 50 that wait to be opened, and resets the others.
+    private static final int WAITING_CONNECTIONS = 1000
 
     static {
-        System.setProperty('sun.net.httpserver.maxIdleConnections', "$CONNECTIONS")
+        // An instance that a test stopped leaves its connections open. By default the server keeps 200 that are idle, and closes further
+        // ones while the next test uses them.
+        System.setProperty('sun.net.httpserver.maxIdleConnections', "$Integer.MAX_VALUE")
     }
 
     private static final HttpClient HTTP = HttpClient.newHttpClient()
@@ -55,7 +56,7 @@ class FictionalBank implements AutoCloseable {
     }
 
     FictionalBank(int port = 0) {
-        server = HttpServer.create(new InetSocketAddress('127.0.0.1', port), CONNECTIONS)
+        server = HttpServer.create(new InetSocketAddress('127.0.0.1', port), WAITING_CONNECTIONS)
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
         ['/payments', '/api/payments', '/cancellation-requests'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
