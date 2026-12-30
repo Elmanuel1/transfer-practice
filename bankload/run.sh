@@ -40,7 +40,7 @@ one_run() { # <name> <before|after> <open calls of a copy> <copies> <most paymen
     for ((i = 0; i < $4; i++)); do
         java_in_client "${names[i]}" -Xmx768m -jar "bankload/$2.jar" --bank-proxy.batch-size="$5" \
             --management.otlp.metrics.export.enabled=false --spring.datasource.url=jdbc:postgresql://first/run --spring.datasource.username=postgres \
-            --bank-proxy.url=http://127.0.0.1:9000 --fictional-bank.key=k --fictional-bank.webhook-key=w \
+            --bank-proxy.bank=PARTNER --bank-proxy.url=http://127.0.0.1:9000 --fictional-bank.key=k --fictional-bank.webhook-key=w \
             --spring.grpc.server.port=$((9100 + i)) --server.port=$((9200 + i)) --bank-proxy.open-calls="$3" --bank-proxy.stop-unsent-after=5h
     done
     sleep "$WARM"
@@ -62,6 +62,7 @@ taken,twice,refused,most,second=map(int,stats.split())
 assert twice==0, 'paid twice'
 assert taken>=n1, 'a payment is PAID that the bank never took'
 assert int(left)>0, 'ran out of work'
+assert n1>n0, 'nothing was paid'
 print(f"| {name} | {copies} | {calls} | {(n1-n0)/(t1-t0):.0f} | {most} | {second} | {refused} | {waiting} | {100-100*(i1-i0)/(c1-c0):.0f}% |")
 P
 }
