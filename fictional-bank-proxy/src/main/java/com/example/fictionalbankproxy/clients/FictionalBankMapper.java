@@ -35,7 +35,7 @@ class FictionalBankMapper {
         return new BankRequest(method, path, headers, written);
     }
 
-    /** Gives no answer for another HTTP status than these, and for a body that is not JSON. */
+    // Another HTTP status than these is no answer, and neither is a body that is not JSON.
     <R extends BankReply> ReferencedReply<R> readReply(BankResponse response, Set<Integer> statuses, Function<StatusBody, R> toReply) {
         try {
             StatusBody body = Objects.requireNonNullElse(json.readValue(response.body(), StatusBody.class), StatusBody.EMPTY);

@@ -173,7 +173,7 @@
             <property name="violationSuppressXPath">
                 <value><![CDATA[
 .[descendant-or-self::ClassType[@SimpleName = 'NoAnswerException']
-    or descendant-or-self::VariableAccess/@Name = ancestor::CatchClause//TypePattern/VariableId/@Name]
+    or self::VariableAccess/@Name = ancestor::CatchClause//TypePattern/VariableId/@Name]
 ]]></value>
             </property>
         </properties>

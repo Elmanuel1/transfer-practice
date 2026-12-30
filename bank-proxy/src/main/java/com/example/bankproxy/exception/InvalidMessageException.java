@@ -9,7 +9,7 @@ public class InvalidMessageException extends RuntimeException {
         super(MESSAGE);
     }
 
-    /** Keeps the cause, whose text can quote the bank and so must not reach a log. */
+    // The text of the cause can quote the bank, so it must not reach a log.
     public InvalidMessageException(RuntimeException cause) {
         super(MESSAGE, cause);
     }
