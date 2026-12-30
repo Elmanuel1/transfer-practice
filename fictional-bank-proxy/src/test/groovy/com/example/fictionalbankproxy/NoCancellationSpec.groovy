@@ -34,7 +34,7 @@ class NoCancellationSpec extends FictionalBankSpecification {
         row().status == 'IN_PROGRESS'
     }
 
-    def "a person is told each time when the bank does not have a payment after the last send, and the questions go on"() {
+    def "a person is told each time when the bank does not have a payment after the last send, and the status requests go on"() {
         given:
         bank.onSend(id, *([cutsTheConnection(false)] * 3))
         app.calls.send(payment(id))
@@ -49,7 +49,7 @@ class NoCancellationSpec extends FictionalBankSpecification {
         then:
         errors().empty
 
-        when: "the first question that counts gets no answer"
+        when: "the first status request that counts gets no answer"
         bank.onStatus(id, says(500, 'error'))
         timePasses(NOT_FOUND_COUNTS_AFTER)
         settled(3, 3)

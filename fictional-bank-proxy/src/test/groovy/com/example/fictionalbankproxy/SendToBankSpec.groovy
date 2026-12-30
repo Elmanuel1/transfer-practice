@@ -259,9 +259,9 @@ class SendToBankSpec extends FictionalBankSpecification {
         send()
         settled(1, 0)
 
-        when: "the claim of the first question runs out, and the next one is answered"
+        when: "the claim of the first status request runs out, and the next one is answered"
         timePasses(NOT_FOUND_COUNTS_AFTER)
-        soon.eventually { assert bank.questions(id).size() == 1 }
+        soon.eventually { assert bank.statusRequests(id).size() == 1 }
         timePasses('61 seconds')
 
         then:
@@ -309,12 +309,12 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         when:
         timePasses(NOT_FOUND_COUNTS_AFTER)
-        soon.eventually { assert bank.questions(id).size() == 1 }
+        soon.eventually { assert bank.statusRequests(id).size() == 1 }
         bank.payments[id] = [paymentId: id, status: first]
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
-        soon.eventually { assert app.worker().questions.freeCalls.availablePermits() == 200 }
+        soon.eventually { assert app.worker().followUpRequests.freeCalls.availablePermits() == 200 }
 
         then:
         soon.eventually {

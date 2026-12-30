@@ -3,17 +3,17 @@ package com.example.bankproxy.models.payment;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
-/** What the bank said in a call about a payment that was claimed for it. */
-public sealed interface BankAnswer {
+/** What the bank reports after a request, for a payment that was claimed for it. */
+public sealed interface BankReport {
 
     ClaimedPayment<?> claimed();
 
-    /** Returns what the bank said when it cannot be true together with what is saved. */
+    /** Returns the code of the bank when it cannot be true together with what is saved. */
     @Nullable String contradiction(Payment saved);
 
     Decision decide(Payment.Open saved, Instant now, RetryPolicy policy);
 
-    record ToSend(ClaimedPayment<Payment.InProgress> claimed, SendReply reply) implements BankAnswer {
+    record AfterCreditTransfer(ClaimedPayment<Payment.InProgress> claimed, SendReply reply) implements BankReport {
 
         @Override
         public @Nullable String contradiction(Payment saved) {
@@ -26,7 +26,7 @@ public sealed interface BankAnswer {
         }
     }
 
-    record ToStatusRequest(ClaimedPayment<Payment.Open> claimed, StatusReply reply) implements BankAnswer {
+    record AfterStatusRequest(ClaimedPayment<Payment.Open> claimed, StatusReply reply) implements BankReport {
 
         @Override
         public @Nullable String contradiction(Payment saved) {
@@ -39,8 +39,8 @@ public sealed interface BankAnswer {
         }
     }
 
-    record ToCancellationRequest(ClaimedPayment<Payment.Open> claimed, CancellationMessage message, CancellationReply reply)
-            implements BankAnswer {
+    record AfterCancellationRequest(ClaimedPayment<Payment.Open> claimed, CancellationMessage message, CancellationReply reply)
+            implements BankReport {
 
         @Override
         public @Nullable String contradiction(Payment saved) {

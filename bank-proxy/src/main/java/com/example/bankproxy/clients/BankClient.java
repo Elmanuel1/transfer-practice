@@ -148,7 +148,7 @@ public class BankClient {
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
             if (!translator.readReference(response).fits(order, message)) {
-                paymentLog.rejectAnswer(id, "got an answer about another payment or another amount, so it does not count");
+                paymentLog.rejectReport(id, "got an answer about another payment or another amount, so it does not count");
                 return noAnswer;
             }
             R reply = read.apply(response);

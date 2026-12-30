@@ -1,6 +1,6 @@
 package com.example.bankproxy.repositories.payment;
 
-import com.example.bankproxy.models.payment.BankAnswer;
+import com.example.bankproxy.models.payment.BankReport;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.Payment;
@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 public interface PaymentRepository {
 
     /**
-     * Its first call to the bank is due at once: the send, or the question for the status when it has no instruction. False, and
+     * Its first call to the bank is due at once: the send, or the status request when it has no instruction. False, and
      * nothing is saved, when there is a payment with this id already.
      */
     boolean insert(DbTransaction tx, Payment.Pending payment);
@@ -34,8 +34,8 @@ public interface PaymentRepository {
     /** Returns one that is due to be sent for at least this long, that nobody has locked, and that has no cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
-    /** Picks and claims those that the bank is due to be asked about and that no other instance has locked or claimed. */
-    List<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, int limit, Duration claimFor);
+    /** Picks and claims those that are due for a follow-up request, and that no other instance has locked or claimed. */
+    List<ClaimedPayment<Payment.Open>> updateNextToFollowUpSkipLocked(DbTransaction tx, int limit, Duration claimFor);
 
     /** Returns the ones that exist, because a bank can name any. */
     List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids);
@@ -53,7 +53,7 @@ public interface PaymentRepository {
     record Change(LockedPayment<?> locked, Decision decision, @Nullable Instant claimedUntil) {
 
         /** Gives the payment free for other instances, except for a send that is made at once. */
-        public static Change afterAnswer(LockedPayment<?> locked, Decision decision, Duration claimFor) {
+        public static Change afterReport(LockedPayment<?> locked, Decision decision, Duration claimFor) {
             // The table keeps microseconds, and the claim is compared with what it has.
             return new Change(
                     locked, decision, decision instanceof Decision.SendAgain ? locked.now.plus(claimFor).truncatedTo(ChronoUnit.MICROS) : null);
@@ -102,9 +102,9 @@ public interface PaymentRepository {
         }
 
         /** Null once somebody else took the payment after this claim ran out, or gave it a result. */
-        public @Nullable Decision decide(BankAnswer answer, RetryPolicy policy) {
-            return answer.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
-                    ? answer.decide(open, now, policy)
+        public @Nullable Decision decide(BankReport report, RetryPolicy policy) {
+            return report.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
+                    ? report.decide(open, now, policy)
                     : null;
         }
     }

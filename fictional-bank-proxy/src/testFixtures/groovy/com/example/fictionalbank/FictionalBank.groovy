@@ -71,7 +71,7 @@ class FictionalBank implements AutoCloseable {
         sendAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
 
-    /** What the bank does with the next questions about this payment, one for each. After them, it tells the truth. */
+    /** What the bank does with the next status requests for this payment, one for each. After them, it tells the truth. */
     void onStatus(String id, Closure... answers) {
         statusAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
@@ -89,7 +89,7 @@ class FictionalBank implements AutoCloseable {
         requests.findAll { it.method == 'POST' && !it.body.cancellationRequestId && it.paymentId == id }
     }
 
-    List<Map> questions(String id) {
+    List<Map> statusRequests(String id) {
         requests.findAll { it.method == 'GET' && it.paymentId == id }
     }
 

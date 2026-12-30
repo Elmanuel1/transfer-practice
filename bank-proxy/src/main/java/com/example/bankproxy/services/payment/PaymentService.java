@@ -2,7 +2,7 @@ package com.example.bankproxy.services.payment;
 
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.models.message.BankMessage;
-import com.example.bankproxy.models.payment.BankAnswer;
+import com.example.bankproxy.models.payment.BankReport;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
@@ -32,17 +32,17 @@ public interface PaymentService {
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
-    /** Gives the payment to the bank, and returns what the bank says. */
-    BankAnswer send(SavedSend send);
+    /** Gives the payment to the bank, and returns what the bank reports. */
+    BankReport send(SavedSend send);
 
-    /** Takes payments that the bank is due to be asked about. */
-    List<ClaimedPayment<Payment.Open>> claimNextQuestions(int limit);
+    /** Takes payments that are due for a follow-up request: for their status, or for a cancellation. */
+    List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit);
 
-    /** Asks the bank for the status, or for a cancellation, and returns the answer. */
-    BankAnswer ask(ClaimedPayment<Payment.Open> claimed);
+    /** Sends the bank a request for the status, or for a cancellation, and returns what the bank reports. */
+    BankReport sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed);
 
-    /** Saves the answers together, and returns for each the send that has to be made at once, if there is one. */
-    List<Optional<SavedSend>> saveAnswers(List<BankAnswer> answers);
+    /** Saves the reports together, and returns for each the send that has to be made at once, if there is one. */
+    List<Optional<SavedSend>> saveReports(List<BankReport> reports);
 
     /**
      * Stops a payment that was not sent, also when it comes later. For one that was sent, only a customer's request makes the bank

@@ -70,12 +70,12 @@ class DueWork<T> implements Runnable {
     }
 
     /** Stops the search for work, and what was just found is still done. */
-    void pickNoMore() {
+    void shutdown() {
         picker.shutdown();
     }
 
     /** Lets the open calls end, with what they save. */
-    void awaitOpenCalls(Duration longest) throws InterruptedException {
+    void awaitTermination(Duration longest) throws InterruptedException {
         long end = System.nanoTime() + longest.toNanos();
         boolean isDone = picker.awaitTermination(longest.toNanos(), TimeUnit.NANOSECONDS);
         executor.shutdown();

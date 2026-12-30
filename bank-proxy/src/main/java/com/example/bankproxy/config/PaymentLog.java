@@ -50,7 +50,7 @@ public class PaymentLog {
         info(id).log("Payment {} goes to the bank, send {}", id, number);
     }
 
-    public void rejectAnswer(PaymentId id, String reason) {
+    public void rejectReport(PaymentId id, String reason) {
         rejectedAnswers.increment();
         callPerson(id, reason);
     }

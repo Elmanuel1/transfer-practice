@@ -34,14 +34,14 @@ class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
     public void send(SendRequest request, StreamObserver<SendResponse> response) {
         response.onNext(ResponseMapper.toSendResponse(payments.save(RequestMapper.toOrder(request))));
         response.onCompleted();
-        worker.send();
+        worker.startCreditTransfers();
     }
 
     @Override
     public void cancel(CancelRequest request, StreamObserver<CancelResponse> response) {
         response.onNext(ResponseMapper.toCancelResponse(payments.requestCancellation(RequestMapper.toOrder(request), CancelledBy.TIME_LIMIT)));
         response.onCompleted();
-        worker.ask();
+        worker.startFollowUpRequests();
     }
 
     @Override
@@ -50,7 +50,7 @@ class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
         response.onNext(ResponseMapper.toRequestCancellationResponse(
                 payments.requestCancellation(RequestMapper.toOrder(request), CancelledBy.CUSTOMER)));
         response.onCompleted();
-        worker.ask();
+        worker.startFollowUpRequests();
     }
 
     @Override

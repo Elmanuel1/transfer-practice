@@ -14,7 +14,7 @@ class DueWorkSpec extends Specification {
     def soon = new PollingConditions(timeout: 5, delay: 0.01)
     def limits = new CopyOnWriteArrayList<Integer>()
     def answers = new Semaphore(0)
-    @AutoCleanup('pickNoMore')
+    @AutoCleanup('shutdown')
     def work
 
     def "it takes no more than calls are free, and each call that ends makes place for one more"() {
@@ -35,7 +35,7 @@ class DueWorkSpec extends Specification {
         soon.eventually { assert limits == [3, 2, 1] }
 
         cleanup:
-        work.pickNoMore()
+        work.shutdown()
         answers.release(1000)
     }
 
@@ -62,7 +62,7 @@ class DueWorkSpec extends Specification {
         work = new DueWork<String>('sends', 1, 50, pick, Stub(Consumer))
 
         when:
-        work.pickNoMore()
+        work.shutdown()
         work.run()
 
         then:

@@ -39,15 +39,15 @@ public sealed interface StatusCheck {
 
     /**
      * Right after a send, "not found" can mean that the bank still works on it, and after a second one, "failed" can be about the
-     * first. So both count only when the question was asked late enough. Without a send there is nothing to wait for.
+     * first. So both count only when the status request went out late enough. Without a send there is nothing to wait for.
      */
-    static StatusCheck of(ClaimedPayment<?> asked, StatusReply reply, RetryPolicy policy) {
+    static StatusCheck of(ClaimedPayment<?> claimed, StatusReply reply, RetryPolicy policy) {
         boolean lateEnough =
-                switch (asked.payment()) {
+                switch (claimed.payment()) {
                     case StoppedPayment _ -> true;
-                    case Payment.InProgress payment -> !asked.claimedAt().isBefore(policy.notFoundCountsFrom(payment.count()));
+                    case Payment.InProgress payment -> !claimed.claimedAt().isBefore(policy.notFoundCountsFrom(payment.count()));
                 };
-        boolean sentOnce = asked.payment() instanceof Payment.InProgress payment && payment.count().sends() == 1;
+        boolean sentOnce = claimed.payment() instanceof Payment.InProgress payment && payment.count().sends() == 1;
         return switch (reply) {
             case StatusReply.Paid _ -> new Paid();
             case StatusReply.Failed failed when lateEnough || sentOnce -> new Failed(failed.reasonCode());

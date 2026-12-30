@@ -95,8 +95,8 @@ class SendLimitSpec extends Specification {
         20.times { bank.send(savedBefore(Duration.ZERO)) }
         def picked = []
 
-        when: "the look for payments finds none, and the look for questions is made at the same moment"
-        new PollingConditions(timeout: 5).eventually { assert questionsFoundWhileNoPaymentIsDue(bank) == ['question'] }
+        when: "the look for payments finds none, and the look for follow-up requests is made at the same moment"
+        new PollingConditions(timeout: 5).eventually { assert requestsFoundWhileNoPaymentIsDue(bank) == ['request'] }
 
         and: "many payments are due"
         def looks = (1..3).collect { bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }.size() }
@@ -149,13 +149,13 @@ class SendLimitSpec extends Specification {
         200   | 180     | 'refused'
     }
 
-    private static List<String> questionsFoundWhileNoPaymentIsDue(BankClient bank) {
-        def questions = []
+    private static List<String> requestsFoundWhileNoPaymentIsDue(BankClient bank) {
+        def requests = []
         bank.takeWork(50) {
-            questions.addAll(bank.takeWork(50) { ['question'] })
+            requests.addAll(bank.takeWork(50) { ['request'] })
             []
         }
-        questions
+        requests
     }
 
     private static SavedSend savedBefore(Duration age) {

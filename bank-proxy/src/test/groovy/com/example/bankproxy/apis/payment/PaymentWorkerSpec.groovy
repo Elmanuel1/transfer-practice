@@ -21,7 +21,7 @@ class PaymentWorkerSpec extends Specification {
         given: "more old payments than this test has time for, and a bank that answers the third test"
         def tests = new AtomicInteger()
         payments.saveNextSends(_) >> { tests.incrementAndGet(); [] }
-        payments.claimNextQuestions(_) >> []
+        payments.claimNextFollowUpRequests(_) >> []
         payments.stopNextUnsent() >> { tests.get() < 3 }
 
         when:
@@ -34,7 +34,7 @@ class PaymentWorkerSpec extends Specification {
     def "a database that fails while payments are stopped does not end the work"() {
         given:
         payments.saveNextSends(_) >> []
-        payments.claimNextQuestions(_) >> []
+        payments.claimNextFollowUpRequests(_) >> []
         payments.stopNextUnsent() >> { throw new IllegalStateException('the database is down') }
 
         when:

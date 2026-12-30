@@ -1,20 +1,23 @@
 package com.example.fictionalbankproxy
 
 import com.example.bankproxy.BankDatabase
-import com.example.bankproxy.models.payment.BankAnswer
+import com.example.bankproxy.models.payment.BankReport
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusReply
 import com.example.bankproxy.repositories.payment.PaymentRepository
 import com.example.bankproxy.services.payment.PaymentService
+import com.example.fictionalbank.FictionalBank
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
+import com.sun.net.httpserver.HttpExchange
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.BeanCreationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
@@ -36,6 +39,9 @@ class InstanceSpec extends FictionalBankSpecification {
     // that is null is the one of production.
     static final Map<String, Object> PRODUCTION_LIMITS = ['bank-proxy.connect-timeout': null, 'bank-proxy.answer-timeout': null]
 
+    /** With them, a send can reach the bank for 17 seconds: 5 until it starts, 2 to connect and 10 for the answer. */
+    static final String NOT_FOUND_COUNTS_AFTER_IN_PRODUCTION = '3 minutes 17 seconds'
+
     def "two instances share the payments, and none is paid twice"() {
         given:
         def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
@@ -53,7 +59,7 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses('3 minutes 17 seconds', it) }
+        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER_IN_PRODUCTION, it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -109,7 +115,7 @@ class InstanceSpec extends FictionalBankSpecification {
         apps*.close()
     }
 
-    def "two instances share the questions, and the bank gets each once"() {
+    def "two instances share the status requests, and the bank gets each once"() {
         given:
         def ids = (1..300).collect { UUID.randomUUID().toString() }
         ids.each {
@@ -126,10 +132,47 @@ class InstanceSpec extends FictionalBankSpecification {
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
         ProxyApp.awaitIdle()
-        ids.countBy { bank.questions(it).size() } == [1: 300]
+        ids.countBy { bank.statusRequests(it).size() } == [1: 300]
 
         cleanup:
         apps*.close()
+    }
+
+    def "of many payments that are sent and cancelled at the same moment, each is paid once or never reaches the bank"() {
+        given:
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each {
+            saveUnsent(it)
+            // The send stays open for 0.2 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
+            bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
+                sleep(200)
+                takes('ACSC')(slow, call, paymentId)
+            }
+        }
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS)
+
+        when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
+        jdbc.sql("""
+                UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' + CASE WHEN position > 180 THEN INTERVAL '1 hour' ELSE INTERVAL '0' END
+                FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id""").param(ids as String[]).update()
+        soon.eventually { assert row(ids.first()).sends == 1 }
+        ids.reverse().collect { each -> Thread.startVirtualThread { app.calls.requestCancellation(cancellation('10.50', each)) } }*.join()
+
+        then:
+        def saved = [:]
+        new PollingConditions(timeout: 5, delay: 0.1).eventually {
+            jdbc.sql('SELECT id, status FROM payments WHERE id = ANY (?)').param(ids as String[]).query().listOfRows().each { saved[it.id] = it.status }
+            assert saved.values().every { it in ['PAID', 'CANCELLED'] }
+        }
+        def wrong = ids.findAll { each -> bank.taken.count { it == each } != (saved[each] == 'PAID' ? 1 : 0) }
+        wrong.empty
+
+        and: "each side came first for some, so they met in between"
+        saved[ids.first()] == 'PAID'
+        saved[ids.last()] == 'CANCELLED'
+
+        cleanup:
+        app?.close()
     }
 
     def "a payment that an instance saved and did not send is taken by another one within 2 seconds"() {
@@ -197,7 +240,7 @@ class InstanceSpec extends FictionalBankSpecification {
         sendIsDue(ids)
         def together = new CountDownLatch(1)
         ids.each { bank.onSend(it, after(together, takes('ACSC'))) }
-        def app = new ProxyApp(bank.url(), ['bank-proxy.answer-timeout': '10s', 'spring.datasource.hikari.maximum-pool-size': 3])
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['spring.datasource.hikari.maximum-pool-size': 3])
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } }
 
         and: "a database that lets nobody save one for longer than the second that a thread waits for a connection"
@@ -230,13 +273,13 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def send = payments.saveNextSends(1).first()
         timePasses('10 days')
-        def question = payments.claimNextQuestions(1).first()
-        assert [send.claimed().id().value(), question.id().value()] == [id, id]
-        def old = new BankAnswer.ToSend(send.claimed(), new SendReply.Failed('AC04'))
-        def last = new BankAnswer.ToStatusRequest(question, new StatusReply.NotFound())
+        def claimed = payments.claimNextFollowUpRequests(1).first()
+        assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
+        def old = new BankReport.AfterCreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
+        def last = new BankReport.AfterStatusRequest(claimed, new StatusReply.NotFound())
 
         when:
-        def sendAgain = payments.saveAnswers(oldFirst ? [old, last] : [last, old])
+        def sendAgain = payments.saveReports(oldFirst ? [old, last] : [last, old])
 
         then:
         sendAgain*.present == (oldFirst ? [false, true] : [true, false])
@@ -261,13 +304,13 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def send = payments.saveNextSends(1).first()
         timePasses('10 days')
-        def question = payments.claimNextQuestions(1).first()
-        assert [send.claimed().id().value(), question.id().value()] == [id, id]
+        def claimed = payments.claimNextFollowUpRequests(1).first()
+        assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
 
         when:
-        payments.saveAnswers([
-                new BankAnswer.ToStatusRequest(question, new StatusReply.Paid()),
-                new BankAnswer.ToSend(send.claimed(), new SendReply.Failed('AC04')),
+        payments.saveReports([
+                new BankReport.AfterStatusRequest(claimed, new StatusReply.Paid()),
+                new BankReport.AfterCreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
         ])
 
         then:
@@ -349,7 +392,7 @@ class InstanceSpec extends FictionalBankSpecification {
         when:
         def worker = app.worker()
         def stop = CompletableFuture.runAsync { app.close() }
-        soon.eventually { assert worker.sends.picker.shutdown && worker.questions.picker.shutdown }
+        soon.eventually { assert worker.creditTransfers.picker.shutdown && worker.followUpRequests.picker.shutdown }
 
         then:
         !stop.done

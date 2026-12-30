@@ -128,7 +128,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, int limit, Duration claimFor) {
+    public List<ClaimedPayment<Payment.Open>> updateNextToFollowUpSkipLocked(DbTransaction tx, int limit, Duration claimFor) {
         List<LockedRow> rows = jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (

@@ -7,6 +7,7 @@ import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import ch.qos.logback.core.read.ListAppender
 import com.example.bank.generated.Money
 import com.example.bank.generated.Receiver
+import com.example.bank.generated.RequestCancellationRequest
 import com.example.bank.generated.SendRequest
 import com.example.bank.generated.Sender
 import com.example.bankproxy.BankDatabase
@@ -64,6 +65,10 @@ abstract class FictionalBankSpecification extends Specification {
                 .setMessage('Rent of May').build()
     }
 
+    RequestCancellationRequest cancellation(String amount = '10.50', String paymentId = id) {
+        RequestCancellationRequest.newBuilder().setPaymentId(paymentId).setAmount(Money.newBuilder().setValue(amount).setCurrency('USD')).build()
+    }
+
     Map<String, Object> row(String paymentId = id) {
         jdbc.sql('SELECT * FROM payments WHERE id = ?').param(paymentId).query().singleRow()
     }
@@ -97,11 +102,11 @@ abstract class FictionalBankSpecification extends Specification {
                 WHERE id = ?""").params(time, paymentId, time, paymentId).update()
     }
 
-    /** Waits until no instance works on the payment, after the bank got so many sends and questions about it. */
-    void settled(int sends, int questions) {
+    /** Waits until no instance works on the payment, after the bank got so many sends and status requests for it. */
+    void settled(int sends, int statusRequests) {
         soon.eventually {
             assert bank.sends(id).size() == sends
-            assert bank.questions(id).size() == questions
+            assert bank.statusRequests(id).size() == statusRequests
             assert row().claimed_until == null
         }
     }

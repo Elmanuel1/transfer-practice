@@ -47,7 +47,7 @@ class PaymentLogSpec extends Specification {
 
     def "an answer that does not fit the payment counts"() {
         when:
-        paymentLog.rejectAnswer(id, 'is PAID, and the bank says RJCT')
+        paymentLog.rejectReport(id, 'is PAID, and the bank says RJCT')
 
         then:
         registry.get('bank.answers.rejected').counter().count() == 1
