@@ -86,6 +86,7 @@ check_the_payments_at_the_bank() {
     until_true every_payment_has_a_result
     bank_has_none_twice || fail 'the bank got a payment twice'
     until_true bank_paid_what_the_customers_paid
-    until_true every_result_is_in_kafka
+    # A Kafka that was lost does not have the results from before.
+    [ "$FAULT" = kafka_lost ] || until_true every_result_is_in_kafka
     is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE status = 'CANCELLED'" || fail 'too few customers cancelled in time'
 }

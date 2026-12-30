@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed kafka_denied debezium_killed redis_killed database_killed
+FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed kafka_lost kafka_denied debezium_killed redis_killed database_killed
     transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update
     bank_proxy_killed bank_slow bank_down bank_messages_lost)
 
@@ -27,7 +27,6 @@ source load/common.sh
 [[ " ${FAULTS[*]} " = *" $FAULT "* ]] || fail "there is no fault $FAULT"
 
 REDIS=redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
-TOXIPROXY=ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
 BROKER=faults-kafka
 DEBEZIUM=faults-debezium
 CACHE=faults-redis
@@ -53,6 +52,8 @@ if [ "$FAULT" = confirmed_late ]; then
 fi
 # PostgreSQL ends the connection of a writer that says nothing for 10 seconds, and only then another instance can be the writer.
 [ "$FAULT" != ledger_frozen ] || { FAULT_SECONDS=40 && DURATION=120s; }
+# Kafka, an app and two Debezium servers start again before the repair is done, and customers still have to pay after that.
+[ "$FAULT" != kafka_lost ] || DURATION=160s
 # Six apps start one after the other before the time of the fault begins.
 [ "$FAULT" != update ] || DURATION=240s
 RATE=${RATE:-$NORMAL_RATE}
@@ -115,7 +116,6 @@ bring_the_payment_day() {
 
 ledger_has_a_writer() { is_true "SELECT count(*) = 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"; }
 
-toxiproxy() { curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 -X "$1" "http://127.0.0.1:8474/proxies$2" "${@:3}" > /dev/null; }
 # An app waits 200 ms for the ledger. So the ledger moves the money, and the app does not hear of it.
 delay_answers() { toxiproxy POST /ledger-service-9090/toxics --json '{"name": "late", "type": "latency", "stream": "downstream", "attributes": {"latency": 300}}'; }
 stop_delaying_answers() { toxiproxy DELETE /ledger-service-9090/toxics/late; }
@@ -174,6 +174,8 @@ break_it() {
         answers_late) delay_answers ;;
         ledger_reader_killed) kill_app 9091 ;;
         kafka_killed) docker kill "$BROKER" ;;
+        # With its topics, and how far each app has read them.
+        kafka_lost) docker rm -fv "$BROKER" ;;
         kafka_denied) change_the_rights --add "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker kill "$DEBEZIUM" ;;
         redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
@@ -200,6 +202,8 @@ repair_it() {
         answers_late) stop_delaying_answers ;;
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
+        # transfer-consumer makes the topics when it starts, and Debezium stops without them.
+        kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium && start_the_debezium_of_the_bank ;;
         kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker start "$DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
@@ -221,7 +225,7 @@ repair_it() {
 # A fault that changes nothing proves nothing.
 check_that_it_is_noticed() {
     case $FAULT in
-        ledger_killed | answers_late | kafka_killed | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
+        ledger_killed | answers_late | kafka_killed | kafka_lost | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
         redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
         ledger_frozen) grep -q 'This instance is the writer' "$OUT/ledger-service-$OTHER_LEDGER_PORT.log" || fail 'the other instance is not the writer' ;;
