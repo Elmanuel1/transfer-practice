@@ -20,7 +20,7 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 | 5 | Money waits | the highest `transfer.requests.overdue` is above 0. Or the highest `transfer.requests.oldest.age` of a request to the ledger is over 12 minutes: every `request` but `SEND_TO_BANK` and `RESULT`. Or one of them is missing or no number for 5 minutes | [Money that waits](#money-that-waits) |
 | 6 | Something else changed a balance | `ledger.batch.failures` with `balance_changed` grew | [A changed balance](#a-changed-balance) |
 | 7 | PostgreSQL | it does not answer for 1 minute, a commit waits for the standby for 30 seconds, or a disk is over 80% full | [PostgreSQL](#postgresql) |
-| 8 | Debezium does not read | for the one of `transfers`, and for the one of each bank: its slot is not there, `lost` or not `active` for 2 minutes. Or `confirmed_flush_lsn` stands still for 5 minutes, while `pg_current_wal_lsn()` moves on. Or `safe_wal_size` is under half of the limit. Or the table is not in the publication | [Debezium](#debezium) |
+| 8 | Debezium does not read | for the one of `transfers`, and for the one of each bank: its slot is not there, `lost` or not `active` for 2 minutes. Or `confirmed_flush_lsn` is behind where `pg_current_wal_lsn()` was 5 minutes ago. Or `safe_wal_size` is under half of the limit. Or the table is not in the publication | [Debezium](#debezium) |
 | 9 | `transfer-consumer` does not read | the sum of `kafka.consumer.coordinator.assigned.partitions` is under 54, or missing, for 5 minutes. 54 is 9 topics with 6 partitions each: the one of the transfers and one for each bank, and for each of these 2 more for the retries. Or Kafka does not answer for 2 minutes | [Kafka](#kafka) |
 | 10 | The rates are old | the lowest `exchange.rates.age` of all instances is over 5 minutes, or missing for 5 minutes | [The rates](#the-rates) |
 | 11 | A scheduled payment is late | the highest `transfers.oldest.age` with `due` is over 1 hour, or it is missing or no number for 5 minutes | [Scheduled payments](#scheduled-payments) |
@@ -45,7 +45,7 @@ One fault can set off several alerts. While the one on the left is on, the ones 
 
 | This one is on | These stay quiet |
 |---|---|
-| 7, because the PostgreSQL of the apps does not answer | 2 to 5, 8 for `transfers`, 9 to 11 |
+| 7, because the PostgreSQL of the apps does not answer | 2 to 5, 8 for `transfers`, 10 and 11 |
 | 7, because the PostgreSQL of a bank does not answer | 8 and 12 for this bank |
 | 7, because a commit in the PostgreSQL of the apps waits for the standby | 2 to 5 |
 | 2, nobody writes | 3 |
@@ -71,7 +71,7 @@ SELECT pid, now() - query_start AS waits FROM pg_stat_activity WHERE wait_event 
 
 Alert 8, in the database `transfers` and in the one of each bank: [debezium/alert.sql](debezium/alert.sql).
 
-`confirmed_flush_lsn` and `safe_wal_size` are in `pg_replication_slots` too. While the server writes to its log, the first moves at least every 10 seconds, also without payments. The server of a bank without payments can write nothing, and then it stands still.
+`confirmed_flush_lsn` and `safe_wal_size` are in `pg_replication_slots` too. The first follows `pg_current_wal_lsn()` every 10 seconds, also without payments. On a server that writes nothing, both stand still.
 
 The connections of each user, next to its limit:
 
