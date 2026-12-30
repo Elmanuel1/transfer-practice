@@ -1,6 +1,7 @@
 package com.example.transfers.database;
 
 import com.example.transfers.exception.OpenTransactionException;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,12 @@ public class Database {
             throw new OpenTransactionException();
         }
         return transactions.execute(status -> work.apply(new DbTransaction()));
+    }
+
+    /** For a value that must not be used before it is saved. Empty when the work has nothing to save. */
+    public <T> Optional<Committed<T>> commit(Function<DbTransaction, Optional<T>> work) {
+        long startedAt = System.nanoTime();
+        return inTransaction(work).map(saved -> new Committed<>(saved, startedAt));
     }
 
     public void inTransaction(Consumer<DbTransaction> work) {

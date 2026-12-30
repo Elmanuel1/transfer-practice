@@ -1,0 +1,82 @@
+package com.example.fictionalbankproxy
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.example.bank.generated.Money
+import com.example.bank.generated.Receiver
+import com.example.bank.generated.SendRequest
+import com.example.bank.generated.Sender
+import com.example.bankproxy.BankDatabase
+import com.example.fictionalbank.FictionalBank
+import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.simple.JdbcClient
+import spock.lang.AutoCleanup
+import spock.lang.Shared
+import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
+
+abstract class FictionalBankSpecification extends Specification {
+
+    @Shared
+    @AutoCleanup
+    FictionalBank bank = new FictionalBank()
+
+    // A superuser, and not the user of the app.
+    @Shared
+    JdbcClient jdbc = JdbcClient.create(BankDatabase.dataSource())
+
+    /** A send can reach the bank for 7 seconds here: 5 until it starts, and the two limits of the call. Then the 3 minutes begin. */
+    static final String TRUSTED_AFTER = '3 minutes 7 seconds'
+
+    PollingConditions soon = new PollingConditions(timeout: 5, delay: 0.02)
+    ListAppender<ILoggingEvent> log = new ListAppender<>()
+    Logger proxyLog = LoggerFactory.getLogger('com.example') as Logger
+    String id = UUID.randomUUID()
+
+    def setup() {
+        log.start()
+        proxyLog.addAppender(log)
+    }
+
+    def cleanup() {
+        proxyLog.detachAppender(log)
+    }
+
+    static SendRequest payment(String id) {
+        SendRequest.newBuilder().setPaymentId(id)
+                .setAmount(Money.newBuilder().setValue('10.50').setCurrency('USD'))
+                .setSender(Sender.newBuilder().setAccountId('acc_1').setName('Alice Sender').setStreet('1 Main Street')
+                        .setPostcode('100001').setTown('Lagos').setCountry('NG'))
+                .setReceiver(Receiver.newBuilder().setName('Bob Receiver').setBank('ABCDUS33').setAccountNumber('0123456789'))
+                .setMessage('Rent of May').build()
+    }
+
+    Map<String, Object> row(String paymentId = id) {
+        jdbc.sql('SELECT * FROM payments WHERE id = ?').param(paymentId).query().singleRow()
+    }
+
+    /** Moves all times of the payment back, as if so much time had passed. */
+    void timePasses(String time, String paymentId = id) {
+        jdbc.sql("""
+                UPDATE payments
+                SET first_sent_at = first_sent_at - time.passed, last_sent_at = last_sent_at - time.passed,
+                    next_call_at = next_call_at - time.passed, claimed_until = claimed_until - time.passed
+                FROM (SELECT CAST(? AS INTERVAL) AS passed) time
+                WHERE id = ?""").params(time, paymentId).update()
+    }
+
+    /** Waits until no instance works on the payment, after the bank got so many sends and questions about it. */
+    void settled(int sends, int questions) {
+        soon.eventually {
+            assert bank.sends(id).size() == sends
+            assert bank.questions(id).size() == questions
+            assert row().claimed_until == null
+        }
+    }
+
+    List<String> errors() {
+        new ArrayList<>(log.list).findAll { it.level == Level.ERROR }*.formattedMessage
+    }
+}

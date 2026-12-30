@@ -24,6 +24,7 @@ resilience4j = "2.4.0"
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
 spring-tx = { module = "org.springframework:spring-tx" }
+spring-web = { module = "org.springframework:spring-web" }
 spring-boot-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
 spring-boot-starter-jackson = { module = "org.springframework.boot:spring-boot-starter-jackson" }
 spring-boot-starter-kafka = { module = "org.springframework.boot:spring-boot-starter-kafka" }
@@ -47,6 +48,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 jspecify = { module = "org.jspecify:jspecify" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 groovy = { module = "org.apache.groovy:groovy" }
+groovy-json = { module = "org.apache.groovy:groovy-json" }
 spock-core = { module = "org.spockframework:spock-core", version.ref = "spock" }
 spock-spring = { module = "org.spockframework:spock-spring", version.ref = "spock" }
 testcontainers = { module = "org.testcontainers:testcontainers" }

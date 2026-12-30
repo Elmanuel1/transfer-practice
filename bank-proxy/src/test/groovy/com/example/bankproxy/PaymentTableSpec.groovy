@@ -5,9 +5,9 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 
-// What the tables refuse, whatever the code above them does.
 import java.sql.Timestamp
 
+// What the tables refuse, whatever the code above them does.
 class PaymentTableSpec extends ProxySpecification {
 
     static final Map<String, Object> SENT = FindSpec.SENT
@@ -94,7 +94,7 @@ class PaymentTableSpec extends ProxySpecification {
         refused.rootCause.SQLState == '42501'
 
         where:
-        statement << ['DELETE FROM payments', "UPDATE payments SET status = 'PAID'", 'TRUNCATE payments', 'DROP TABLE payments',
+        statement << ['DELETE FROM payments', "UPDATE payments SET amount = 1", "UPDATE payments SET receiver_account_number = '1'", 'TRUNCATE payments', 'DROP TABLE payments',
                       'CREATE TABLE copies (id INT)', 'TABLE returns', 'TABLE flyway_schema_history']
     }
 }

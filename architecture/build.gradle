@@ -17,6 +17,7 @@ dependencies {
     testImplementation project(':cache')
     testImplementation project(':circuit-breaker')
     testImplementation project(':bank-proxy')
+    testImplementation project(':fictional-bank-proxy')
     testImplementation libs.archunit
 }
 
@@ -42,5 +43,6 @@ checkRules('ledgerTest', 'ledger-service', ledgerPackage, 'LedgerServiceApplicat
 checkRules('ledgerReaderTest', 'ledger-reader', ledgerReaderPackage, 'LedgerReaderApplication,services.ledger.LedgerService,models.ledger.LedgerEntry')
 checkRules('ledgerClientTest', 'ledger-client', ledgerClientPackage, 'clients.LedgerClient,config.LedgerClientConfig,models.ledger.LedgerRequest')
 checkRules('bankProxyTest', 'bank-proxy', bankProxyPackage, 'config.BankProxyConfig,services.payment.PaymentService,models.payment.Payment')
+checkRules('fictionalBankProxyTest', 'fictional-bank-proxy', fictionalBankProxyPackage, 'FictionalBankProxyApplication,clients.FictionalBankMapper')
 
-tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest', 'bankProxyTest' }
+tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest', 'bankProxyTest', 'fictionalBankProxyTest' }

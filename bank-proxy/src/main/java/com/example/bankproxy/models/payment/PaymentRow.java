@@ -2,6 +2,7 @@ package com.example.bankproxy.models.payment;
 
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -22,7 +23,11 @@ public record PaymentRow(
         @Nullable String message,
         String status,
         @Nullable String reasonCode,
-        @Nullable String cancelledBy) {
+        @Nullable String cancelledBy,
+        int sends,
+        @Nullable OffsetDateTime firstSentAt,
+        @Nullable OffsetDateTime lastSentAt,
+        @Nullable OffsetDateTime nextCallAt) {
 
     public static PaymentRow from(Payment.Pending payment) {
         PaymentOrder order = payment.order();
@@ -41,6 +46,10 @@ public record PaymentRow(
                 order.receiver().accountNumber().value(),
                 order.message() == null ? null : order.message().value(),
                 payment.status().name(),
+                null,
+                null,
+                0,
+                null,
                 null,
                 null);
     }
@@ -61,7 +70,14 @@ public record PaymentRow(
                 message == null ? null : new PersonalData(message));
         return switch (PaymentStatus.valueOf(status)) {
             case PENDING -> new Payment.Pending(order);
-            case IN_PROGRESS -> new Payment.InProgress(order);
+            case IN_PROGRESS ->
+                new Payment.InProgress(
+                        order,
+                        new SendCount(
+                                sends,
+                                Objects.requireNonNull(firstSentAt).toInstant(),
+                                Objects.requireNonNull(lastSentAt).toInstant()),
+                        Objects.requireNonNull(nextCallAt).toInstant());
             case PAID -> new Payment.Paid(order);
             case NOT_PAID -> new Payment.NotPaid(order, reasonCode);
             case CANCELLED -> new Payment.Cancelled(order, CancelledBy.valueOf(Objects.requireNonNull(cancelledBy)));

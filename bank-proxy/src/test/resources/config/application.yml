@@ -1,2 +1,6 @@
 spring.config.import: classpath:bank-proxy.properties
 spring.grpc.server.port: 0
+---
+# These tests look at a payment before the bank gets it. fictional-bank-proxy tests the calls.
+bank-proxy.open-calls: 0
+bank-proxy.url: http://127.0.0.1:1

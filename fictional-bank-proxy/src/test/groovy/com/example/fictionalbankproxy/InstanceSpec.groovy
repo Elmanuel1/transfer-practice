@@ -1,0 +1,176 @@
+package com.example.fictionalbankproxy
+
+import org.springframework.beans.factory.BeanCreationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+import static com.example.fictionalbank.FictionalBank.after
+import static com.example.fictionalbank.FictionalBank.cutsTheConnection
+import static com.example.fictionalbank.FictionalBank.says
+import static com.example.fictionalbank.FictionalBank.takes
+
+// The bank gets each payment once, whatever happens to the instances of the proxy. Each test starts its own instances, because it
+// stops or kills one. Where nothing must happen, a test waits for 0.3 seconds: 6 times as long as the app waits before it looks for work.
+class InstanceSpec extends FictionalBankSpecification {
+
+    def "two instances share the payments, and none is paid twice"() {
+        given:
+        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def ids = (1..300).collect { UUID.randomUUID().toString() }
+        ids.eachWithIndex { paymentId, i ->
+            bank.onSend(paymentId, [takes('ACSC'), cutsTheConnection(), cutsTheConnection(false), says(500, 'down')][i % 4])
+        }
+
+        when: "each payment comes twice, once to each instance"
+        ids.collectMany { paymentId -> apps.collect { app ->
+            CompletableFuture.runAsync({ app.calls.send(payment(paymentId)) }, { Thread.startVirtualThread(it) })
+        } }*.get(20, TimeUnit.SECONDS)
+
+        then:
+        soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
+
+        when:
+        ids.each { timePasses(TRUSTED_AFTER, it) }
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+        ids.every { paymentId -> bank.taken.count { it == paymentId } == 1 }
+
+        cleanup:
+        apps*.close()
+    }
+
+    def "a payment that an instance saved and did not send is taken by another one within 2 seconds"() {
+        given:
+        def first = new ProxyProcess(bank.url(), ['bank-proxy.open-calls': 0])
+        def second = new ProxyApp(bank.url(), ['bank-proxy.poll-every': '1s', 'bank-proxy.open-calls': 1])
+
+        when:
+        first.send(payment(id))
+        def saved = System.nanoTime()
+        first.kill()
+
+        then:
+        settled(1, 0)
+        bank.sends(id).first().at - saved < TimeUnit.SECONDS.toNanos(2)
+        row().status == 'PAID'
+
+        cleanup:
+        first?.kill()
+        second?.close()
+    }
+
+    def "after an instance is killed while the bank #what, the next one asks before it does anything else"() {
+        given:
+        def never = new CountDownLatch(1)
+        bank.onSend(id, after(never, takes('ACSC')))
+        def first = new ProxyProcess(bank.url())
+        first.send(payment(id))
+        soon.eventually { assert bank.sends(id).size() == 1 }
+
+        when:
+        first.kill()
+        if (bankHasIt) {
+            bank.payments[id] = [paymentId: id, status: 'ACSC']
+        }
+        def second = new ProxyApp(bank.url())
+        sleep(300)
+
+        then: "the send is saved, so nobody sends it a second time"
+        bank.sends(id).size() == 1
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+
+        when:
+        timePasses(TRUSTED_AFTER)
+
+        then:
+        settled(sends, 1)
+        row().status == 'PAID'
+        bank.requests.findAll { it.paymentId == id }*.method == ['POST', 'GET', 'POST'].take(sends + 1)
+
+        cleanup:
+        first?.kill()
+        second?.close()
+
+        where:
+        what                | bankHasIt | sends
+        'has the payment'   | true      | 1
+        'lost the payment'  | false     | 2
+    }
+
+    def "an app that stops lets its open calls end"() {
+        given:
+        def late = new CountDownLatch(1)
+        bank.onSend(id, after(late, takes('ACSC')))
+        def app = new ProxyApp(bank.url())
+        app.calls.send(payment(id))
+        soon.eventually { assert bank.sends(id).size() == 1 }
+
+        when:
+        def worker = app.worker()
+        def stop = CompletableFuture.runAsync { app.close() }
+        soon.eventually { assert worker.sends.threads.shutdown && worker.statusChecks.threads.shutdown }
+
+        then:
+        !stop.done
+
+        when:
+        late.countDown()
+        stop.get(5, TimeUnit.SECONDS)
+
+        then:
+        row().status == 'PAID'
+    }
+
+    def "a bank whose address has a path gets a valid signature, and a claim finer than the table can save still counts"() {
+        given:
+        def app = new ProxyApp(bank.url() + '/api/', ['bank-proxy.claim-for': 'PT60.000000001S'])
+
+        when:
+        app.calls.send(payment(id))
+
+        then:
+        soon.eventually { assert row().status == 'PAID' }
+
+        cleanup:
+        app?.close()
+    }
+
+    def "the app does not start with the address '#url' of a bank"() {
+        when:
+        new ProxyApp(url)
+
+        then:
+        def refused = thrown(BeanCreationException)
+        refused.rootCause.message.contains(reason)
+
+        where:
+        url                   | reason
+        'http://bank.example' | 'bank-proxy.url must begin with https'
+        'bank'                | 'bank-proxy.url must begin with https'
+        ''                    | 'must not be null'
+    }
+
+    def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {
+        given:
+        def silent = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
+        def app = new ProxyApp("https://127.0.0.1:$silent.localPort", ['bank-proxy.answer-timeout': '20s', 'bank-proxy.send-valid-for': '20s'])
+
+        when:
+        app.calls.send(payment(id))
+
+        then: "within 5 seconds, although the limit for the answer is 20"
+        soon.eventually {
+            assert row().subMap('claimed_until', 'status') == [claimed_until: null, status: 'IN_PROGRESS']
+        }
+
+        cleanup:
+        app?.close()
+        silent.close()
+    }
+
+    private int open(List<String> ids) {
+        jdbc.sql('SELECT count(*) FROM payments WHERE id IN (:ids) AND claimed_until IS NOT NULL').param('ids', ids).query(Integer).single()
+    }
+}
