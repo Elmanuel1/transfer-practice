@@ -1,10 +1,15 @@
 // What other apps can ask the ledger. Clients and the server are never updated at the same moment, so a field
 // number is never used again, and a field is never removed or changed.
+//
+// The rules next to the fields of a request are checked before anything else. A request that breaks one is not accepted.
+//
+// The long pattern of a text refuses what is only white space, as Java's Character.isWhitespace has it. The public API does the same.
 
 syntax = "proto3";
 
 package ledger.v1;
 
+import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
 
 option java_multiple_files = true;
@@ -20,7 +25,7 @@ service Ledger {
 }
 
 // Reads what is recorded for a customer. The id of any other account fails with INVALID_ARGUMENT, and so does an id that has
-// another form than ours.
+// another form than ours. The entries of our own accounts name the people of all payments.
 service LedgerReader {
   rpc FindBalances(FindBalancesRequest) returns (FindBalancesResponse);
 
@@ -33,10 +38,13 @@ service LedgerReader {
 // our own accounts the money passes through.
 message RecordRequest {
   // What the payment belongs to: TRANSFER.
-  string product = 1;
+  string product = 1 [(buf.validate.field).string = {
+    in: ["TRANSFER"]
+  }];
   // The id that the product gave the payment, such as the id of a transfer.
-  string client_id = 2;
+  string client_id = 2 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   oneof request {
+    option (buf.validate.oneof).required = true;
     // Pays another customer at once.
     Pay pay = 3;
     // Takes the money from the sender. It waits with us until deliver or return.
@@ -63,7 +71,14 @@ message ConfirmResponse {
 }
 
 message FindBalancesRequest {
-  string account_id = 1;
+  string account_id = 1 [(buf.validate.field) = {
+    string: {pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+    cel: {
+      id: "account_id.customer"
+      message: "must be the account of a customer"
+      expression: "!this.matches('^(in_transit|fee_income|exchange|(bank_clearing_|outside_).*)$')"
+    }
+  }];
   // Ask for it only when it is needed: it reads all entries of the account. With too many of these reads at a time, the
   // call fails with RESOURCE_EXHAUSTED.
   bool with_posted_amount = 2;
@@ -75,9 +90,16 @@ message FindBalancesResponse {
 }
 
 message FindEntriesRequest {
-  string account_id = 1;
+  string account_id = 1 [(buf.validate.field) = {
+    string: {pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+    cel: {
+      id: "account_id.customer"
+      message: "must be the account of a customer"
+      expression: "!this.matches('^(in_transit|fee_income|exchange|(bank_clearing_|outside_).*)$')"
+    }
+  }];
   // Only the entries before this one. Zero for the newest.
-  int64 before_id = 2;
+  int64 before_id = 2 [(buf.validate.field).int64.gte = 0];
 }
 
 message FindEntriesResponse {
@@ -110,7 +132,7 @@ message Party {
 }
 
 message RequestToConfirm {
-  RecordRequest request = 1;
+  RecordRequest request = 1 [(buf.validate.field).required = true];
   // Refuses the request for good when the ledger does not have it. Only for pay and send.
   bool close_if_missing = 2;
 }
@@ -125,49 +147,106 @@ message ConfirmedRequest {
 // An amount is a decimal number as text, such as 10.50, because a floating point number cannot hold every amount. It is
 // never negative. A currency is an ISO 4217 code, such as USD.
 message Pay {
-  string sender_account_id = 1;
+  string sender_account_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // Without the fee. The sender pays both.
-  string sent_amount = 2;
-  string fee = 3;
+  string sent_amount = 2 [(buf.validate.field) = {
+    string: {pattern: "^[0-9]{1,16}(\\.[0-9]{1,3})?$"}
+    cel: {
+      id: "amount.positive"
+      message: "must be more than zero"
+      expression: "this.matches('[1-9]')"
+    }
+  }];
+  string fee = 3 [(buf.validate.field).string.pattern = "^[0-9]{1,16}(\\.[0-9]{1,3})?$"];
   // Of the sent amount and the fee.
-  string sender_currency = 4;
-  string receiver_account_id = 5;
+  string sender_currency = 4 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
+  string receiver_account_id = 5 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // The same as the sent amount when the currency is the same.
-  string received_amount = 6;
-  string receiver_currency = 7;
+  string received_amount = 6 [(buf.validate.field) = {
+    string: {pattern: "^[0-9]{1,16}(\\.[0-9]{1,3})?$"}
+    cel: {
+      id: "amount.positive"
+      message: "must be more than zero"
+      expression: "this.matches('[1-9]')"
+    }
+  }];
+  string receiver_currency = 7 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
 }
 
 message Send {
-  string sender_account_id = 1;
+  option (buf.validate.message).cel = {
+    id: "send.paying_bank"
+    message: "paying_bank is only for someone outside, who needs one"
+    expression: "has(this.receiver_outside) == (this.paying_bank != '')"
+  };
+
+  string sender_account_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // Without the fee. The sender pays both.
-  string sent_amount = 2;
-  string fee = 3;
+  string sent_amount = 2 [(buf.validate.field) = {
+    string: {pattern: "^[0-9]{1,16}(\\.[0-9]{1,3})?$"}
+    cel: {
+      id: "amount.positive"
+      message: "must be more than zero"
+      expression: "this.matches('[1-9]')"
+    }
+  }];
+  string fee = 3 [(buf.validate.field).string.pattern = "^[0-9]{1,16}(\\.[0-9]{1,3})?$"];
   // Of the sent amount and the fee.
-  string sender_currency = 4;
+  string sender_currency = 4 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
   oneof receiver {
-    string receiver_account_id = 5;
+    option (buf.validate.oneof).required = true;
+    string receiver_account_id = 5 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
     // Someone who is not our customer. The ledger opens an account for them when it does not have one.
     OutsideAccount receiver_outside = 6;
   }
   // The amount in it can still be unknown. It comes with deliver.
-  string receiver_currency = 7;
+  string receiver_currency = 7 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
   // Our bank that will pay someone outside, such as PARTNER. Empty when the receiver is a customer.
-  string paying_bank = 8;
+  string paying_bank = 8 [(buf.validate.field) = {
+    string: {in: ["PARTNER", "NORTH"]}
+    ignore: IGNORE_IF_ZERO_VALUE
+  }];
 }
 
 message OutsideAccount {
-  string name = 1;
-  string bank = 2;
-  string account_number = 3;
+  string name = 1 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
+  string bank = 2 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
+  string account_number = 3 [(buf.validate.field).string.pattern = "^[A-Za-z0-9]{1,34}$"];
 }
 
 message Deliver {
   // The same as the sent amount when the currency is the same.
-  string received_amount = 1;
+  string received_amount = 1 [(buf.validate.field) = {
+    string: {pattern: "^[0-9]{1,16}(\\.[0-9]{1,3})?$"}
+    cel: {
+      id: "amount.positive"
+      message: "must be more than zero"
+      expression: "this.matches('[1-9]')"
+    }
+  }];
   // The same as in send.
-  string receiver_currency = 2;
+  string receiver_currency = 2 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
   // The same as the paying bank in send. Empty when the receiver is a customer.
-  string paid_by_bank = 3;
+  string paid_by_bank = 3 [(buf.validate.field) = {
+    string: {in: ["PARTNER", "NORTH"]}
+    ignore: IGNORE_IF_ZERO_VALUE
+  }];
 }
 
 message Return {

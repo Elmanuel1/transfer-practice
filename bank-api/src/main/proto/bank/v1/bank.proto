@@ -1,10 +1,15 @@
 // What the transfer apps can ask the proxy of a bank. Clients and the server are never updated at the same moment, so a
 // field number is never used again, and a field is never removed or changed.
+//
+// The rules next to the fields of a request are checked before the call. A request that breaks one is not accepted.
+//
+// The long pattern of a text refuses what is only white space, as Java's Character.isWhitespace has it. The public API does the same.
 
 syntax = "proto3";
 
 package bank.v1;
 
+import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
 
 option java_multiple_files = true;
@@ -39,13 +44,16 @@ service BankPayments {
 }
 
 message SendRequest {
-  string payment_id = 1;
+  string payment_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // What the receiver gets.
-  Money amount = 2;
-  Sender sender = 3;
-  Receiver receiver = 4;
+  Money amount = 2 [(buf.validate.field).required = true];
+  Sender sender = 3 [(buf.validate.field).required = true];
+  Receiver receiver = 4 [(buf.validate.field).required = true];
   // What the sender wants the receiver to read. It can be empty.
-  string message = 5;
+  string message = 5 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*$"
+    max_len: 140
+  }];
 }
 
 message SendResponse {
@@ -53,8 +61,12 @@ message SendResponse {
 }
 
 message FindRequest {
-  // At most 100.
-  repeated string payment_ids = 1;
+  repeated string payment_ids = 1 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      string: {pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+    }
+  }];
 }
 
 message FindResponse {
@@ -63,9 +75,9 @@ message FindResponse {
 }
 
 message CancelRequest {
-  string payment_id = 1;
+  string payment_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // Saved when the proxy does not have the payment, so that an answer of the bank can be checked.
-  Money amount = 2;
+  Money amount = 2 [(buf.validate.field).required = true];
 }
 
 message CancelResponse {
@@ -73,9 +85,9 @@ message CancelResponse {
 }
 
 message RequestCancellationRequest {
-  string payment_id = 1;
+  string payment_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
   // As in CancelRequest.
-  Money amount = 2;
+  Money amount = 2 [(buf.validate.field).required = true];
 }
 
 message RequestCancellationResponse {
@@ -90,7 +102,7 @@ message FindReturnsResponse {
 }
 
 message ConfirmReturnRequest {
-  string payment_id = 1;
+  string payment_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
 }
 
 message ConfirmReturnResponse {}
@@ -98,27 +110,51 @@ message ConfirmReturnResponse {}
 // The value is a decimal number as text, such as 10.50, because a floating point number cannot hold every amount. The
 // currency is an ISO 4217 code, such as USD.
 message Money {
-  string value = 1;
-  string currency = 2;
+  string value = 1 [(buf.validate.field) = {
+    string: {pattern: "^[0-9]{1,16}(\\.[0-9]{1,3})?$"}
+    cel: {
+      id: "amount.positive"
+      message: "must be more than zero"
+      expression: "this.matches('[1-9]')"
+    }
+  }];
+  string currency = 2 [(buf.validate.field).string = {
+    in: ["CAD", "EUR", "JPY", "KWD", "USD"]
+  }];
 }
 
 // Our customer. A bank needs the name and the address to check a payment for fraud and sanctions.
 message Sender {
-  string account_id = 1;
-  string name = 2;
-  string street = 3;
-  string postcode = 4;
-  string town = 5;
+  string account_id = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_:-]{1,64}$"];
+  string name = 2 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
+  string street = 3 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
+  string postcode = 4 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 16
+  }];
+  string town = 5 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
   // An ISO 3166 code, such as NG.
-  string country = 6;
+  string country = 6 [(buf.validate.field).string.pattern = "^[A-Z]{2}$"];
 }
 
 message Receiver {
-  string name = 1;
+  string name = 1 [(buf.validate.field).string = {
+    pattern: "^[^\\x00]*[^\\s\\x00\\x0B\\x1C-\\x1F\\x{1680}\\x{2000}-\\x{2006}\\x{2008}-\\x{200A}\\x{2028}\\x{2029}\\x{205F}\\x{3000}][^\\x00]*$"
+    max_len: 140
+  }];
   // A BIC.
-  string bank = 2;
+  string bank = 2 [(buf.validate.field).string.pattern = "^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$"];
   // An IBAN or a local number.
-  string account_number = 3;
+  string account_number = 3 [(buf.validate.field).string.pattern = "^[A-Za-z0-9]{1,34}$"];
 }
 
 message Payment {

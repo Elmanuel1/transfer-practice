@@ -8,23 +8,23 @@ public final class InvalidLedgerRequestException extends WrongRequestException {
     private static final int MAX_LOGGED = 100;
 
     public enum Field {
-        PRODUCT,
-        CLIENT_ID,
         REQUEST,
         REQUESTS_TO_CONFIRM,
         CLOSE_IF_MISSING,
-        SENDER_ACCOUNT_ID,
         RECEIVER,
-        RECEIVER_NAME,
-        RECEIVER_BANK,
-        RECEIVER_ACCOUNT_NUMBER,
         BANK,
         AMOUNT,
         CURRENCY
     }
 
-    public InvalidLedgerRequestException(Field field) {
-        this(field, NOT_SHOWN);
+    /** For a request that breaks a rule in ledger.proto. */
+    public InvalidLedgerRequestException(String problem) {
+        super("The ledger does not accept the request: %s".formatted(problem));
+    }
+
+    public InvalidLedgerRequestException(Field field, String value, Throwable cause) {
+        this(field, value);
+        initCause(cause);
     }
 
     // The value comes from outside, so it cannot start a new log line or fill the log.

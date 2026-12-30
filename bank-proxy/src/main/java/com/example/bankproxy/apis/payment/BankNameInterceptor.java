@@ -9,6 +9,7 @@ import io.grpc.ServerInterceptor;
 import io.grpc.Status;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.annotation.Order;
 import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @GlobalServerInterceptor
+// Before the check of the request, which would close a refused call a second time.
+@Order(10)
 @RequiredArgsConstructor
 class BankNameInterceptor implements ServerInterceptor {
 
