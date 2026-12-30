@@ -1,7 +1,7 @@
 package com.example.fictionalbankproxy
 
 import com.example.bankproxy.BankDatabase
-import com.example.bankproxy.models.payment.BankReply
+import com.example.bankproxy.models.payment.CompletedRequest
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusReply
@@ -276,8 +276,8 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def claimed = payments.claimNextFollowUpRequests(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
-        def old = new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
-        def last = new BankReply.ToStatusRequest(claimed, new StatusReply.NotFound())
+        def old = new CompletedRequest.CreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
+        def last = new CompletedRequest.StatusRequest(claimed, new StatusReply.NotFound())
 
         when:
         def sendAgain = payments.saveReplies(oldFirst ? [old, last] : [last, old])
@@ -310,8 +310,8 @@ class InstanceSpec extends FictionalBankSpecification {
 
         when:
         payments.saveReplies([
-                new BankReply.ToStatusRequest(claimed, new StatusReply.Paid()),
-                new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
+                new CompletedRequest.StatusRequest(claimed, new StatusReply.Paid()),
+                new CompletedRequest.CreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
         ])
 
         then:

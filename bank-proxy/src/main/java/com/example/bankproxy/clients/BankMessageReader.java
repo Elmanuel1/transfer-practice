@@ -1,6 +1,5 @@
 package com.example.bankproxy.clients;
 
-import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.exception.InvalidMessageException;
 import com.example.bankproxy.exception.InvalidSignatureException;
 import com.example.bankproxy.exception.MessageTooLargeException;
@@ -15,8 +14,6 @@ import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.SendReply;
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -33,16 +30,15 @@ public class BankMessageReader {
 
     private static final Pattern PAYMENT_ID = Pattern.compile("[!-~]{1,64}");
 
-    private final BankTranslator translator;
-    private final BankProxyProperties properties;
+    private final BankSignatureVerifier verifier;
+    private final BankMessageTranslator translator;
 
     public BankMessage read(HttpHeaders headers, InputStream stream) throws IOException {
         byte[] body = stream.readNBytes(LONGEST_BODY + 1);
         if (body.length > LONGEST_BODY) {
             throw new MessageTooLargeException(LONGEST_BODY);
         }
-        Duration age = Duration.between(translator.verify(headers, body), Instant.now());
-        if (age.abs().compareTo(properties.messageValidFor()) > 0) {
+        if (!verifier.isValid(headers, body)) {
             throw new InvalidSignatureException();
         }
         BankMessage message = translator.readMessage(body);

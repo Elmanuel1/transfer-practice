@@ -3,6 +3,7 @@ package com.example.bankproxy.clients;
 import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.payment.BankCancellationStatus;
+import com.example.bankproxy.models.payment.BankReply;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -64,9 +65,7 @@ public class BankClient {
                 "bank",
                 properties.url().getHost(),
                 new BreakerConfig(limits.calls(), limits.failurePercent(), limits.testCalls(), limits.openFor()),
-                settings -> settings.recordResult(reply -> reply instanceof SendReply.NoAnswer
-                        || reply instanceof StatusReply.NoAnswer
-                        || reply instanceof CancellationReply.NoAnswer),
+                settings -> settings.recordResult(reply -> reply instanceof BankReply.NoAnswer),
                 metrics);
     }
 
@@ -81,62 +80,49 @@ public class BankClient {
 
     public SendReply send(SavedSend send) {
         PaymentOrder order = send.claimed().payment().order();
-        SendReply noAnswer = new SendReply.NoAnswer();
         Optional<PaymentInstruction> instruction = send.use(sendValidFor);
         if (instruction.isEmpty()) {
             breaker.releasePermission();
-            return noAnswer;
+            return new BankReply.NoAnswer();
         }
         paymentLog.send(order.id(), send.claimed().payment().count().sends());
-        SendReply reply = callAndMeasure(
-                "send",
-                noAnswer,
-                () -> call(order, null, translator.toSend(order, instruction.get()), translator::readSendReply, noAnswer));
-        if (reply instanceof SendReply.UnknownCode unknown) {
-            BankCode.logUnknown(order.id(), unknown.code());
-        }
-        return reply;
+        CreditTransferTranslator transfers = translator.creditTransfer();
+        return callAndMeasure("send", order.id(), () -> call(
+                order, null, transfers.toRequest(order, instruction.get()), transfers::readReply, new BankReply.NoAnswer()));
     }
 
     public StatusReply findStatus(PaymentOrder order) {
-        StatusReply noAnswer = new StatusReply.NoAnswer();
-        StatusReply reply = callAndMeasure(
-                "find_status",
-                noAnswer,
-                () -> call(order, null, translator.toStatusRequest(order.id()), translator::readStatusReply, noAnswer));
-        if (reply instanceof StatusReply.UnknownCode unknown) {
-            BankCode.logUnknown(order.id(), unknown.code());
-        }
+        StatusRequestTranslator requests = translator.statusRequest();
+        StatusReply reply = callAndMeasure("find_status", order.id(), () -> call(
+                order, null, requests.toRequest(order.id()), requests::readReply, new BankReply.NoAnswer()));
         return reply instanceof StatusReply.Failed(String reason) ? new StatusReply.Failed(BankCode.knownReason(reason, order.id())) : reply;
     }
 
     public CancellationReply requestCancellation(PaymentOrder order, CancellationMessage message) {
-        CancellationReply noAnswer = new CancellationReply.NoAnswer();
-        CancellationReply reply = callAndMeasure(
-                "request_cancellation",
-                noAnswer,
-                () -> call(order, message, translator.toCancellationRequest(order, message), translator::readCancellationReply, noAnswer));
-        if (reply instanceof CancellationReply.UnknownCode unknown) {
-            BankCode.logUnknown(order.id(), unknown.code());
-        }
+        CancellationTranslator cancellations = translator.cancellation();
+        CancellationReply reply = callAndMeasure("request_cancellation", order.id(), () -> call(
+                order, message, cancellations.toRequest(order, message), cancellations::readReply, new BankReply.NoAnswer()));
         return reply instanceof CancellationReply.Received(BankCancellationStatus(var code, String reason))
                 ? CancellationReply.of(code, BankCode.knownReason(reason, order.id()))
                 : reply;
     }
 
-    private <R> R callAndMeasure(String name, R noAnswer, Supplier<R> call) {
+    private <R extends BankReply> R callAndMeasure(String name, PaymentId id, Supplier<R> call) {
         long start = System.nanoTime();
         R reply = breaker.callPermitted(call);
-        metrics.timer("bank.calls", "Time of a call to the bank", "call", name, "result", reply.equals(noAnswer) ? "no_answer" : "answered")
+        metrics.timer("bank.calls", "Time of a call to the bank", "call", name, "result", reply instanceof BankReply.NoAnswer ? "no_answer" : "answered")
                 .record(Duration.ofNanos(System.nanoTime() - start));
+        if (reply instanceof BankReply.UnknownCode unknown) {
+            BankCode.logUnknown(id, unknown.code());
+        }
         return reply;
     }
 
-    private <R> R call(
+    private <R extends BankReply> R call(
             PaymentOrder order,
             @Nullable CancellationMessage message,
             BankRequest request,
-            Function<BankResponse, R> read,
+            Function<BankResponse, ReferencedReply<R>> read,
             R noAnswer) {
         PaymentId id = order.id();
         try {
@@ -147,17 +133,17 @@ public class BankClient {
                     .exchangeForRequiredValue((sent, received) -> new BankResponse(
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
-            if (!translator.readOriginalTransaction(response).matches(order, message)) {
+            ReferencedReply<R> referenced = read.apply(response);
+            if (!referenced.reference().matches(order, message)) {
                 paymentLog.rejectReport(id, "got an answer about another payment or another amount, so it does not count");
                 return noAnswer;
             }
-            R reply = read.apply(response);
-            if (reply.equals(noAnswer)) {
+            if (referenced.reply() instanceof BankReply.NoAnswer) {
                 log.atWarn()
                         .addKeyValue("transfer_id", id.value())
                         .log("The bank answered with HTTP status {} about payment {}, and not what became of it", response.status(), id);
             }
-            return reply;
+            return referenced.reply();
         } catch (RestClientException failed) {
             log.atWarn().addKeyValue("transfer_id", id.value()).setCause(failed).log("No answer of the bank about payment {}", id);
             return noAnswer;

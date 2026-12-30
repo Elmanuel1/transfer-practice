@@ -3,6 +3,9 @@ package com.example.bankproxy
 import com.example.bankproxy.clients.BankClient
 import com.example.bankproxy.clients.BankRequest
 import com.example.bankproxy.clients.BankTranslator
+import com.example.bankproxy.clients.CancellationTranslator
+import com.example.bankproxy.clients.CreditTransferTranslator
+import com.example.bankproxy.clients.StatusRequestTranslator
 import com.example.bankproxy.clients.SavedSend
 import com.example.bankproxy.config.BankProxyProperties
 import com.example.bankproxy.config.PaymentLog
@@ -14,7 +17,7 @@ import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentInstruction
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.SendCount
-import com.example.bankproxy.models.payment.SendReply
+import com.example.bankproxy.models.payment.BankReply
 import com.example.transfers.config.Metrics
 import com.example.transfers.database.Committed
 import com.example.transfers.models.currency.Currency
@@ -47,13 +50,13 @@ class SendLimitSpec extends Specification {
         given:
         def registry = new SimpleMeterRegistry()
         def metrics = new Metrics(registry)
-        def bank = new BankClient(Stub(BankTranslator), settings(60, 180), new PaymentLog(metrics), metrics)
+        def bank = new BankClient(bankThatGets(Stub(CreditTransferTranslator)), settings(60, 180), new PaymentLog(metrics), metrics)
 
         when: "as many as the breaker looks at"
         def replies = (1..20).collect { bank.send(savedBefore(Duration.ofSeconds(31))) }
 
         then:
-        replies.every { it instanceof SendReply.NoAnswer }
+        replies.every { it instanceof BankReply.NoAnswer }
         !bank.down
         registry.find('bank.calls').timer() == null
         registry.get('bank.sends').counters().every { it.count() == 0 }
@@ -61,11 +64,11 @@ class SendLimitSpec extends Specification {
 
     def "sends that are not made while the bank is tested leave the test calls to others"() {
         given: "a bank that nobody can reach"
-        def translator = Stub(BankTranslator) {
-            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        def translator = Stub(CreditTransferTranslator) {
+            toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
         def take = { !bank.takeWork(1) { ['payment'] }.empty }
         20.times { bank.send(savedBefore(Duration.ZERO)) }
 
@@ -87,11 +90,11 @@ class SendLimitSpec extends Specification {
 
     def "a bank that is tested gets no more than the test calls, and a call that is not needed is left to others"() {
         given: "a bank that nobody can reach"
-        def translator = Stub(BankTranslator) {
-            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        def translator = Stub(CreditTransferTranslator) {
+            toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
         20.times { bank.send(savedBefore(Duration.ZERO)) }
         def picked = []
 
@@ -108,11 +111,11 @@ class SendLimitSpec extends Specification {
 
     def "a look for work that began before the bank was down allows no further test calls"() {
         given: "a bank that nobody can reach"
-        def translator = Stub(BankTranslator) {
-            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        def translator = Stub(CreditTransferTranslator) {
+            toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
         def take = { bank.takeWork(1) { ['payment'] }.size() }
 
         when: "it finds nothing, and ends after the first of the 3 test calls"
@@ -171,5 +174,9 @@ class SendLimitSpec extends Specification {
         new BankProxyProperties('PARTNER', URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 50, 3,
                 seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300), seconds(300),
                 new BankProxyProperties.Breaker(20, 50, 3, openFor))
+    }
+
+    private BankTranslator bankThatGets(CreditTransferTranslator transfers) {
+        new BankTranslator(transfers, Stub(StatusRequestTranslator), Stub(CancellationTranslator))
     }
 }

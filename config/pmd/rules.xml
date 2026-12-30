@@ -166,6 +166,19 @@
 
     <rule ref="category/java/errorprone.xml/EmptyCatchBlock"/>
 
+    <!-- An exception that is thrown because of another one keeps it as its cause. -->
+    <rule ref="category/java/bestpractices.xml/PreserveStackTrace">
+        <properties>
+            <!-- NoAnswerException has no cause on purpose, and an error taken out of the caught exception is the original one. -->
+            <property name="violationSuppressXPath">
+                <value><![CDATA[
+.[descendant-or-self::ClassType[@SimpleName = 'NoAnswerException']
+    or descendant-or-self::VariableAccess/@Name = ancestor::CatchClause//TypePattern/VariableId/@Name]
+]]></value>
+            </property>
+        </properties>
+    </rule>
+
     <rule name="ThinController" language="java" class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
           message="a controller parses, delegates and returns; no try/catch and no if (the global handler and the service own them)">
         <priority>3</priority>

@@ -1,6 +1,7 @@
 package com.example.bankproxy
 
 import com.example.bankproxy.models.payment.BankCancellationStatus
+import com.example.bankproxy.models.payment.BankReply
 import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
@@ -49,7 +50,7 @@ class PaymentRulesSpec extends Specification {
         2     | 180   | new StatusReply.Failed('AC04') || Decision.End
         3     | 0     | new StatusReply.Paid()         || Decision.End
         3     | 9999  | new StatusReply.InProgress()   || Decision.AskAgain
-        3     | 9999  | new StatusReply.NoAnswer()     || Decision.AskAgain
+        3     | 9999  | new BankReply.NoAnswer()       || Decision.AskAgain
     }
 
     def "a person is told of each limit, when a call takes #call s, a check comes #late s late, and 'not found' counts after #trusted s"() {
@@ -65,7 +66,7 @@ class PaymentRulesSpec extends Specification {
             if (payment.isOverdue(saved, policy)) {
                 told << now + call
             }
-            payment = payment.decide(StatusCheck.of(asked, new StatusReply.NoAnswer(), policy), saved, policy).payment()
+            payment = payment.decide(StatusCheck.of(asked, new BankReply.NoAnswer(), policy), saved, policy).payment()
             now = Duration.between(SENT, payment.nextCall().at()).toSeconds() + late
         }
 

@@ -3,16 +3,8 @@ package com.example.bankproxy.models.payment;
 import org.jspecify.annotations.Nullable;
 
 /** What the bank said about the status of a payment. {@link StatusCheck} says what that is worth. */
-public sealed interface StatusReply {
-
-    /** Null when the bank has not decided. */
-    default @Nullable ResultCode result() {
-        return switch (this) {
-            case Paid _ -> ResultCode.ACSC;
-            case Failed _ -> ResultCode.RJCT;
-            case InProgress _, NotFound _, UnknownCode _, NoAnswer _ -> null;
-        };
-    }
+public sealed interface StatusReply extends BankReply
+        permits StatusReply.Paid, StatusReply.Failed, StatusReply.InProgress, StatusReply.NotFound, BankReply.UnknownCode, BankReply.NoAnswer {
 
     record Paid() implements StatusReply {}
 
@@ -22,9 +14,4 @@ public sealed interface StatusReply {
     record InProgress() implements StatusReply {}
 
     record NotFound() implements StatusReply {}
-
-    /** A code that the translator does not know. It is never taken as paid or failed. */
-    record UnknownCode(String code) implements StatusReply {}
-
-    record NoAnswer() implements StatusReply {}
 }

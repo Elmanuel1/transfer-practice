@@ -7,11 +7,13 @@ import java.time.Duration;
 import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Proof that this instance is the writer. Nothing can be saved without it. Closing it ends the connection and frees the lock. */
+@Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class WriterLock implements AutoCloseable {
 
@@ -40,8 +42,8 @@ public final class WriterLock implements AutoCloseable {
         if (!isLost) {
             try {
                 isLost = !Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) open -> open.isValid((int) answerTimeout.toSeconds())));
-            } catch (CannotGetJdbcConnectionException _) {
-                // The driver has closed the connection already.
+            } catch (CannotGetJdbcConnectionException closed) {
+                log.info("The driver has closed the connection of the writer already", closed);
                 isLost = true;
             }
         }

@@ -319,6 +319,14 @@ class MessageSpec extends FictionalBankSpecification {
         'of more than 64 KB'     | ' ' * 65537                                                                           | 413
     }
 
+    def "the log says why a message cannot be read, and nothing of what is in it"() {
+        when:
+        FictionalBank.post(app.messagePort(), 'Alice Sender')
+
+        then:
+        errors() == ['Refused a message: The message of the bank cannot be read, or has no id, payment or code. Cause: StreamReadException']
+    }
+
     def "the bank's answer to a cancellation request can come as a message"() {
         given:
         sentRequest()

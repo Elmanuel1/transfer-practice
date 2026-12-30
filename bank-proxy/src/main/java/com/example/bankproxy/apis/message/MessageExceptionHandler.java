@@ -30,7 +30,8 @@ class MessageExceptionHandler {
     @ExceptionHandler
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     void invalid(InvalidMessageException wrong) {
-        log.error("Refused a message: {}", wrong.getMessage());
+        Throwable cause = wrong.getCause();
+        log.error("Refused a message: {}. Cause: {}", wrong.getMessage(), cause == null ? "none" : cause.getClass().getSimpleName());
     }
 
     // Mostly the database. The bank sends the message again.
