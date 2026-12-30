@@ -43,56 +43,55 @@ start without Kafka. It makes its topics with 3 copies. A Kafka with one broker 
 
 | Id | Requirement | Source |
 |---|---|---|
-| R1 | A transfer to someone outside is `IN_PROGRESS`; it lowers available by the amount and the fee, and posted only when the bank settles it | asked |
+| R1 | A transfer to someone outside is `IN_PROGRESS`; it lowers available by the amount and the fee, and posted only when the bank paid | asked |
 | R2 | A key belongs to one account: the same body returns the first quote, another body is `422`, also when it only leaves out or adds a field, and a copy at the same moment can get `409` and is sent again; another account can use the same key | asked |
 | R3 | `400` missing key or invalid body, `404` unknown account, `422` wrong currency, or too little available for the transfer | asked |
 | R4 | `GET /transfers/{id}`, `GET /quotes/{id}` and `GET /accounts/{id}`, or `404` | asked |
-| R5 | `SETTLED` lowers posted, `REJECTED` gives the amount and the fee back, `RETURNED` the amount | asked |
-| R6 | A repeated `eventId` is `200` and changes nothing | asked |
-| R7 | `RETURNED` before `SETTLED` is `200` and takes effect once `SETTLED` arrives | asked |
-| R8 | `409` for an event that can never apply, or that comes before the ledger has taken the money of a payment of today, `404` for an unknown transfer | asked |
+| R5 | A payment that the bank made lowers posted, one that it did not make gives the amount and the fee back, and money that it sends back later gives back the amount | asked |
+| R6 | The same answer of a proxy again changes nothing | asked |
+| R7 | Money that comes back before the ledger has delivered the payment is kept, and follows | asked |
+| R8 | An answer that can never apply changes nothing, and calls a person | asked |
 | R9 | The statement lists each payment and its fee as soon as the money leaves, newest first; starting balance plus entries equals available | asked |
 | R10 | R1 to R9 and R15 to R17 hold when requests arrive at the same moment | asked |
 | R11 | Data survives a restart, also a killed process | asked, the kill is assumed |
 | R12 | A key whose quote request failed is free: a retry runs again. A transfer that was refused for too little money stays `REJECTED` with `AM04`, and a new try needs a new quote | assumed |
-| R13 | A new `eventId` that repeats a past step (a second `SETTLED`) can never apply: `409` | assumed |
-| R14 | After an early `RETURNED`, only `SETTLED` can follow; `REJECTED` is `409` | assumed |
+| R13 | The first final result of a payment counts, and a later one changes nothing | assumed |
+| R14 | Only a payment that the bank made can come back | assumed |
 | R15 | `POST /quotes` gives the fee, the rate and the received amount, and moves no money | asked |
 | R16 | `POST /transfers` with a quote id works once per quote, at the quoted price: inside the money moves, through a bank it leaves the sender and is on its way; an expired quote is `409` | asked |
 | R17 | The fee share is a setting; the exchange rate comes from its own service, which has its own app. The provider is a file here | asked |
 | R19 | The fee is rounded up and the received amount down. A bank's return keeps the fee and uses the rate of the transfer; a rejection gives the fee back | assumed |
-| R20 | Each bank sends its own format, mapped to one `BankEvent`; an event id is unique within its bank, and one used for another transfer or type is `409` | asked |
-| R21 | A transfer keeps the bank of its account; a report from another bank is `404` and changes nothing | asked |
+| R20 | Each bank has a proxy of its own, which turns the format of the bank into the one contract of all proxies | asked |
+| R21 | A transfer keeps the bank of its account, and only the proxy of that bank is asked about it | asked |
 | R22 | One request for every transfer; the service picks the route from the kind of counterparty. An unknown account id is `404`, never sent to a bank | asked |
 | R23 | Someone outside can receive another currency than the sender sends | asked |
 | R24 | Someone outside has a name, an account number and a bank (BIC); a transfer can carry a message of 140 characters | asked |
 | R25 | A user has a name and an address, and can have several accounts. Each account has one user | asked |
-| R26 | A rejection or return keeps the bank's ISO 20022 reason code, and the API explains it; an unknown code does not stop the event | asked, the unknown code is assumed |
+| R26 | A rejection or return keeps the bank's ISO 20022 reason code, and the API explains it; an unknown code does not stop the result | asked, the unknown code is assumed |
 | R27 | A transfer id is a version 4 UUID, the format of the ISO 20022 tracking id (UETR) | asked |
 | R28 | A later payment date takes the money at once and sends it once on the day, at the quoted price; without a date it leaves today | asked, taking the money at once and the limit of 30 days, a setting, are assumed |
 | R29 | A limit in percent on a fall of the rate, per transfer or as a setting: a later payment is then sent at the rate of the moment it is sent, or cancelled when that fell by more | asked, cancelling and counting only a fall are assumed |
 | R30 | A quote is a resource of its own: it never changes, and stays readable next to the rate that was used | asked |
 | R31 | An account holds one balance per currency. Money moves between them at a quoted rate; the wrong balance is never used | asked |
-| R32 | A customer can cancel a transfer until its money goes to the receiver or a payment is with a bank. All the money comes back, also the fee. Later, but before the transfer has ended, the request is accepted and the answer is `REJECTED`. One that has ended is `409` | asked |
+| R32 | A customer can cancel a transfer until its money goes to the receiver. The bank decides about a payment that it may have. All the money comes back, also the fee. Later, but before the transfer has ended, the request is accepted and the answer is `REJECTED`. One that has ended is `409` | asked |
 
 **Quote, then transfer**: a quote says what the customer asked for and what it costs. It has its own table and
 endpoint, and moves no money. Sending its id creates the transfer. `Counterparty` is our own account or someone
 outside, which decides the route, and the quote keeps the bank, or none. `Transfer.start` follows it: inside, the money
-moves at once; outside, it is on its way until the bank reports. A later payment date takes it from the sender first on both routes. The
+moves at once; outside, it is on its way until its bank has decided. A later payment date takes it from the sender first on both routes. The
 caller sends the same two requests for both.
 
 **Modules**: `ledger-model` has the currencies with their decimals, the banks, and the id of a balance. `database` opens a transaction.
 `core` uses both, and has the rules, the services and the repositories. All money is in the ledger. `ledger-client` calls it,
 and `LedgerRequestMapper` in `core` says what a waiting transfer asks it. Four apps are built from `core`. `transfer-service` answers
-customers and banks. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
+customers. `scheduler` sends what is due, so a busy API does not slow it down, and each can have its own
 number of copies. `transfer-consumer` carries out what a transfer waits for, when a message says that it waits. `exchange-rates` fetches the rates, so a slow provider never holds up a quote. It
 starts only the parts of `core` for exchange rates. They share one PostgreSQL. The two apps of the ledger share another. No app has Flyway: a container for each database runs its migrations, and is deployed separately from the apps. So the database user of an app
 cannot change a table.
 
-**Structure**: a folder per layer, and in it a folder per entity: `account`, `quote`, `transfer` and
-`exchangerate`. `models`
-and `apis` also have `bankevent`, for the banks' formats. Architecture tests fail the build when a class is anywhere
-else, so `services.quote` is the only place for `QuoteService`. One transaction still spans several entities, such as a bank event and its
+**Structure**: a folder per layer, and in it a folder per entity, such as `account`, `quote`, `transfer` or
+`bankpayment`. Architecture tests fail the build when a class is outside such a folder,
+so `services.quote` is the only place for `QuoteService`. One transaction can still span several entities, such as a quote and its
 transfer; the services pass its `tx` along.
 
 - `models`: a `Quote` is a `TransferOrder`, what the customer asked for, with its `Price`. It knows nothing of
@@ -101,7 +100,7 @@ transfer; the services pass its `tx` along.
   are legal from it. An `Account` is an `AccountRow`, the person and the bank, with one balance for each currency from the ledger.
   `QuoteRow` and `TransferRow` are the flat rows.
 - `services`: `QuoteService` prices an order at the rate of the moment and saves the quote. `TransferService` creates
-  transfers from quotes and sends the scheduled ones, and `BankEventService` saves what a bank reports, and what the transfer asks the ledger because of it. `AccountService`
+  transfers from quotes and sends the scheduled ones, and `BankPaymentService` asks the proxy of a bank, and saves what the transfer becomes with its answer. `AccountService`
   puts an account together from our table and the ledger. Each uses only its own repository. Only the ledger changes a balance. Each is an interface with one hidden `Impl`. Architecture
   tests require that, and exactly one repository per service.
 - `repositories`: one interface per entity, with its SQL in a hidden `Impl`.
@@ -109,22 +108,21 @@ transfer; the services pass its `tx` along.
 - `clients`: what we ask of others, behind an interface. `ExchangeRateCache` keeps copies of the rates in
   Redis, with the `cache` module. In `exchange-rates`, `ExchangeRateProvider` fetches them; `FileExchangeRateProvider` reads a file, and a real
   provider replaces only that class.
-- `apis`: controllers and their request and response types. Each bank has one `BankEventRequest`, which turns its
-  format into our `BankEvent`. Nothing behind the controller knows which formats exist.
+- `apis`: controllers and their request and response types, jobs, and what handles a message from Kafka.
 - `config`: the settings, checked when an app starts, the ISO reason codes, read once at the start, and the shared
   check of the `Idempotency-Key` header.
 - `database`: opens a database transaction, and gives out the `DbTransaction` that proves one is open.
 - `exception`: one class per failure, and the handler that maps them to HTTP.
-- Next likely requirement, a new event type: one enum value, a `switch` case the compiler demands for each state that
-  accepts events, and one method on the state it is legal from. A new kind of movement also needs a
+- Next likely requirement, a new answer of the proxies: one record of the sealed `PaymentAnswer`, the `switch` case that the compiler then
+  demands, and one method on the state it is legal from. A new kind of movement also needs a
   `WaitingTransfer` that asks for it, a `LedgerRequest` with its case in `TransferRow.toTransfer` and in `LedgerRequestMapper`, a migration for the check on
   `waiting_for`, and a request that the ledger knows.
 
 **Model**: `users(id, name + address)`, `accounts(id, kind, user_id, bank, currency)`, `quotes(id, account_id + idempotency_key unique, amount, currency,
 receiver_account_id, or receiver_name + account number and bank, received_currency, payment_date, max_rate_change_percent, message, omitted_fields, bank,
 fee, exchange_rate, received_amount, expires_at)`, `transfers(id, quote_id unique, status, return_received,
-reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation)`, `bank_events(bank + event_id primary key)`,
-`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet, or `SEND_TO_BANK` or `RESULT` while the proxy of a bank has to send the payment, or to say what became of it. No app fills in these two for a new transfer yet, and the job that asks the ledger leaves them out. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. A bank event fills the column with `DELIVER` or `RETURN`, and `transfer-consumer` always carries that out. So does the payment date of a scheduled transfer, unless a bank gets it. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
+reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation)`,
+`exchange_rates(id, from_currency, to_currency, rate, published_at, fetched_at)`. `waiting_for` is the request to the ledger service that has no answer yet, or `SEND_TO_BANK` or `RESULT` while the proxy of a bank has to send the payment, or to say what became of it. The job that asks the ledger leaves these two out. `transfer-service` saves each new transfer as waiting, and then asks the ledger. Without an answer, `transfer-consumer` asks again. Once the ledger took the money for a bank, and on the payment date of a scheduled transfer, the column has `SEND_TO_BANK`. The result of the bank changes it to `DELIVER` or `RETURN`. `transfer-consumer` carries all of these out. It then empties the column, or fills in the `RETURN` that follows when the bank sent the money back early. The publication `waiting_transfers` says which transfer changed and what it waits for, and nothing else of it. `cancellation` is what became of the wish of the customer to cancel. An empty `bank` means that the money stays
 inside. `omitted_fields` names which of the received currency, the payment date and the rate limit the customer did not send, because their columns can have what we filled in. The rate and received amount of a quote are the promised ones, and those of a transfer are the ones that were
 used.
 
@@ -158,23 +156,21 @@ the ledger can have the money of a transfer that still waits. The cost is one mo
 
 **States**: `Transfer` is sealed, with one record per state. A state has only the moves that are legal from it.
 `Transfer.start` turns a quote into a `FirstRequest`: `Pay` with a `CompletedTransfer`, or `Send` with a `BankTransfer.InProgress` or a
-`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. A `CompletedTransfer` is final. On the payment date, the `send` of a `ScheduledTransfer` leads to an `InProgress`, or it waits: with `DeliverInside` until it is a `CompletedTransfer`, or with `Return` until it is a
-`CancelledTransfer`, which is final. From `InProgress` the bank decides. This is the state once the ledger did what the event asks for:
+`ScheduledTransfer`. It becomes that transfer when its money has moved, or `Rejected` when there is too little. An `InProgress` then is a `WaitingForBank`. A `CompletedTransfer` is final. On the payment date, the `send` of a `ScheduledTransfer` leads to a `WaitingForBank`, or it waits: with `DeliverInside` until it is a `CompletedTransfer`, or with `Return` until it is a
+`CancelledTransfer`, which is final. From `WaitingForBank` the bank decides. This is the state once the ledger did what the result asks for:
 
-| State | Stored as | `SETTLED` | `REJECTED` | `RETURNED` |
+| State | Stored as | The bank paid | It did not pay | The money came back |
 |---|---|---|---|---|
-| `InProgress` | `IN_PROGRESS` | `Settled` | `Rejected` | `ReturnedEarly` |
-| `ReturnedEarly` | `IN_PROGRESS`, return received | `Returned` | refused | refused |
-| `Settled` | `SETTLED` | refused | refused | `Returned` |
-| `Rejected`, `Returned` | the same name | refused | refused | refused |
+| `WaitingForBank` | `IN_PROGRESS`, waiting for `SEND_TO_BANK` or `RESULT` | `Settled` | `Rejected`, or `CancelledTransfer` when the customer cancelled | asked again later |
+| `Settled` | `SETTLED` | no change | no change | `Returned` |
+| `Rejected`, `Returned` | the same name | no change | no change | refused, and a person is called |
 
-Until then the transfer keeps its status and waits: with `Deliver` after `SETTLED`, and with `Return` after `REJECTED`, or after `RETURNED` on a
-`Settled`. A `ReturnedEarly` that settles waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second. An `InProgress`
-that becomes `ReturnedEarly` waits for nothing, because its money stays in transit.
+Until then the transfer keeps its status and waits: with `Deliver` once the bank paid, and with `Return` once it did not pay, or once the money of a
+`Settled` came back. When the money comes back while the transfer still waits with `Deliver`, it is a `ReturnedEarly` and waits for both, one after the other: it is `SETTLED` once the first is done, and `Returned` after the second.
 
 **Cancelling**: `cancel` is a move of each state, decided from the row alone, under its lock. A `ScheduledTransfer` waits for `Return`, and is then a
 `CancelledTransfer`. A `Send` that has no answer only keeps the wish, because the ledger may or may not have the money. Once the ledger says that it took it, also when we learn that late, the
-transfer waits for `Return`. So money is given back only after we know that it was taken. In each other state that has not ended it is too late, and `REJECTED` is saved. The column has
+transfer waits for `Return`. So money is given back only after we know that it was taken. A `WaitingForBank` also keeps the wish, and its bank decides. In each other state that has not ended it is too late, and `REJECTED` is saved. The column has
 `REQUESTED` or `REJECTED`, and the customer sees `ACCEPTED` when a transfer with `REQUESTED` is `CANCELLED`. A check in the database keeps `REQUESTED` only where it still leads to `CANCELLED`.
 So an older version of an app cannot send a cancelled transfer to a bank: its change is refused, and tried again.
 
@@ -186,12 +182,12 @@ for `DELIVER` or `RETURN`, comes from the version before `IN_PROGRESS`, and is r
 **Payment date**: `DueTransferJob` looks every minute for scheduled transfers that are due, through an index on the
 status. Each is sent in its own transaction, so one failure does not stop the others. Every copy of the scheduler runs
 the job: the row lock and the state let one of them send. The money left the sender when the transfer was created, so it is there on the day.
-When the rate fell too far, the transfer waits with `RETURN` on both routes. Otherwise a bank gets it at once. Inside, it waits with `DELIVER`, and `transfer-consumer` asks the ledger to deliver the money. The job
+When the rate fell too far, the transfer waits with `RETURN` on both routes. Otherwise it waits with `SEND_TO_BANK`, and `transfer-consumer` gives it to the proxy of its bank. Inside, it waits with `DELIVER`, and `transfer-consumer` asks the ledger to deliver the money. The job
 leaves out transfers that wait, so it decides only once.
 
 **Limit on the rate change**: a quote that is used at once keeps its price, because it is valid for only 30 seconds.
 The limit is for a scheduled transfer. With a limit, what the receiver gets is not fixed until the payment date. At first only the sender's currency leaves: the amount and the fee. On the day the rate is read before the row is locked. Within
-the limit, the bank gets it, or the transfer inside waits with `DELIVER` and that price. Beyond it, it waits with `RETURN`, which gives the money back. No
+the limit, the transfer waits with that price: with `SEND_TO_BANK`, or inside with `DELIVER`. Beyond it, it waits with `RETURN`, which gives the money back. No
 later rate changes what was decided. Without
 a rate nothing is sent, and the job tries again. After an outage it uses the rate it finds then, not the one of the
 payment date. The limit still protects the receiver. The transfer then has the price that was used, and its
@@ -315,7 +311,7 @@ does not have it, the payment is `CANCELLED` with `BANK_UNAVAILABLE`. The settin
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
 asks the ledger for what it waits for at that moment, so an old message or a second one does no harm. Two instances can ask at the same time: the ledger
-does it once, and only the first answer changes the transfer, under the lock of its row. An answer counts only while the transfer still waits for that request. When a bank reports a return during the
+does it once, and only the first answer changes the transfer, under the lock of its row. An answer counts only while the transfer still waits for that request. When a bank sends money back during the
 call, the return is kept, and follows. What each answer means:
 
 | Answer | The transfer | The message |
@@ -375,16 +371,16 @@ The settings are `bank-payment.*`.
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `sendScheduled`, `cancel`, `carryOut` and `saveAnswer` on `TransferService`, and `receive` on `BankEventService`, each
-open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `receive` saves the event together with what the transfer waits for. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
-transaction opens, and the ledger is never called inside one. Everything inside the block is saved together or
+**Transactions**: `sendScheduled`, `cancel`, `carryOut` and `saveAnswer` on `TransferService`, and `saveAnswer` and `saveReturn` on `BankPaymentService`, each
+open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
+transaction opens, and neither the ledger nor a proxy is called inside one. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so
 none of them can be called outside a block. There are two exceptions, saving a quote and saving exchange rates. Each is one
 insert that moves no money, so there is nothing to save together with it. The rates do not depend on each other: when some are saved
 and others not, the next run saves a full set again. The architecture test names both methods.
 
 **Failure**: a bad body stops at the controller. A broken rule throws from the model, the transaction rolls back, and
-the handler answers. Nothing is stored for a refused request or event, except a transfer with too little money: that is saved as `REJECTED`. When the ledger does not answer, a new transfer is saved and keeps waiting, and a request
+the handler answers. Nothing is stored for a refused request, except a transfer with too little money: that is saved as `REJECTED`. When the ledger does not answer, a new transfer is saved and keeps waiting, and a request
 for an account or a quote gets `503`, because it cannot be answered without the balances.
 
 **Ledger checks**: the API tests run with the two real apps of the ledger. After each test, `cleanup()` in `ApiSpecification` checks that the books of the ledger add up, and that
@@ -394,7 +390,7 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 **Slices**
 
 1. Quote, create and read a transfer, with keys and errors (R1 to R4, R12)
-2. Bank events and the ledger, with duplicates and early returns (R5 to R9, R13, R14)
+2. The results of a bank and the ledger, with duplicates and early returns (R5 to R9, R13, R14)
 3. Requests at the same moment, and a restart (R10, R11)
 4. The route, the fee and conversion, inside and through a bank (R15 to R17, R19, R22, R23)
 5. Payment details, reasons and the payment date (R24 to R29)
@@ -403,7 +399,7 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 
 1. Does a failed request use up its key? A quote request does not. A transfer with too little money uses up its quote: a customer who adds money
    asks for a new quote (R12).
-2. Is a second `SETTLED` with a new `eventId` an error? Yes, `409`: it hides no money change and shows a bank fault
+2. Is a second final result an error? The proxy keeps the first one. The same again changes nothing, and another one calls a person
    (R13).
 3. Does a replay show the transfer as first created, or as it is now? As it is now, with `201`.
 4. Does a bank's return give the fee back? No: we did the work of the transfer (R19). A rejected transfer
@@ -419,8 +415,8 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 | Two requests for one transfer at once | Lock the row before reading it (PostgreSQL docs) | Lock the quote or the transfer, then check and write. Balances have no row lock: one writer changes them | Retrying on version conflicts, better when one row has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) |
 | Price before payment | The quote is a resource of its own, and the transfer names it (Wise, Airwallex) | A `quotes` table, and one transfer per quote | Several transfers from one quote, once a customer pays many people at one rate | [Wise](https://docs.wise.com/api-docs/api-reference/quote), [Airwallex](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) |
 | Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote, without what we filled in for its `omitted_fields` | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
-| Duplicate event | Log the event id, skip logged ones (Stripe) | Bank and event id are the primary key, inserted in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |
-| Events out of order | The receiver must not depend on order (Stripe) | Remember an early return on the transfer, apply it when `SETTLED` arrives | A general event buffer, when more than one type can come early | [Stripe](https://docs.stripe.com/webhooks) |
+| Duplicate message of a bank | Log the event id, skip logged ones (Stripe) | The proxy inserts the message id in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |
+| Events out of order | The receiver must not depend on order (Stripe) | Remember an early return on the transfer, apply it once the payment is delivered. A message about it says only that something changed, and the proxy is asked | A general event buffer, when more than one type can come early | [Stripe](https://docs.stripe.com/webhooks) |
 | Recording money | Double entry: every transaction balances to zero (Square, TigerBeetle) | Two entries for each movement that add up to zero, with `bank_clearing_<bank>` as the outside | A stored clearing balance, once it is read often. Matching the clearing account to the bank's statement, once the bank sends one | [Square](https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/), [TigerBeetle](https://docs.tigerbeetle.com/concepts/debit-credit/) |
 | Reserving money | Two phases: a pending transfer is later posted or voided (TigerBeetle) | The money moves to `in_transit`, and leaves it once: to the receiver, or back | Delivering a part, once the bank can settle part of a transfer | [TigerBeetle](https://docs.tigerbeetle.com/coding/two-phase-transfers/) |
 | Undoing posted money | Posted entries never change; a second, reversing transaction undoes them (Modern Treasury) | A return adds a transaction the other way | Several returns of one payment, once the bank can return part of a transfer | [Modern Treasury](https://docs.moderntreasury.com/ledgers/docs/transaction-status-and-balances) |
@@ -429,8 +425,7 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 ## Assumptions
 
 R11 to R14 and R19 above. Also: a transfer is at most 10,000,000,000.00, which fits the database columns also after
-conversion. A currency is one of the `Currency` enum, an amount is a JSON number above zero, and
-an event id sent again for an unknown transfer is `404`.
+conversion. A currency is one of the `Currency` enum, and an amount is a JSON number above zero.
 
 ### When the rate moves before the payment date
 
@@ -450,11 +445,9 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
 
 ## With more time
 
-- **Nothing calls the bank.** A transfer that is `IN_PROGRESS` waits for events, as the task describes. A real bank needs
-  an outbox row, saved with the state of the transfer, and a worker that sends the holder, the receiver and the message to it.
+- **Both banks are fictional.** A real bank needs an app like `fictional-bank-proxy`, with the format and the signature of that bank.
 - A completed transfer between our accounts cannot be refunded. That is for our own staff, so it needs an admin API with
   a login. The ledger needs a request for it.
-- A payment that is with a bank cannot be cancelled. That needs a request to the bank, and its answer.
 - Without a limit on the rate change, the price of a scheduled transfer stays fixed for up to 30 days
   (`transfers.max-days-ahead`), and we carry the risk of the rate. `transfers.default-max-rate-change-percent` moves
   that risk to the customer.
@@ -481,11 +474,10 @@ The project setup came from a script. [WALKTHROUGH.md](WALKTHROUGH.md) explains 
   A new bank needs a line in `Bank` and a clearing account in the ledger. A
   start-up check could refuse to run when one of these accounts is missing.
 - Quotes that nobody uses stay in the table. Delete expired ones once it grows.
-- **`/bank-events` accepts anyone.** The task defines no signature, so none is checked. Before real use, verify each
-  bank's own signature on its own address and add authentication to the other endpoints.
+- **The API accepts anyone.** Before real use, add a login to its endpoints. Only the messages of a bank to its proxy have a signature.
 - The statement has every entry, as the task asks. The app reads it from the ledger 500 at a time, but answers with all of them. The API needs pages, and at 100 times the data it breaks first.
 - No request opens a balance in a new currency. Until then a currency that the account does not hold is refused.
 - A JSON number sent as `counterparty` or `accountId` is read as text instead of refused.
-- Idempotency keys and event ids are kept forever. Give them an expiry once the tables grow.
+- Idempotency keys and the message ids of a bank are kept forever. Give them an expiry once the tables grow.
 - Run the checks from `cleanup()` on the live data on a schedule, and alert on a difference.
 - A request that creates a customer and opens its balances.

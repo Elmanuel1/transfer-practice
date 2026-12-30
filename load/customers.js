@@ -21,7 +21,7 @@ export const options = {
   thresholds: { dropped_iterations: ['count==0'] },
 };
 
-// The bank reads the kind in the message of a payment, and does what it says. See bank_events.sql.
+// The bank reads the kind in the message of a payment, and does what it says. See FictionalBank.
 // What must become of each kind is in faults_setup.sql, with these amounts.
 const toCustomer = (id) => ({ counterparty: { accountId: id } });
 const toSomeoneOutside = () => ({ counterparty: { name: 'Bob', accountNumber: '0123456789', bank: 'NBNKUS33' } });

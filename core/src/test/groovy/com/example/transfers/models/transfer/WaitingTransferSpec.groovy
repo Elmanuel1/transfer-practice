@@ -1,11 +1,7 @@
 package com.example.transfers.models.transfer
 
 import com.example.transfers.Samples
-import com.example.transfers.exception.BankEventNotApplicableException
-import com.example.transfers.exception.BankEventTooEarlyException
-import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bank.Bank
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.quote.Quote
@@ -65,7 +61,7 @@ class WaitingTransferSpec extends Specification {
         where:
         name                                         | next
         'PENDING PAY'                                | new CompletedTransfer('tr', INSIDE, QUOTED)
-        'PENDING SEND'                               | inProgress(OUTSIDE, QUOTED)
+        'PENDING SEND'                               | new WaitingForBank(inProgress(OUTSIDE, QUOTED), BankRequest.SEND_TO_BANK, NOW)
         'SCHEDULED SEND inside'                      | new ScheduledTransfer('tr', INSIDE)
         'SCHEDULED SEND inside with a limit'         | new ScheduledTransfer('tr', INSIDE_LIMITED)
         'SCHEDULED SEND through a bank'              | new ScheduledTransfer('tr', OUTSIDE)
@@ -138,42 +134,6 @@ class WaitingTransferSpec extends Specification {
         'nothing, after an early return' | returnedEarly(OUTSIDE, QUOTED)
         'DELIVER' | WAITING['IN_PROGRESS DELIVER']
         'RETURN'  | WAITING['IN_PROGRESS RETURN']
-    }
-
-    def "a return that arrives while DELIVER waits is kept, and follows"() {
-        when:
-        def after = WAITING['IN_PROGRESS DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
-
-        then:
-        after == WAITING['IN_PROGRESS DELIVER after an early return']
-    }
-
-    def "a bank that reports #event on #name gets #refusal"() {
-        when:
-        WAITING[name].sentThrough(Bank.PARTNER).apply(event, null, NOW)
-
-        then:
-        thrown(refusal)
-
-        when:
-        WAITING[name].sentThrough(Bank.NORTH)
-
-        then:
-        thrown(TransferNotFoundException)
-
-        where:
-        [name, event] << [WAITING.keySet(), BankEventType.values()].combinations() - [['IN_PROGRESS DELIVER', BankEventType.RETURNED]]
-        refusal = name == 'PENDING PAY' || name.startsWith('SCHEDULED') ? TransferNotFoundException
-                : name == 'PENDING SEND' ? BankEventTooEarlyException : BankEventNotApplicableException
-    }
-
-    def "a refused event says that a return was received already"() {
-        when:
-        WAITING['IN_PROGRESS DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
-
-        then:
-        def refused = thrown(BankEventNotApplicableException)
-        refused.message == 'Transfer tr is IN_PROGRESS with a return received and waits for DELIVER, so RETURNED can never apply'
     }
 
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {

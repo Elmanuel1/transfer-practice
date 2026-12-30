@@ -3,7 +3,7 @@ package com.example.transfers
 import com.example.transfers.models.bank.Bank
 import org.springframework.jdbc.core.simple.JdbcClient
 
-/** A payment through a bank that is saved as a row, because no app makes one that waits for its bank yet. */
+/** A payment through a bank that is saved as a row, in any state and as old as a test needs. */
 class WaitingPayment {
 
     /** Ada of acc_1 sends 10 USD to Bo, who gets 9.20 EUR. */

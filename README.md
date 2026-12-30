@@ -1,8 +1,7 @@
 # transfer-practice
 
 A practice project: a service that quotes, holds and moves money between accounts and through banks, on a double-entry
-ledger. **Do not use it for real money.** It has no login, it does not check who sends a bank event, and it does not call
-any bank. [NOTES.md](NOTES.md) lists what is missing.
+ledger. **Do not use it for real money.** It has no login, and its banks are fictional. [NOTES.md](NOTES.md) lists what is missing.
 
 [TASK.md](TASK.md) has the API, [NOTES.md](NOTES.md) the design and its sources, and [WALKTHROUGH.md](WALKTHROUGH.md) a
 guide to the code.
@@ -56,7 +55,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
 | `ledger-client` | Calls both apps of the ledger, once and with a time limit for each call, and stops calling one that is down. An app has the `metrics` module, imports `LedgerClientConfig` and `ledger-client.properties`, and gives the addresses in `LEDGER_CLIENT_WRITER_TARGET` and `LEDGER_CLIENT_READER_TARGET`. `transfer-service`, `transfer-consumer` and `scheduler` do |
 | `core` | The transfer rules and their database code. It never runs alone |
-| `transfer-service` | The app that customers and banks call |
+| `transfer-service` | The app that customers call |
 | `scheduler` | The app that sends scheduled transfers on their payment date, asks the ledger and the banks about transfers that wait for long, and takes the money that a bank sends back. It has no web server |
 | `transfer-consumer` | The app that carries out what a transfer waits for, when a message from Kafka says that it waits. It has no web server |
 | `exchange-rates` | The app that fetches exchange rates and saves them. It has no web server |
@@ -125,7 +124,7 @@ their database, for its publication. PostgreSQL warns there while `wal_level` is
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `bank_events`, `exchange_rates` | `quotes`, `transfers`, `bank_events` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `exchange_rates` | `quotes`, `transfers` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
 | `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
 | `transfer-consumer` | `quotes`, `transfers`, `users`, `accounts` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
@@ -221,10 +220,25 @@ starts without it.
 
 [Debezium Server](https://debezium.io/documentation/reference/stable/operations/debezium-server.html) reads the log of PostgreSQL, and sends the id of each
 transfer that is saved and what it waits for to the topic `transfers.public.transfers`. `transfer-consumer` reads that topic. One process is enough.
-Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. The
-money of a bank event is always moved by `transfer-consumer`, and so is that of a scheduled transfer on its day, unless a bank gets it. So
+Every new transfer is saved as waiting first. `transfer-service` then asks the ledger itself. When it gets no answer, only Debezium tells `transfer-consumer` to do it. Only
+`transfer-consumer` gives a payment to the proxy of its bank, and moves the money after the answer. The same holds for a scheduled transfer on its day. So
 Debezium, with its slot, and `transfer-consumer` have to run before `transfer-service` takes requests and before `scheduler` starts. A transfer that began to wait before the slot existed is
 not sent until the job below saves it again.
+
+The version without the proxies leaves a payment at a bank as a transfer that waits for nothing, and only its own `/bank-events` can finish it. This version has
+no such endpoint. Starting the new apps again or reading the log of PostgreSQL again does not help. So before you update a database that holds transfers:
+
+1. Stop the old `scheduler`, because it sends scheduled transfers to a bank. The new one sends them later.
+2. Take no new transfers, but keep the old `transfer-service` running, because the banks report to it. Let it finish the open ones.
+3. Stop every instance of the old version. One that still runs can leave another such transfer.
+4. Check that this finds `0`. If not, start the old version again without its `scheduler`, and finish them.
+
+```sql
+SELECT count(*) FROM transfers WHERE status IN ('PENDING', 'IN_PROGRESS') AND waiting_for IS NULL;
+```
+
+When a bank later returns a payment that the old version sent, its proxy does not know the payment. It moves no money and logs an `ERROR`, so a person has to give
+the money back.
 
 `transfer-consumer` tries a request 3 times within 4 minutes. For a new transfer, the call of the customer counts as the first of them. A job in
 `scheduler` then asks the ledger every 5 minutes what became of each request that has waited for 5, until there is a final answer. When the ledger does not
@@ -367,7 +381,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 - the ledger moved more or less money than that end says, or moved it twice;
 - a customer got no answer, or was told something that is not true;
 - a customer had to ask again, although the fault does not touch the answers;
-- the bank got a payment twice or not at all, or Kafka was not told that it is paid. No app calls the proxy yet, so the test saves a payment a second in its database.
+- the bank got a payment twice or not at all, Kafka was not told of its result, or the money of a payment that the bank made went back to the customer.
 
 | Fault | What happens |
 |---|---|
@@ -382,9 +396,8 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |
 | `network_cut` | Nothing arrives between the apps and PostgreSQL, and nobody gets an error |
 | `payment_day` | Some payments are for a later day. The day comes while `scheduler` is dead |
-| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first |
 
-A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
+A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The apps have their normal settings, but wait for less long before they try again.
 
 ```bash
 load/faults.sh ledger_killed

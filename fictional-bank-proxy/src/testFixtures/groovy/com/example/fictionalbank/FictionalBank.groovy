@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
 class FictionalBank implements AutoCloseable {
 
     static final String KEY = System.getenv('BANK_KEY') ?: 'the key of the tests'
-    static final String WEBHOOK_KEY = 'the key for the messages'
+    static final String WEBHOOK_KEY = System.getenv('BANK_WEBHOOK_KEY') ?: 'the key for the messages'
 
     private static final HttpClient HTTP = HttpClient.newHttpClient()
 
@@ -43,13 +43,44 @@ class FictionalBank implements AutoCloseable {
     private final Map<String, Queue<Closure>> statusAnswers = new ConcurrentHashMap<>()
     private final HttpServer server
 
-    /** Runs as an app of its own on this port, and writes the id of each payment that it takes. */
+    /**
+     * Runs as an app of its own on the first port, and writes the id of each payment that it takes. It rejects a payment with the
+     * message "rejected", and sends the money of one with "returned" back to the proxy, which takes messages on the second port.
+     */
     static void main(String[] args) {
-        def bank = new FictionalBank(args[0] as int)
+        def proxy = args[1] as int
+        def bank = new FictionalBank(args[0] as int) {
+            @Override
+            protected Closure decide(Map payment) {
+                if (payment.message == 'returned') {
+                    Thread.startVirtualThread { sendBack(proxy, payment.paymentId as String) }
+                }
+                payment.message == 'rejected' ? takes('RJCT', 'AC01') : takes('ACSC')
+            }
+        }
         while (true) {
             def id = bank.taken.poll()
             id ? println(id) : sleep(100)
         }
+    }
+
+    // As a bank does, it repeats the message until the proxy has it.
+    private static void sendBack(int proxy, String id) {
+        def message = [messageId: "return_$id".toString(), type: 'RETURN', answer: [paymentId: id, status: 'RTND', reasonCode: 'AC04']]
+        def saved = false
+        while (!saved) {
+            sleep(1000)
+            try {
+                saved = report(proxy, message) == 200
+            } catch (IOException ignored) {
+                // The proxy is down.
+            }
+        }
+    }
+
+    /** What the bank does with a payment that no test has an answer for. */
+    protected Closure decide(Map payment) {
+        takes('ACSC')
     }
 
     FictionalBank(int port = 0) {
@@ -165,7 +196,7 @@ class FictionalBank implements AutoCloseable {
             }
             def cancels = content.cancellationRequestId
             def next = (cancels ? cancellationAnswers : sent ? sendAnswers : statusAnswers)[id]?.poll()
-            (next ?: (cancels ? decides() : sent ? takes('ACSC') : truth()))(this, call, id)
+            (next ?: (cancels ? decides() : sent ? decide(content) : truth()))(this, call, id)
         } catch (IOException ignored) {
             // The proxy has closed the connection.
         } finally {

@@ -25,10 +25,10 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
    `models/quote/TransferRules.java`, and the rate comes from
    `services/exchangerate/`.
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, cancel one, and ask the ledger for what a transfer waits for.
-    `services/bankevent/BankEventServiceImpl.java`: what a bank reports, saved once, with what it asks the ledger.
+    `bank-payment`, `services/bankpayment/BankPaymentServiceImpl.java`: ask the proxy of a bank, and save what follows from its answer.
 11. `ledger-service`, `models/ledger/Bookkeeping.java` and the requests next to it: which money each request moves.
 12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row. A unique constraint accepts an idempotency
-    key once, and the id of a bank event.
+    key once.
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.
 15. `bank-proxy`, `models/payment/Payment.java`: what a payment at a bank can become, and what follows from each answer.
@@ -40,7 +40,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 ## Questions
 
 **Why this structure and not one class per endpoint with SQL inside?**
-The rules of what a transfer can become run with plain values, no database. `BankTransferSpec` checks 19 event histories that way.
+The rules of what a transfer can become run with plain values, no database. `BankTransferSpec` checks what follows from each result of a bank that way.
 `RecordSpec` in `ledger-service` checks the money, with a real database. The service holds only the order of the steps and the transaction.
 
 **How does the service know where to send the money?**
@@ -84,7 +84,7 @@ nothing: 1.09 dollars is 1 yen at a rate of 0.92, and less than 1 yen at 0.90.
 
 **What if the customer cancels on the payment date, at the same moment?**
 Both lock the row of the transfer, so one waits for the other. When the cancellation is first, the transfer waits for `RETURN`, and the job skips it.
-When the job is first and sends the payment, it is too late, and the customer sees `REJECTED`. When the job finds that the rate fell by more
+When the job is first, it is too late for a transfer inside, and the customer sees `REJECTED`. Through a bank the wish is saved, and the bank decides. When the job finds that the rate fell by more
 than the limit, the money is already on its way back, so the customer sees `ACCEPTED` once it is there.
 
 **Does the limit count for a payment of today?**
@@ -101,7 +101,7 @@ The customer agreed to a payment, and we make it. Otherwise the money could be g
 the customer cannot use it until then.
 
 **Why are the reason codes a file and not an enum or a table?**
-ISO adds codes, and a new one must not stop an event about money. The code is stored as the bank sent it, and the file
+ISO adds codes, and a new one must not stop a result about money. The code is stored as the bank sent it, and the file
 only explains it. The file is read once, at the start, because it changes only with a release. A rejection and a return
 have a list each, because ISO keeps them apart.
 
@@ -111,8 +111,7 @@ touches a folder in each layer. Folders per feature would keep those together, b
 entities, so there would be only one feature.
 
 **Why does a service use only its own entity's repository?**
-The rules for saving an entity then live in one place. `BankEventService` saves the event, and asks `TransferService` to save the transfer, in the same
-transaction.
+The rules for saving an entity then live in one place. `BankPaymentService` finds out what follows from the answer of a bank, and asks `TransferService` to save the transfer.
 
 **Why does every service and repository have an interface?**
 A caller then depends on what a class does, not on how. The `Impl` classes are package-private, so nothing outside
@@ -184,7 +183,7 @@ first quote and returns it, without a new price. No lock is needed, because a qu
 
 **Where does a transaction start and end?**
 At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `cancel`, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
-one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one for `receive` on `BankEventService`. An exception inside the block rolls everything back.
+one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one each for an answer of a proxy and for a return on `BankPaymentService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
 It is one insert, and one statement is already saved whole or not at all. A block is for several writes that belong
@@ -197,20 +196,18 @@ from keeping the object after its block ends, as Rust would, so it must not be s
 
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such
-as `Returned giveBack()` on `Settled`. The state and the event come from a row and a request, so `apply`
-still decides at run time. The `switch` in `BankTransfer.apply` has no `default`, so a new state or event
-does not compile until every case is written.
+as `Returned giveBack()` on `Settled`. The state comes from a row and the answer from a call, so `BankPaymentServiceImpl.saveAnswer`
+still decides at run time. Its `switch` has no `default`, so a new answer does not compile until its case is written.
 
 **What is a `WaitingTransfer`?**
 A transfer that asked the ledger to move its money and has no answer yet. Its records are
 `Pay`, `Send`, `DeliverInside`, `Deliver` and `Return`. `recorded` says what the transfer becomes when the ledger did it. Only `Pay` and `Send`
-have `refused`, because every later request moves money that we have already. A bank event for a waiting transfer is
-refused, except a return while `Deliver` waits: it is kept, and follows. A transfer that waits for a bank and not for the ledger is a `WaitingForBank`.
+have `refused`, because every later request moves money that we have already. A return while `Deliver` waits is
+kept, and follows. A transfer that waits for a bank and not for the ledger is a `WaitingForBank`.
 
-**A bank reports `SETTLED`. When does the money move?**
-`receive` saves the event, and the transfer waits with `Deliver`. The bank gets its `200` then. `transfer-consumer` gets a message, asks the
-ledger to deliver the money, and then makes the transfer `SETTLED`. The bank does not wait for the ledger, and its event is never lost: it is
-saved together with what is still to do.
+**The bank paid. When does the money move?**
+The proxy saves the result, and Kafka tells `transfer-consumer` the id. It asks the proxy what the result is, and the transfer waits with `Deliver`. The next message makes it ask the
+ledger to deliver the money, and then the transfer is `SETTLED`. A lost message changes nothing: a job asks for the result every 5 minutes.
 
 **Why is a new transfer saved before its money moves?**
 The ledger is an app with a database of its own, and no transaction covers both. So `create` first saves the transfer as
@@ -236,7 +233,7 @@ transfer moves on. After 15 minutes that is too late for a payment that a bank h
 No. The money goes back only when the proxy says that the payment is cancelled or was not paid, and the proxy says so only after its bank confirmed it. Without an answer the transfer
 waits, `transfer-consumer` tries again, and a job asks every 5 minutes. A person is called when that takes too long.
 
-**A bank reports a return while the ledger is being asked. Is it lost?**
+**A bank sends money back while the ledger is being asked. Is it lost?**
 No. The answer is saved into the row as it is then, under its lock, and not into the copy from before the call. So the transfer becomes `SETTLED` and waits for the return.
 
 **A customer has too little money. Why is that transfer saved?**
@@ -247,74 +244,45 @@ The decision has to stay the same however often the quote is sent. The transfer 
 Yes. Record constructors are public here, so `new BankTransfer.Settled(...)` compiles anywhere. Only the moves in
 `BankTransfer` and `TransferRow.toTransfer`, which reads a stored row, are meant to use them.
 
-**What is checked before a bank event changes anything?**
-In `BankEventService.receive`, in this order: the transfer exists (`404`), this bank sends it (`404`), the event id is
-new or repeats the same event (`409` otherwise), and the state allows the change (`409`). Each of these `409` is logged as an
-error, because the bank and we then disagree about real money. An event that comes before the ledger has taken the money of a payment of today is `409` too, with a warning:
-nothing is wrong, the bank was only too early. Nothing is saved, so the same event counts when it is sent again.
+**What is checked before a result of a bank changes anything?**
+The proxy checks the signature of a message, and that the id, the amount and the currency are those of the payment. What does not fit is refused, and a person is called.
+Our side then asks the proxy of the bank that the quote names, and saves the answer only while the transfer still waits for its bank. For a return, the amount
+and the currency must be those of the transfer.
 
-**Why has a bank event a service of its own?**
-Listening to banks is another job than making transfers. `BankEventService` decides if an event counts, and
-`TransferService` saves the new state in the same transaction. It moves the money later, when `transfer-consumer` asks for it.
+**Why does a message from Kafka have only an id?**
+A message can be old, come twice or get lost. What counts is what the proxy answers at that moment, so an old message does no harm, and a job asks without one.
+The names and the account numbers also stay out of Kafka that way.
 
-**Why is the event id saved in the same transaction as its effect?**
-Its effect is what the transfer waits for. Saved before, a crash loses that, and the bank's retry is skipped. Saved after, a crash in between leaves the
-transfer waiting and the event unknown. The bank's retry then gets `409` and an error in the log, although nothing is wrong.
-
-**Why look for the event id first, when the constraint refuses it anyway?**
-A repeat must answer `200`, and after a failed insert PostgreSQL refuses every other statement of the transaction. The
-lock on the transfer makes the look safe: two copies of one event run one after the other. Only the same id for two
-transfers at one moment gets past it. The constraint then stops the second one, with `409`.
-
-**A `RETURNED` comes first. Where does it wait?**
-The transfer becomes `ReturnedEarly`, stored as `IN_PROGRESS` with `return_received`. The money stays in transit. After `SETTLED`
-the transfer waits with `Deliver`, which gives the bank the money, and then with `Return`, which takes it back. In between it is `SETTLED`.
-So the statement shows the money going out and coming back.
-
-**Why is `REJECTED` refused after an early `RETURNED`?**
-Only settled money can come back, so the return proves the bank settled the transfer.
+**The money comes back before the ledger has delivered the payment. Where does the return wait?**
+The transfer keeps waiting with `Deliver`, with `return_received`. The ledger gives the bank the money, the transfer is `SETTLED`, and it waits
+with `Return`, which takes the money back. So the statement shows the money going out and coming back. While the transfer still waits for its bank, the return is not
+confirmed, and the proxy lists it again.
 
 **Can two transactions deadlock?**
-No. A new transfer is saved in a transaction that locks only its quote. What saves an answer of the ledger locks the transfer with its quote, and nothing else. A bank event locks only its transfer with the quote, and then inserts one event id. When
-another event has the same id at that moment, it waits for that one, which needs no more locks. A quote only inserts its own row. No balance is locked, and the ledger is never asked while a lock is held.
+No. A new transfer is saved in a transaction that locks only its quote. What saves an answer of the ledger locks the transfer with its quote, and nothing else. An answer of a proxy also locks only that. A quote only inserts its own row. No balance is locked, and the ledger is never asked while a lock is held.
 
 **What does it cost?**
 A quote is three statements: look up the key, read the account, insert the quote, and one read of the ledger for the currencies. Between our accounts
 it also reads the receiver, once here and once in the ledger. A new transfer is five statements and one call: lock the quote, look for an earlier
-transfer, insert the transfer, ask the ledger, lock the transfer, update it. An event is four: lock the transfer, look for
-the id, insert the event, update the transfer. For its money, `transfer-consumer` reads the transfer, asks the ledger, locks the transfer and updates it. None of these grows with the data. A statement is O(entries of
+transfer, insert the transfer, ask the ledger, lock the transfer, update it. An answer of a proxy is three and one call: read
+the transfer, ask the proxy, lock the transfer, update it. For its money, `transfer-consumer` reads the transfer, asks the ledger, locks the transfer and updates it. None of these grows with the data. A statement is O(entries of
 the account), 500 in each call to the ledger.
 
 **What input breaks it?**
-A very long ledger, because it is returned whole. A forged event, because nothing checks who sent it. A lock held
+A very long ledger, because it is returned whole. A lock held
 longer than 2 seconds gives a `500`.
 
 **How do you add another bank?**
-Write its request record in `apis/bankevent`, with its own fields and statuses and a `toEvent` that turns them into our
-`BankEvent`. Add its name to `Bank`, and its address to the controller. The state rules, the ledger and the tables stay
-as they are. The `switch` in `toEvent` has no `default`, so every status of that bank needs an answer.
+Write an app like `fictional-bank-proxy`, whose mapper turns our payment into the format of the bank, and the answers of the bank into ours. Add its name to `Bank`, its clearing
+account to the ledger, and the address of its proxy and its topic to the settings. The state rules and the tables stay as they are.
 
-**Why does `toEvent` return an `Optional`?**
-Banks report at different levels of detail. North Bank also sends `RECEIVED` and `PROCESSING`, which move no money.
-They are `200`, so the bank does not send them again, and their reference is not looked up and
-nothing is stored. A wrong reference is `404` once the bank reports a step that moves money. A status that we do not
-know is `400`: it might be about money, so it must not disappear without a sign.
+**Can one bank decide about a transfer of another?**
+No. A quote stores the bank of the account, and only the proxy of that bank is asked. A return that another bank reports is refused, and a person is called. If the account
+later moves to another bank, its old transfers still belong to the old one.
 
-**Can one bank report on a transfer of another?**
-No. A quote stores the bank of the account, and `sentThrough` runs before the event is recorded. The wrong bank gets
-`404`: to that bank the transfer does not exist. So does every bank that reports on a transfer inside. If the account
-later moves to another bank, its old transfers still belong to the old one. This trusts the address that the event came
-in on, so each address must check its bank's signature before real use.
-
-**Why is the event id unique per bank?**
-Each bank makes its own ids. If two banks both send `evt_1`, one key would skip the second event and lose its money
-change.
-
-**A bank reports something new that no state handles. What changes?**
-If it means the same as an event we have, only that bank's `toEvent` changes. If not, add it to `BankEventType`. The
-`switch` in `BankTransfer.apply` stops compiling until each state that accepts events has a case for it. Write the
-method on the states it is legal from, and a new state if it needs one. If it gives the money back and the
-transfer may end as `REJECTED`, it returns a `WaitingTransfer.Return`, and the services, tables and controller stay as they are. If it moves money in a
+**The proxies answer something new. What changes?**
+Add it to the contract and to the sealed `PaymentAnswer`. The `switch` in `BankPaymentServiceImpl.saveAnswer` stops compiling until it has a case for it. Write the
+method on the states it is legal from, and a new state if it needs one. If it moves money in a
 new way, it needs a `WaitingTransfer`, a `LedgerRequest` with its case in `TransferRow.toTransfer` and in `LedgerRequestMapper`, a request that the ledger
 knows, and a migration for the check on `waiting_for`.
 
@@ -326,8 +294,7 @@ whether a rejected transfer gives its part of the limit back.
 
 **Why one `Transfer` for both routes, and not two services?**
 To the customer it is one thing: send this money to that receiver. Where it goes is our decision, so one request, one
-service and one table have it. Only what follows differs, so only that has types of its own, and `apply` cannot be
-called on a transfer that no bank sends.
+service and one table have it. Only what follows differs, so only that has types of its own.
 
 **Why does every transfer need a quote?**
 The quote says how much the receiver gets. The rate moves all the time, so the customer must see the exact amounts

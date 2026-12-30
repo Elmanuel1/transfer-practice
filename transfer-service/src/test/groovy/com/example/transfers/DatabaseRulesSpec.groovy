@@ -177,14 +177,15 @@ class DatabaseRulesSpec extends ApiSpecification {
         created.body.id
     }
 
-    // Other tests send the scheduled transfers of this database, so nothing stays changed.
-    private String brokenRule(String transfer, Map<String, Object> columns) {
+    // The row waits for nothing, unless the columns say so. Other tests use this database, so nothing stays changed.
+    private String brokenRule(String transfer, Map<String, Object> changed) {
+        def columns = [waiting_for: null, waiting_since: null] + changed
         def changes = columns.keySet().collect { "$it = :$it" }.join(', ')
         try {
             new TransactionTemplate(transactions).execute { transaction ->
                 transaction.setRollbackOnly()
-                def changed = jdbc.sql("UPDATE transfers SET $changes WHERE id = :id".toString()).params(columns + [id: transfer]).update()
-                assert changed == 1
+                def rows = jdbc.sql("UPDATE transfers SET $changes WHERE id = :id".toString()).params(columns + [id: transfer]).update()
+                assert rows == 1
             }
             null
         } catch (DataIntegrityViolationException refused) {

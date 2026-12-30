@@ -1,7 +1,7 @@
 # Transfers
 
-Build an HTTP service that sends money from customer accounts through a partner bank. The bank reports back later with
-events. It delivers each event at least once, so events can repeat, and they can arrive out of order.
+Build an HTTP service that sends money from customer accounts through a bank. Each bank has an app of its own, its proxy, which
+gives it the payment and learns later what became of it. A call can get lost on the way, so its answer can be missing although it did its work.
 
 The currencies are USD, EUR, CAD, JPY and KWD. An amount has at most the decimals of its currency, and answers always
 show all of them: `10.50` USD, `150` JPY, `1.250` KWD. Data survives a restart. A new database has no customers.
@@ -46,7 +46,7 @@ It says what the sender pays and what the receiver gets.
 - A quote gives one transfer. Sending the same `quoteId` again returns that transfer as it is now, also when the quote
   has expired since. So this request needs no `Idempotency-Key`.
 - To a person outside, the amount and the fee lower the available balance at once, and the posted balance later.
-  Status `IN_PROGRESS`, until the bank reports.
+  Status `IN_PROGRESS`, until the bank has [paid or refused](#a-payment-at-a-bank).
 - To one of our accounts, the money moves at once. Status `COMPLETED`. When the ledger does not answer in time, the status
   is `IN_PROGRESS`, and the money moves later. A copy of the request at the same moment can get `IN_PROGRESS` too.
 - A payment of today is sent at exactly the price of the quote, also with a limit on the rate change. So is one for the
@@ -73,37 +73,32 @@ It says what the sender pays and what the receiver gets.
 
 `POST /transfers/{id}/cancellation-requests`, without a body, asks to cancel a transfer.
 - `202` with the transfer, for each one that is `SCHEDULED` or `IN_PROGRESS`. Its `cancellation` says what became of the request:
-  - `REQUESTED`: nothing is paid, and the money is on its way back. The status changes once it is there.
+  - `REQUESTED`: the money is on its way back, or the bank is asked whether it can still stop the payment. The money comes back only once
+    the bank says that it does not pay.
   - `ACCEPTED`: the transfer is `CANCELLED`, and all the money is back, also the fee. `failure` has the code `CUST`.
-  - `REJECTED`: it was too late, and the transfer goes on as if nobody had asked.
-- A scheduled transfer can be cancelled until its payment date is handled. When both come at the same moment, only one of them counts.
-- It is too late once the money goes to one of our accounts, or once a payment is with a bank. A payment that no bank has yet, because the
-  ledger has not answered, can still be cancelled. When the ledger then says that the balance is too small, the transfer is `REJECTED`, and so is the cancellation.
+  - `REJECTED`: it was too late, or the bank refused, and the transfer goes on as if nobody had asked.
+- A scheduled transfer can be cancelled for certain until its payment date is handled. When both come at the same moment, the first one counts.
+- It is too late once the money goes to one of our accounts, or once the bank has paid. The bank decides about a payment that is on its way to it. One that
+  the ledger has not answered yet can still be cancelled. When the ledger then says that the balance is too small, the transfer is `REJECTED`, and so is the cancellation.
 - When the rate fell by more than the limit, and the money is still on its way back, the request is accepted. The code is then `CUST` too.
 - The same request again returns the transfer as it is now, and changes nothing. So it needs no `Idempotency-Key`.
 - `409` when the transfer has ended in another way: `COMPLETED`, `SETTLED`, `REJECTED`, `RETURNED`, or `CANCELLED` because of the rate.
   `404` for an unknown transfer.
 
-`POST /bank-events` with body `{"eventId","transferId","type","reasonCode"}`, where type is one of:
-- `SETTLED`: the money left. The posted balance goes down. Status `SETTLED`.
-- `REJECTED`: the bank refused a transfer that is in progress. All the money comes back, also the fee. Status `REJECTED`.
-- `RETURNED`: a settled transfer came back. The amount is credited again, and the fee stays with us. Status `RETURNED`.
-- `reasonCode` can be left out. It is an ISO 20022 code that says why, such as `AC01`. A code we do not know is
-  accepted.
-- `200` when the event is accepted. The balance changes a moment later, and the status right after it. A repeated event is `200` and changes nothing. The same `eventId` for another
-  transfer or type is `409`.
-- A `RETURNED` that arrives before its `SETTLED` is accepted with `200` and takes effect once `SETTLED` arrives:
-  the transfer is `SETTLED` for a moment, and then `RETURNED`.
-- `409` for an event that can never apply, such as `REJECTED` after `SETTLED`. Also `409` for one that comes before the ledger
-  has taken the money of a payment of today. That one does not use up its `eventId`: sent again later, it counts. `404` for an unknown transfer, and for a
-  scheduled one that was not sent to the bank yet.
+### A payment at a bank
 
-Each bank has its own format. `POST /bank-events` is the partner bank. `POST /bank-events/north` is North Bank, with
-body `{"notificationId","payment":{"reference","status","reasonCode"}}`, where the reference is our transfer id.
-`COMPLETED` is a settlement, `DECLINED` and `CANCELLED` are a rejection, `SENT_BACK` is a return, and `RECEIVED` and
-`PROCESSING` are `200` and change nothing: we do not look up their reference or store their notification id.
-An account sends all its transfers through one bank, the partner bank or North Bank. A bank that reports a settlement, a rejection or a return on a transfer of another bank gets `404`.
-The other rules are the same for every bank, and an event id is unique only within its bank.
+An account sends all its transfers through one bank, `PARTNER` or `NORTH`. A transfer to someone outside is `IN_PROGRESS` while its bank has not decided:
+- The bank paid: the posted balance goes down. Status `SETTLED`.
+- The bank did not pay: all the money comes back, also the fee. Status `REJECTED`, and `failure` has the ISO 20022 code of the bank, such as `AC01`.
+  A code that we do not know is accepted.
+- The bank sends the money back after it had paid: the amount is credited again, and the fee stays with us. Status `RETURNED`, and `failure` has the
+  code of the bank.
+- The customer cancelled, and the bank says that it does not pay: all the money comes back. Status `CANCELLED`.
+- We stopped the payment: all the money comes back, also the fee. Status `REJECTED`, with `AB03` when it could not be sent in time, `AB07` when the bank was
+  down, and `AB06` when the bank never had it.
+
+Money comes back only after the bank says that it does not have the payment, did not pay it or cancelled it. Without an answer the transfer stays `IN_PROGRESS`, and the service keeps
+asking. No payment is made twice, however often a call is repeated.
 
 `GET /accounts/{id}` returns `{"id","holder","balances"}`, with one `{"currency","postedBalance","availableBalance"}`
 for each currency the account holds, or `404`. `holder` is `{"name","street","postcode","town","country"}`. `503` when the ledger does not answer.

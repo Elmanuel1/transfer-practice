@@ -194,6 +194,25 @@ class BankPaymentHandlerSpec extends Specification {
         'PAID'        | new PaymentAnswer.Pending()                              || ['IN_PROGRESS', 'RESULT', null, null]
     }
 
+    def "a result that arrives while the transfer still waits to be sent is accepted: #answer ends as #after"() {
+        given:
+        def id = save(jdbc, [request: 'SEND_TO_BANK'])
+
+        when:
+        partner.handle(id, status)
+
+        then:
+        1 * proxies.find(PARTNER, [id]) >> [(id): answer]
+        0 * proxies._
+        state(jdbc, id) == after
+
+        where:
+        status      | answer                                             || after
+        'PAID'      | new PaymentAnswer.Paid()                           || ['IN_PROGRESS', 'DELIVER', null, null]
+        'NOT_PAID'  | new PaymentAnswer.NotPaid('AC04')                  || ['IN_PROGRESS', 'RETURN', null, 'AC04']
+        'CANCELLED' | new PaymentAnswer.Cancelled(CancelledBy.NOT_FOUND) || ['IN_PROGRESS', 'RETURN', null, 'AB06']
+    }
+
     def "a proxy that says only that it has the payment, or that speaks of one that waits for nothing, is not asked"() {
         given:
         def waiting = save(jdbc, [request: 'SEND_TO_BANK', bank: 'NORTH'])

@@ -65,11 +65,12 @@ public record ScheduledTransfer(String id, Quote quote, @With @Nullable Cancella
         return new CompletedTransfer(id, quote, price, cancellation);
     }
 
-    // Through a bank the ledger has nothing to do yet: the money is in transit already.
+    // Through a bank the ledger has nothing to do yet: the money is in transit already, and the bank gets the payment now.
     private Transfer sendAt(Price price, Instant now) {
         if (quote.bank() == null) {
             return new WaitingTransfer.DeliverInside(this, price, now);
         }
-        return new BankTransfer.InProgress(id, quote, price, cancellation);
+        return new WaitingForBank(
+                new BankTransfer.InProgress(id, quote, price, cancellation), BankRequest.SEND_TO_BANK, now);
     }
 }

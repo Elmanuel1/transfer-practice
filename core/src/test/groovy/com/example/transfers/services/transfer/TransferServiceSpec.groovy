@@ -8,15 +8,16 @@ import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.exception.InsufficientFundsException
 import com.example.transfers.exception.LedgerDidNotAnswerException
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.Cancellation
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
 import com.example.transfers.models.transfer.TransferStatus
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
@@ -202,7 +203,7 @@ class TransferServiceSpec extends Specification {
         then:
         1 * repository.findById('tr') >> asked
         1 * ledger.record(*_) >> new LedgerAnswer.Recorded()
-        1 * repository.findByIdForUpdate(*_) >> asked.apply(BankEventType.RETURNED, 'AC04', NOW)
+        1 * repository.findByIdForUpdate(*_) >> asked.returned('AC04', NOW)
         1 * repository.update(*_) >> { tx, transfer -> saved = transfer }
         with(saved as WaitingTransfer.Return) {
             before() instanceof BankTransfer.Settled
@@ -283,12 +284,12 @@ class TransferServiceSpec extends Specification {
 
         where:
         minutes        | millis              | next
-        'exactly 15'   | LIMIT.toMillis()     | IN_PROGRESS
+        'exactly 15'   | LIMIT.toMillis()     | new WaitingForBank(IN_PROGRESS, BankRequest.SEND_TO_BANK, NOW)
         'more than 15' | LIMIT.toMillis() + 1 | new WaitingTransfer.Return(IN_PROGRESS, 'AB03', NOW)
-        described = next == IN_PROGRESS ? 'stays for the bank' : 'goes back'
+        described = next instanceof WaitingForBank ? 'goes to the bank' : 'goes back'
     }
 
-    def "a new bank payment that the ledger took at once stays for the bank, although the database rounds its time down"() {
+    def "a new bank payment that the ledger took at once goes to the bank, although the database rounds its time down"() {
         given:
         def rounded = IN_PROGRESS.quote().expiresAt().minusSeconds(1)
         FirstRequest.Send saved = null
@@ -302,7 +303,7 @@ class TransferServiceSpec extends Specification {
         1 * repository.insert(_ as DbTransaction, _ as FirstRequest.Send) >> { tx, transfer -> saved = transfer }
         1 * ledger.record(_ as String, _ as LedgerRequest.Send) >> new LedgerAnswer.Recorded()
         1 * repository.findByIdForUpdate(_ as DbTransaction, _ as String) >> { new FirstRequest.Send(saved.sent(), rounded) }
-        1 * repository.update(_ as DbTransaction, _ as BankTransfer.InProgress)
+        1 * repository.update(_ as DbTransaction, _ as WaitingForBank)
     }
 
     def "a request that the ledger does not have is saved again as it is"() {

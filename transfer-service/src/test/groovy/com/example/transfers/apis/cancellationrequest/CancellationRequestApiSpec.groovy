@@ -42,7 +42,6 @@ class CancellationRequestApiSpec extends ApiSpecification {
         then:
         shown(id) == ['CANCELLED', 'ACCEPTED', CUSTOMER]
         balances(account) == [1000, 1000]
-        bankEvent(id, 'SETTLED').status == 404
 
         and: "asking again gets the same answer, and moves nothing"
         cancel(id).with { [it.status, it.body] } == [202, get("/transfers/$id").body]
@@ -81,13 +80,13 @@ class CancellationRequestApiSpec extends ApiSpecification {
         then:
         replies.unique() == [202]
         def ends = ids.collect { shown(it) }
-        ends.every { it in [['CANCELLED', 'ACCEPTED', CUSTOMER], [sent, 'REJECTED', null]] }
+        ends.every { it in [['CANCELLED', 'ACCEPTED', CUSTOMER], [sent, wish, null]] }
         balances(account)[1] == 10_000 - 101 * ends.count { it[0] == sent }
 
         where:
-        route            | receiver             | sent
-        'through a bank' | Samples.ADA_JSON     | 'IN_PROGRESS'
-        'inside'         | OUR_ACCOUNT | 'COMPLETED'
+        route            | receiver         | sent          | wish
+        'through a bank' | Samples.ADA_JSON | 'IN_PROGRESS' | 'REQUESTED'
+        'inside'         | OUR_ACCOUNT      | 'COMPLETED'   | 'REJECTED'
     }
 
     def "cancelled #route before the ledger has answered, the money comes back once it was taken"() {
@@ -140,7 +139,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
         cancel(id).status == 409
     }
 
-    def "a payment that is at the bank cannot be stopped, and ends as #end"() {
+    def "cancelling a payment that a bank may have saves the wish, and when the bank says #answer it is #end"() {
         given:
         def account = newAccount(1000)
         def id = pendingTransfer(account, 100)
@@ -148,26 +147,26 @@ class CancellationRequestApiSpec extends ApiSpecification {
         when:
         def replies = (1..2).collect { cancel(id) }
 
-        then:
-        replies.collect { [it.status, it.body.status, it.body.cancellation] }.unique() == [[202, 'IN_PROGRESS', 'REJECTED']]
+        then: "no money moves before the bank has answered"
+        replies.collect { [it.status, it.body.status, it.body.cancellation] }.unique() == [[202, 'IN_PROGRESS', 'REQUESTED']]
+        balances(account) == [1000, 899]
 
         when:
-        bankEventOnly(id, event)
+        saveBankReport(id, answer)
         def whileTheMoneyMoves = cancel(id)
         carryOut(id)
 
         then:
-        whileTheMoneyMoves.with { [it.status, it.body.cancellation] } == [202, 'REJECTED']
-        get("/transfers/$id").body.with { [it.status, it.cancellation] } == [end, 'REJECTED']
+        whileTheMoneyMoves.with { [it.status, it.body.cancellation] } == [202, meanwhile]
+        get("/transfers/$id").body.with { [it.status, it.cancellation] } == [end, cancellation]
         balances(account) == [balance, balance]
-
-        and:
-        cancel(id).with { [it.status, it.body.detail] } == [409, "Transfer $id is $end, so it cannot be cancelled".toString()]
+        cancel(id).status == again
 
         where:
-        event      | end        | balance
-        'SETTLED'  | 'SETTLED'  | 899
-        'REJECTED' | 'REJECTED' | 1000
+        answer      | meanwhile   | end         | cancellation | balance | again
+        'PAID'      | 'REJECTED'  | 'SETTLED'   | 'REJECTED'   | 899     | 409
+        'NOT_PAID'  | 'REJECTED'  | 'REJECTED'  | 'REJECTED'   | 1000    | 409
+        'CANCELLED' | 'REQUESTED' | 'CANCELLED' | 'ACCEPTED'   | 1000    | 202
     }
 
     def "a payment to our own account for today cannot be stopped"() {
@@ -215,7 +214,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
     def "a returned payment cannot be cancelled, and one that does not exist is 404"() {
         given:
         def id = pendingTransfer(newAccount(1000), 100)
-        ['SETTLED', 'RETURNED'].each { bankEvent(id, it) }
+        ['PAID', 'RETURNED'].each { bankReports(id, it) }
 
         expect:
         cancel(id).status == 409

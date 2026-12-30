@@ -1,7 +1,5 @@
 package com.example.transfers.models.transfer;
 
-import com.example.transfers.exception.BankEventNotApplicableException;
-import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import java.time.Instant;
@@ -21,12 +19,6 @@ public sealed interface WaitingTransfer extends Transfer
     /** The ledger did it, and we learn it after the time limit. The reason is for a payment that is given up because of that. */
     default Transfer recordedLate(String reasonCode, Instant now) {
         return recorded(now);
-    }
-
-    @Override
-    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-        String received = returnReceived() ? " with a return received" : "";
-        throw new BankEventNotApplicableException(id(), status() + received + " and waits for " + request(), event.name());
     }
 
     /** The payment date came, and the money stays with us. The price can be a new one of that day. */
@@ -115,11 +107,11 @@ public sealed interface WaitingTransfer extends Transfer
 
         /** A return can arrive before the ledger answers. It is kept, and follows. */
         @Override
-        public Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-            if (event == BankEventType.RETURNED && sent instanceof BankTransfer.InProgress inProgress) {
-                return new Deliver(inProgress.returnEarly(reasonCode), since);
-            }
-            return WaitingTransfer.super.apply(event, reasonCode, now);
+        public Transfer returned(@Nullable String reasonCode, Instant now) {
+            return switch (sent) {
+                case BankTransfer.InProgress inProgress -> new Deliver(inProgress.returnEarly(reasonCode), since);
+                case BankTransfer.ReturnedEarly _ -> WaitingTransfer.super.returned(reasonCode, now);
+            };
         }
 
         @Override

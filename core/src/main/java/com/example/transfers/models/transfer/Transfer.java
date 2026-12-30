@@ -1,10 +1,9 @@
 package com.example.transfers.models.transfer;
 
-import com.example.transfers.exception.BankEventNotApplicableException;
+import com.example.transfers.exception.ReturnNotApplicableException;
 import com.example.transfers.exception.TransferFinishedException;
 import com.example.transfers.exception.TransferNotFoundException;
 import com.example.transfers.models.bank.Bank;
-import com.example.transfers.models.bankevent.BankEventType;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
@@ -56,10 +55,7 @@ public sealed interface Transfer
         return false;
     }
 
-    /**
-     * Does not exist for a bank that has no part in it, or before its payment date. A bank that will be asked to send it
-     * can report too early, and then {@link #apply} refuses.
-     */
+    /** Does not exist for a bank that has no part in it, or before its payment date. */
     default Transfer sentThrough(Bank reporting) {
         boolean notAtBank = status() == TransferStatus.SCHEDULED || status() == TransferStatus.CANCELLED;
         if (notAtBank || quote().bank() != reporting) {
@@ -76,8 +72,8 @@ public sealed interface Transfer
         throw new TransferFinishedException(id(), status().name());
     }
 
-    /** What the transfer is, or waits for, after a bank reported this. Refuses it, unless the state says what it changes. */
-    default Transfer apply(BankEventType event, @Nullable String reasonCode, Instant now) {
-        throw new BankEventNotApplicableException(id(), status().name(), event.name());
+    /** What the transfer waits for after its bank sent the money back. Refuses it, unless the bank had paid. */
+    default Transfer returned(@Nullable String reasonCode, Instant now) {
+        throw new ReturnNotApplicableException(id(), status().name());
     }
 }
