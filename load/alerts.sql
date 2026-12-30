@@ -49,7 +49,9 @@ UNION ALL
 SELECT 'a bank does not answer' WHERE EXISTS (SELECT FROM during WHERE name = 'bank.breaker.open' AND value = 1)
     AND EXISTS (SELECT FROM during WHERE name = 'bank.payments.oldest.age' AND value > 5 AND value <> 'NaN')
 UNION ALL
-SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value = 'NaN')
+-- It reads one after the other, and waits 5 seconds for each while the database is gone. So not each of them comes up during a fault.
+SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE app = 'scheduler' AND value = 'NaN'
+    AND name IN ('transfer.requests.overdue', 'transfer.requests.oldest.age', 'transfers.oldest.age'))
 UNION ALL
 SELECT 'a changed balance' WHERE EXISTS (SELECT FROM growth WHERE name = 'ledger.batch.failures' AND tags ->> 'reason' = 'balance_changed' AND grew > 0)
 UNION ALL

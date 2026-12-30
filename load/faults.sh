@@ -259,9 +259,8 @@ check_who_asked_again() {
 
 # The alerts of ALERTS.md that have to go off. Others can too, but none without a fault.
 check_the_alerts() {
-    # While it runs, the last line of its file can be cut off.
-    docker stop "$COLLECTOR" > /dev/null
-    jq -r -f load/samples.jq "$OUT/metrics.json" | transfers -c 'COPY samples FROM STDIN'
+    # The collector still writes, so the last line can be cut off. Without a collector, the apps would write errors.
+    perl -ne 'print if /\n\z/' "$OUT/metrics.json" | jq -r -f load/samples.jq | transfers -c 'COPY samples FROM STDIN'
     transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
     { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
     # The metrics must arrive, or an alert about silence proves nothing.
