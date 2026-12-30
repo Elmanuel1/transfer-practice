@@ -5,9 +5,10 @@ import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 @Timeout(10)
 class GroupCommitSpec extends Specification {
@@ -35,24 +36,37 @@ class GroupCommitSpec extends Specification {
     def "a transaction that fails fails for all that are in it, and the next one is made"() {
         given:
         def group = new GroupCommit<Integer, Integer>(50, { batch ->
-            if (batch == [1]) {
+            batches << batch
+            commits.acquire()
+            if (batch.size() == 3) {
                 throw failure
             }
             batch
         })
+        def first = saveLater(group, 0)
+        new PollingConditions(timeout: 5).eventually { assert batches == [[0]] }
 
         when:
-        group.save(1)
+        def others = (1..3).collect { saveLater(group, it) }
+        new PollingConditions(timeout: 5).eventually { assert group.waiting.size() == 3 }
+        commits.release(3)
 
         then:
-        def failed = thrown(CompletionException)
-        failed.cause.is(failure)
-
-        and:
-        group.save(2) == 2
+        first.join() == 0
+        others.every { causeOf(it).is(failure) }
+        group.save(4) == 4
 
         where:
         failure << [new IllegalStateException('the database is down'), new StackOverflowError()]
+    }
+
+    private static Throwable causeOf(CompletableFuture<?> failed) {
+        try {
+            failed.get(5, TimeUnit.SECONDS)
+            null
+        } catch (ExecutionException thrown) {
+            thrown.cause
+        }
     }
 
     private static CompletableFuture<?> saveLater(GroupCommit group, int value) {

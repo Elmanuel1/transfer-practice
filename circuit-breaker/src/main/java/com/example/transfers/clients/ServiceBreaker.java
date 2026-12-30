@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
-import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 
 /** Does not call a service that is down, so nobody waits for it. Its state is a metric, and its opening and end are in the log. */
@@ -69,23 +68,24 @@ public class ServiceBreaker {
         return breaker.getState() == State.OPEN;
     }
 
-    /**
-     * Takes work that needs a call for each piece, up to the limit and to the number of calls that are permitted now, for
-     * callPermitted.
-     */
+    /** Takes work that needs a call for each piece, up to the limit and to the calls that are permitted now, for callPermitted. */
     public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
-        // While the service is tested, one look for work must not hold all test calls: it can find nothing, and others then get none.
-        int most = breaker.getState() == State.CLOSED ? limit : 1;
-        int permitted = 0;
-        while (permitted < most && breaker.tryAcquirePermission()) {
-            permitted++;
+        // A closed breaker counts no permissions. One that is given back later, while the service is tested, would allow another test call.
+        if (breaker.getState() == State.CLOSED) {
+            return take.apply(limit);
+        }
+        // One look for work must not hold all test calls: it can find nothing, and others then get none.
+        if (!breaker.tryAcquirePermission()) {
+            return List.of();
         }
         List<T> work = List.of();
         try {
-            work = permitted == 0 ? work : take.apply(permitted);
+            work = take.apply(1);
             return work;
         } finally {
-            IntStream.range(work.size(), permitted).forEach(_ -> breaker.releasePermission());
+            if (work.isEmpty()) {
+                breaker.releasePermission();
+            }
         }
     }
 

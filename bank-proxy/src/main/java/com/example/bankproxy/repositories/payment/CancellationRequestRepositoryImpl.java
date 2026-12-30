@@ -24,6 +24,7 @@ class CancellationRequestRepositoryImpl implements CancellationRequestRepository
         return jdbc.sql("SELECT " + CancellationRow.COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = ANY (:ids)")
                 .param("ids", paymentIds.toArray(String[]::new))
                 .query(new SimplePropertyRowMapper<>(CancellationRow.class))
+                .list()
                 .stream()
                 .collect(Collectors.toMap(CancellationRow::paymentId, row -> Objects.requireNonNull(row.toRequest())));
     }

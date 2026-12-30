@@ -106,6 +106,26 @@ class SendLimitSpec extends Specification {
         looks == [1, 1, 0]
     }
 
+    def "a look for work that began before the bank was down allows no further test calls"() {
+        given: "a bank that nobody can reach"
+        def translator = Stub(BankTranslator) {
+            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        }
+        def metrics = new Metrics(new SimpleMeterRegistry())
+        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def take = { bank.takeWork(1) { ['payment'] }.size() }
+
+        when: "it finds nothing, and ends after the first of the 3 test calls"
+        bank.takeWork(50) {
+            20.times { bank.send(savedBefore(Duration.ZERO)) }
+            new PollingConditions(timeout: 5).eventually { assert take() == 1 }
+            []
+        }
+
+        then:
+        (1..10).sum { take() } == 2
+    }
+
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
         when:
         def refused = null
