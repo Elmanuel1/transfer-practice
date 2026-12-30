@@ -55,6 +55,8 @@ if [ "$FAULT" = confirmed_late ]; then
 fi
 # PostgreSQL ends the connection of a writer that says nothing for 10 seconds, and only then another instance can be the writer.
 [ "$FAULT" != ledger_frozen ] || { FAULT_SECONDS=40 && DURATION=120s; }
+# Kafka, an app and two Debezium servers start again before the repair is done, and customers still have to pay after that.
+[ "$FAULT" != kafka_lost ] || DURATION=160s
 # Six apps start one after the other before the time of the fault begins.
 [ "$FAULT" != update ] || DURATION=240s
 RATE=${RATE:-$NORMAL_RATE}
