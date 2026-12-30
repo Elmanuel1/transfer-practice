@@ -273,7 +273,7 @@ A very long ledger, because it is returned whole. A lock held
 longer than 2 seconds gives a `500`.
 
 **How do you add another bank?**
-Write an app like `fictional-bank-proxy`, whose mapper turns our payment into the format of the bank, and the answers of the bank into ours. Add its name to `Bank`, its clearing
+Write an app like `fictional-bank-proxy`, whose mapper turns our payment into the format of the bank, and the answers of the bank into ours. Give the app its name in `bank-proxy.bank`, and add the same name to `Bank`, its clearing
 account to the ledger, and the address of its proxy and its topic to the settings. The state rules and the tables stay as they are.
 
 **Can one bank decide about a transfer of another?**

@@ -2,6 +2,7 @@ package com.example.fictionalbankproxy
 
 import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bankproxy.BankDatabase
+import com.example.bankproxy.TestCaller
 import com.example.fictionalbank.FictionalBank
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
@@ -19,14 +20,15 @@ class ProxyApp implements AutoCloseable {
     ProxyApp(String bankUrl, Map<String, Object> settings = [:]) {
         context = new SpringApplicationBuilder(FictionalBankProxyApplication).run(arguments(bankUrl, settings) as String[])
         channel = ManagedChannelBuilder.forAddress('127.0.0.1', grpcPort()).usePlaintext().build()
-        calls = BankPaymentsGrpc.newBlockingStub(channel)
+        calls = TestCaller.of(channel)
     }
 
-    /** The bank answers faster here than a real one, so the tests need not wait as long. All other times are those of production. */
+    /** The bank answers faster here than a real one, so the tests need not wait as long. All other times are those of production. A setting that is null is left out. */
     static List<String> arguments(String bankUrl, Map<String, Object> settings = [:]) {
         ([
                 'spring.datasource.url'     : BankDatabase.url(),
                 'spring.grpc.server.port'   : 0,
+                'bank-proxy.bank'           : 'PARTNER',
                 'bank-proxy.url'            : bankUrl,
                 'fictional-bank.key'        : FictionalBank.KEY,
                 'fictional-bank.webhook-key': FictionalBank.WEBHOOK_KEY,
@@ -37,7 +39,7 @@ class ProxyApp implements AutoCloseable {
                 // Many of the tests have a bank that does not answer. BreakerSpec has the settings of production.
                 'bank-proxy.breaker.calls'  : 1000,
                 'management.otlp.metrics.export.enabled': false,
-        ] + settings).collect { name, value -> "--$name=$value".toString() }
+        ] + settings).findAll { it.value != null }.collect { name, value -> "--$name=$value".toString() }
     }
 
     int grpcPort() {

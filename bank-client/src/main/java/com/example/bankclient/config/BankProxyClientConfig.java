@@ -8,7 +8,9 @@ import com.example.transfers.clients.BreakerConfig;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
 import com.example.transfers.models.bank.Bank;
+import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
+import io.grpc.stub.MetadataUtils;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
@@ -23,6 +25,9 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 @EnableConfigurationProperties(BankProxyClientProperties.class)
 public class BankProxyClientConfig {
 
+    // The same name is in bank.proto.
+    private static final Metadata.Key<String> BANK = Metadata.Key.of("bank", Metadata.ASCII_STRING_MARSHALLER);
+
     @Bean
     BankProxyClient bankProxyClient(GrpcChannelFactory channels, BankProxyClientProperties properties, Metrics metrics) {
         BankProxyClientProperties.Breaker limits = properties.breaker();
@@ -33,10 +38,14 @@ public class BankProxyClientConfig {
         Map<Bank, BankConnection> connections = new EnumMap<>(Bank.class);
         for (Bank bank : Bank.values()) {
             String channel = "bank-proxy-" + bank.name().toLowerCase(Locale.ROOT);
+            // With it, a proxy refuses the calls for another bank.
+            Metadata headers = new Metadata();
+            headers.put(BANK, bank.name());
             connections.put(
                     bank,
                     new BankConnection(
-                            BankPaymentsGrpc.newBlockingStub(channels.createChannel(channel, once)),
+                            BankPaymentsGrpc.newBlockingStub(channels.createChannel(channel, once))
+                                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers)),
                             new ServiceBreaker(
                                     "proxy",
                                     bank.name(),

@@ -34,7 +34,7 @@ abstract class ProxySpecification extends Specification {
 
     def setup() {
         channel = ManagedChannelBuilder.forAddress('127.0.0.1', port).usePlaintext().build()
-        proxy = BankPaymentsGrpc.newBlockingStub(channel)
+        proxy = TestCaller.of(channel)
     }
 
     def cleanup() {

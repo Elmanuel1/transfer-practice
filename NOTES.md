@@ -343,7 +343,7 @@ had its turn. Each run starts with counting them and writes the number in one `E
 `manual-confirm.*`.
 
 **Waiting for a bank**: a transfer whose money is in transit waits for `SEND_TO_BANK` until the proxy of its bank sent the payment, and then for `RESULT`. `transfer-consumer` gives the payment to the proxy,
-with the name and the address of the sender, and asks it again when the proxy sends a message about it. A message is only a hint: what counts is what the proxy answers then. The first final answer changes the
+with the name and the address of the sender, and asks it again when the proxy sends a message about it. A message is only a hint: what counts is what the proxy answers then. Each call names its bank, so a proxy at a wrong address refuses it. The first final answer changes the
 transfer, under the lock of its row, and a later one finds nothing to do. No transaction is open during a call. What each answer means:
 
 | The proxy | The transfer |
@@ -356,7 +356,7 @@ transfer, under the lock of its row, and a later one finds nothing to do. No tra
 | cancelled it for another reason | waits for `RETURN`, and ends as `REJECTED`: `AB03` for the time limit, `AB07` when the bank was down, `AB06` when the bank never had it |
 | says that the bank refused to cancel | keeps waiting, with `cancellation` as `REJECTED` |
 | does not answer | keeps waiting, and the message is tried again |
-| answers with an error, or does not know a payment that it said it sent | keeps waiting, with an `ERROR` in the log for a person. This answer moves no money. The proxy is asked again, and a later result counts as usual |
+| answers with an error, is the proxy of another bank, or does not know a payment that it said it sent | keeps waiting, with an `ERROR` in the log for a person. This answer moves no money. The proxy is asked again, and a later result counts as usual |
 
 Three jobs of `scheduler` run every 5 minutes. They also run while the ledger is down, and the first two are there once for each bank:
 

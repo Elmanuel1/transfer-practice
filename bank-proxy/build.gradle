@@ -30,6 +30,7 @@ dependencies {
     // Only the tests create the tables themselves. For a deployment, the image of flyway/bank does.
     testFixturesImplementation platform(libs.spring.boot.dependencies)
     testFixturesImplementation libs.groovy
+    testFixturesImplementation project(':bank-api')
     testFixturesImplementation libs.spring.boot.starter.jdbc
     testFixturesImplementation libs.flyway.database.postgresql
     testFixturesImplementation testFixtures(project(':database'))

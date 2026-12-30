@@ -14,6 +14,9 @@ option java_package = "com.example.bank.generated";
 // Each call can be repeated. The payment id is the id of the transfer. A call that is wrong fails with INVALID_ARGUMENT.
 // Any other failure is UNAVAILABLE, unless the call says so. After that one the payment may be saved or not, and a repeat
 // finds out.
+//
+// Each call names its bank in the header "bank", such as PARTNER. The proxy of another bank, and a call without the
+// header, answer with INVALID_ARGUMENT, and nothing is saved.
 service BankPayments {
   // Answers once the payment is saved, and does not wait for the bank. The same payment again sends nothing new, and gets
   // the payment as it is now. The same id with another amount, currency or receiver fails with ALREADY_EXISTS.

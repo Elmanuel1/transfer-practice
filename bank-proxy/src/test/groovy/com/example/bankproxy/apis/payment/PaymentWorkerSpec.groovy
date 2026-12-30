@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class PaymentWorkerSpec extends Specification {
 
     def payments = Stub(PaymentService)
-    def properties = new BankProxyProperties(null, null, null, null, Duration.ofSeconds(1), null, 1, 3, null, null, [], true, null, null, null, null, null)
+    def properties = new BankProxyProperties('PARTNER', null, null, null, null, Duration.ofSeconds(1), null, 1, 3, null, null, [], true, null, null, null, null, null)
     @AutoCleanup('destroy')
     def worker = new PaymentWorker(payments, properties)
 

@@ -1,7 +1,7 @@
 package com.example.fictionalbankproxy
 
-import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bank.generated.SendRequest
+import com.example.bankproxy.TestCaller
 import io.grpc.ManagedChannelBuilder
 
 import java.util.concurrent.CompletableFuture
@@ -31,7 +31,7 @@ class ProxyProcess {
 
     void send(SendRequest payment) {
         def channel = ManagedChannelBuilder.forAddress('127.0.0.1', port.get(60, TimeUnit.SECONDS)).usePlaintext().build()
-        BankPaymentsGrpc.newBlockingStub(channel).send(payment)
+        TestCaller.of(channel).send(payment)
         channel.shutdownNow()
     }
 

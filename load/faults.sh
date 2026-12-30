@@ -139,7 +139,7 @@ build_the_version_before() {
     [ "$before" != "$(git rev-parse HEAD)" ] || before=$(git rev-parse HEAD^1)
     mkdir "$OUT/before"
     git archive "$before" | tar -x -C "$OUT/before"
-    local tasks=("${APPS[@]/#/:}")
+    local tasks=("${APPS[@]/#/:}" :fictional-bank-proxy)
     (cd "$OUT/before" && ./gradlew --quiet "${tasks[@]/%/:bootJar}")
 }
 # The new instance of each app runs beside the old one.
@@ -155,6 +155,9 @@ stop_the_version_before() {
     for app in "${APPS_OF_TRANSFERS[@]}"; do stop_app "old-$app"; done
     stop_app 9091
     stop_app 9090
+    # The last one, because it refuses a call that does not name its bank.
+    stop_app fictional-bank-proxy
+    start_the_proxy
 }
 
 # An app saved it there, so the apps use this Redis.

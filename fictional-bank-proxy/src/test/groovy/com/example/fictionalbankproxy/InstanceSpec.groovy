@@ -157,6 +157,18 @@ class InstanceSpec extends FictionalBankSpecification {
         ''                    | 'must not be null'
     }
 
+    def "the app does not start when #setting is empty or not set at all"() {
+        when:
+        new ProxyApp(bank.url(), [(setting): value])
+
+        then:
+        def refused = thrown(BeanCreationException)
+        refused.rootCause.message.contains('must not be blank')
+
+        where:
+        [setting, value] << [['bank-proxy.bank', 'fictional-bank.key', 'fictional-bank.webhook-key'], ['', null]].combinations()
+    }
+
     def "a bank that never finishes a secured connection is no answer after the time limit for connecting"() {
         given:
         def silent = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
