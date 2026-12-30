@@ -9,8 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: ['*InstanceSpec.TRY*', '*InstanceSpec']
-        busy: [0, 4, 12]
+        real: ['0', '1']
+        busy: [0, 4]
+        copy: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -23,7 +24,8 @@ jobs:
       - run: ./gradlew :fictional-bank-proxy:testClasses --no-daemon
       - name: Try
         env:
-          TESTS: ${{ matrix.tests }}
+          TESTS: '*InstanceSpec.TRY*'
+          REAL: ${{ matrix.real }}
           BUSY: ${{ matrix.busy }}
         run: |
           nproc
@@ -31,4 +33,4 @@ jobs:
           ./gradlew :fictional-bank-proxy:test --tests "$TESTS" --no-daemon -x jacocoTestCoverageVerification > out.log 2>&1 || true
           kill $(jobs -p) 2>/dev/null || true
           grep -E "TRYRESULT|Spec > .* FAILED|^BUILD" out.log | cut -c1-400
-          grep TRYLOG out.log | grep -E "WARN|ERROR" | cut -c1-1500 || true
+          grep TRYCAUSE out.log | grep -v '\[:\]' | cut -c1-900 || true

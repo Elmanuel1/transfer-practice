@@ -92,7 +92,8 @@ class InstanceSpec extends FictionalBankSpecification {
         given:
         def ids = (1..600).collect { UUID.randomUUID().toString() }
         ids.each { saveUnsent(it) }
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def limits = System.getenv('REAL') == '1' ? ['bank-proxy.connect-timeout': '2s', 'bank-proxy.answer-timeout': '10s'] : [:]
+        def apps = [new ProxyApp(bank.url(), limits), new ProxyApp(bank.url(), limits)]
 
         when:
         sendIsDue(ids)
@@ -103,7 +104,12 @@ class InstanceSpec extends FictionalBankSpecification {
             done = ids.every { bank.sends(it).size() == 1 } && open(ids) == 0
         }
         println "TRYRESULT run=$run done=$done ms=${(System.nanoTime() - t).intdiv(1_000_000)} sends=${ids.countBy { bank.sends(it).size() }} open=${open(ids)} rows=${ids.collect { row(it) }.countBy { "$it.status/$it.sends/$it.next_call" }}"
-        println "TRYLOG run=$run " + new ArrayList<>(log.list).findAll { it.level.isGreaterOrEqual(ch.qos.logback.classic.Level.INFO) }.countBy { "$it.level ${it.formattedMessage.replaceAll('[0-9a-f-]{36}', 'ID')} ${it.throwableProxy?.className} ${it.throwableProxy?.message} ${it.throwableProxy?.cause?.message} ${it.throwableProxy?.cause?.cause?.className}".take(260) }
+        def causes = new ArrayList<>(log.list).findAll { it.throwableProxy }.countBy { event ->
+            def names = []
+            for (def cause = event.throwableProxy; cause != null; cause = cause.cause) { names << "${cause.className.tokenize('.').last()}: ${cause.message.toString().take(60)}".toString() }
+            names.drop(1).join(' <- ')
+        }
+        println "TRYCAUSE run=$run $causes"
 
         then:
         true
