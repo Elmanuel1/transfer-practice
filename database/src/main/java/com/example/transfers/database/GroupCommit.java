@@ -11,10 +11,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-/**
- * Saves what comes at the same moment in one transaction. So however many threads have something to save, they need one
- * connection, and wait for one commit. When a transaction fails, it fails for all that is in it.
- */
+// However many threads have something to save, they need one connection, and wait for one commit.
+/** Saves what comes at the same moment in one transaction, which succeeds or fails for all of it. */
 public final class GroupCommit<T, R> implements Runnable {
 
     private record Waiting<T, R>(T value, CompletableFuture<R> saved) {}
@@ -26,7 +24,7 @@ public final class GroupCommit<T, R> implements Runnable {
     private final ExecutorService saver = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());
 
-    /** The save gets at most so many values, and returns a result for each, in the same order. */
+    /** Takes a save that gets at most so many values, and that returns a result for each in the same order. */
     public GroupCommit(int batchSize, Function<List<T>, List<R>> save) {
         this.batchSize = batchSize;
         this.save = save;

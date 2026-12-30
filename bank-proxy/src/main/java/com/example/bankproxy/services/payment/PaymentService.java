@@ -20,7 +20,7 @@ public interface PaymentService {
     /** The ones that exist, in any order. */
     List<Payment> findAll(List<PaymentId> ids);
 
-    /** Takes payments that the bank does not have yet, and saves that they are sent now. Empty when none is due, or the bank is down. */
+    /** Takes payments that are due to be sent, and saves that they are sent now. */
     List<SavedSend> saveNextSends(int limit);
 
     /**
@@ -35,13 +35,13 @@ public interface PaymentService {
     /** Gives the payment to the bank, and returns what the bank says. */
     BankAnswer send(SavedSend send);
 
-    /** Takes payments that the bank is due to be asked about. Empty when there is none, or the bank is down. */
+    /** Takes payments that the bank is due to be asked about. */
     List<ClaimedPayment<Payment.Open>> claimNextQuestions(int limit);
 
     /** Asks the bank for the status, or for a cancellation, and returns the answer. */
     BankAnswer ask(ClaimedPayment<Payment.Open> claimed);
 
-    /** Saves the answers together, and for each payment that is sent again now, that send. Its place is empty for all others. */
+    /** Saves the answers together, and returns for each the send that has to be made at once, if there is one. */
     List<Optional<SavedSend>> saveAnswers(List<BankAnswer> answers);
 
     /**

@@ -9,10 +9,8 @@ import java.util.Map;
 /** Part of a payment, so only {@link PaymentRepository} uses it. */
 interface CancellationRequestRepository {
 
-    /**
-     * Returns the requests of these payments, by the id of the payment. It is called after the payments are locked, because a join
-     * would show the requests as they were before the wait for the lock.
-     */
+    // Called after the payments are locked: a join would show the requests as they were before the wait for the lock.
+    /** Returns the requests of these payments, by the id of the payment. */
     Map<String, CancellationRequest> findAll(List<String> paymentIds);
 
     /** Does nothing when the request of the payment did not change. */

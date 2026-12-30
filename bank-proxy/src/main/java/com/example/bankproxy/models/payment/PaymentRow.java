@@ -34,7 +34,8 @@ public record PaymentRow(
         @Nullable OffsetDateTime nextCallAt,
         @Nullable OffsetDateTime claimedUntil) {
 
-    /** Returns the row of a payment, without a claim when it has a result. For a payment that was not sent, the caller says when it is due: the clock of the database decides. */
+    // For a payment that was not sent, the caller says when it is due: the clock of the database decides.
+    /** Returns the row of a payment, without a claim when it has a result. */
     public static PaymentRow from(Payment payment, @Nullable Instant claimedUntil) {
         PaymentOrder order = payment.order();
         PaymentInstruction instruction = order.instruction();

@@ -48,7 +48,7 @@ public class Database {
         return inTransaction(work).stream().map(saved -> new Committed<>(saved, startedAt)).toList();
     }
 
-    /** The same for work that does not have such a value in each place of its list. */
+    /** Returns the same for work that does not have such a value in each place of its list. */
     public <T> List<Optional<Committed<T>>> commitEach(Function<DbTransaction, List<Optional<T>>> work) {
         long startedAt = System.nanoTime();
         return inTransaction(work).stream()

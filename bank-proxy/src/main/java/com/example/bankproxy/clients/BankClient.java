@@ -70,7 +70,7 @@ public class BankClient {
                 metrics);
     }
 
-    /** Takes work that needs a call to the bank for each piece. Empty when there is none, or the bank is down and not called. */
+    /** Takes work that needs a call to the bank for each piece, and none while the bank is down. */
     public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
         return breaker.takeWork(limit, take);
     }
