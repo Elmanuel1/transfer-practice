@@ -47,6 +47,7 @@ SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.req
     AND value > 10 AND value <> 'NaN')
 UNION ALL
 SELECT 'a bank does not answer' WHERE EXISTS (SELECT FROM during WHERE name = 'bank.breaker.open' AND value = 1)
+    AND EXISTS (SELECT FROM during WHERE name = 'bank.payments.oldest.age' AND value > 5 AND value <> 'NaN')
 UNION ALL
 SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value = 'NaN')
 UNION ALL
