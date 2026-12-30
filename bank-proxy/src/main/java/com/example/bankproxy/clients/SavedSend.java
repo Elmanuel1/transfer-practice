@@ -1,7 +1,8 @@
 package com.example.bankproxy.clients;
 
 import com.example.bankproxy.models.payment.ClaimedPayment;
-import com.example.bankproxy.models.payment.PaymentOrder;
+import com.example.bankproxy.models.payment.Payment;
+import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.transfers.database.Committed;
 import java.time.Duration;
 import java.util.Optional;
@@ -12,18 +13,18 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public final class SavedSend {
 
-    private final Committed<ClaimedPayment> committed;
+    private final Committed<ClaimedPayment<Payment.InProgress>> committed;
     private final AtomicBoolean used = new AtomicBoolean();
 
-    public ClaimedPayment claimed() {
+    public ClaimedPayment<Payment.InProgress> claimed() {
         return committed.value();
     }
 
     /** Empty when it was used, or saved too long ago: by then, another instance may work on the payment. */
-    Optional<PaymentOrder> use(Duration validFor) {
+    Optional<PaymentInstruction> use(Duration validFor) {
         if (committed.age().compareTo(validFor) > 0 || !used.compareAndSet(false, true)) {
             return Optional.empty();
         }
-        return Optional.of(claimed().payment().order());
+        return Optional.ofNullable(claimed().payment().order().instruction());
     }
 }

@@ -7,6 +7,11 @@ import groovy.json.JsonSlurper
 
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,6 +25,9 @@ import java.util.concurrent.Executors
 class FictionalBank implements AutoCloseable {
 
     static final String KEY = 'the key of the tests'
+    static final String WEBHOOK_KEY = 'the key for the messages'
+
+    private static final HttpClient HTTP = HttpClient.newHttpClient()
 
     /** Every request that arrived, in order, with the time. */
     final List<Map> requests = new CopyOnWriteArrayList<>()
@@ -29,12 +37,13 @@ class FictionalBank implements AutoCloseable {
     final Queue<String> taken = new ConcurrentLinkedQueue<>()
 
     private final Map<String, Queue<Closure>> sendAnswers = new ConcurrentHashMap<>()
+    private final Map<String, Queue<Closure>> cancellationAnswers = new ConcurrentHashMap<>()
     private final Map<String, Queue<Closure>> statusAnswers = new ConcurrentHashMap<>()
     private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
 
     FictionalBank() {
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
-        ['/payments', '/api/payments'].each { path -> server.createContext(path) { answer(it) } }
+        ['/payments', '/api/payments', '/cancellation-requests'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
     }
 
@@ -52,8 +61,17 @@ class FictionalBank implements AutoCloseable {
         statusAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
 
+    /** What the bank does with the next requests to cancel this payment, one for each. After them, it cancels what it has not paid. */
+    void onCancellation(String id, Closure... answers) {
+        cancellationAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
+    }
+
+    List<Map> cancellations(String id) {
+        requests.findAll { it.body.cancellationRequestId && it.paymentId == id }
+    }
+
     List<Map> sends(String id) {
-        requests.findAll { it.method == 'POST' && it.paymentId == id }
+        requests.findAll { it.method == 'POST' && !it.body.cancellationRequestId && it.paymentId == id }
     }
 
     List<Map> questions(String id) {
@@ -130,12 +148,23 @@ class FictionalBank implements AutoCloseable {
                 return
             }
             requests << [method: call.requestMethod, paymentId: id, body: content, at: System.nanoTime()]
-            def next = (sent ? sendAnswers : statusAnswers)[id]?.poll()
-            (next ?: (sent ? takes('ACSC') : truth()))(this, call, id)
+            def cancels = content.cancellationRequestId
+            def next = (cancels ? cancellationAnswers : sent ? sendAnswers : statusAnswers)[id]?.poll()
+            (next ?: (cancels ? decides() : sent ? takes('ACSC') : truth()))(this, call, id)
         } catch (IOException ignored) {
             // The proxy has closed the connection.
         } finally {
             call.close()
+        }
+    }
+
+    private static Closure decides() {
+        return { FictionalBank bank, HttpExchange call, String id ->
+            def status = bank.payments[id]?.status
+            if (status == 'PDNG') {
+                bank.payments[id] = [paymentId: id, status: 'RJCT', reasonCode: 'CUST']
+            }
+            json(call, 200, [paymentId: id] + (status == 'ACSC' ? [status: 'RJCR', reasonCode: 'LEGL'] : status ? [status: 'CNCL'] : [status: 'RJCR', reasonCode: 'NOOR']))
         }
     }
 
@@ -146,10 +175,26 @@ class FictionalBank implements AutoCloseable {
         }
     }
 
+    /** Reports something to a proxy, as a bank does by itself. Returns the HTTP status of the answer. */
+    static int report(int port, Map message, Instant time = Instant.now(), String key = WEBHOOK_KEY) {
+        post(port, JsonOutput.toJson(message), "$time.epochSecond", key)
+    }
+
+    static int post(int port, String body, String time = "${Instant.now().epochSecond}", String key = WEBHOOK_KEY) {
+        def request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/bank-messages")).timeout(Duration.ofSeconds(10))
+                .header('X-Signature-Time', time).header('X-Signature', hmac(key, "$time\n$body"))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build()
+        HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
     private static String signature(HttpExchange call, String body) {
+        hmac(KEY, [call.requestMethod, call.requestURI.path, body].join('\n'))
+    }
+
+    private static String hmac(String key, String text) {
         def mac = Mac.getInstance('HmacSHA256')
-        mac.init(new SecretKeySpec(KEY.getBytes('UTF-8'), 'HmacSHA256'))
-        mac.doFinal([call.requestMethod, call.requestURI.path, body].join('\n').getBytes('UTF-8')).encodeHex().toString()
+        mac.init(new SecretKeySpec(key.getBytes('UTF-8'), 'HmacSHA256'))
+        mac.doFinal(text.getBytes('UTF-8')).encodeHex().toString()
     }
 
     private static void json(HttpExchange call, int status, Map body) {

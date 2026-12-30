@@ -18,7 +18,7 @@ class ProxyApp implements AutoCloseable {
 
     ProxyApp(String bankUrl, Map<String, Object> settings = [:]) {
         context = new SpringApplicationBuilder(FictionalBankProxyApplication).run(arguments(bankUrl, settings) as String[])
-        channel = ManagedChannelBuilder.forAddress('127.0.0.1', context.getBean(GrpcServerLifecycle).port).usePlaintext().build()
+        channel = ManagedChannelBuilder.forAddress('127.0.0.1', grpcPort()).usePlaintext().build()
         calls = BankPaymentsGrpc.newBlockingStub(channel)
     }
 
@@ -29,10 +29,21 @@ class ProxyApp implements AutoCloseable {
                 'spring.grpc.server.port'   : 0,
                 'bank-proxy.url'            : bankUrl,
                 'fictional-bank.key'        : FictionalBank.KEY,
+                'fictional-bank.webhook-key': FictionalBank.WEBHOOK_KEY,
+                'server.port'               : 0,
                 'bank-proxy.connect-timeout': '500ms',
                 'bank-proxy.answer-timeout' : '1500ms',
                 'bank-proxy.poll-every'     : '50ms',
         ] + settings).collect { name, value -> "--$name=$value".toString() }
+    }
+
+    int grpcPort() {
+        context.getBean(GrpcServerLifecycle).port
+    }
+
+    /** The port for the messages of the bank. */
+    int messagePort() {
+        context.environment.getProperty('local.server.port', Integer)
     }
 
     /** Shows which work is open, which nothing outside the app can tell. */

@@ -2,6 +2,7 @@ package com.example.bankproxy.apis.payment;
 
 import com.example.bankproxy.exception.DifferentPaymentException;
 import com.example.bankproxy.exception.InvalidPaymentException;
+import com.example.bankproxy.exception.ReturnNotFoundException;
 import io.grpc.Status;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.grpc.server.advice.GrpcAdvice;
@@ -23,6 +24,12 @@ public class PaymentExceptionHandler {
     public Status different(DifferentPaymentException wrong) {
         log.error("Refused a repeat: {}", wrong.getMessage());
         return Status.ALREADY_EXISTS.withDescription(wrong.getMessage());
+    }
+
+    @GrpcExceptionHandler
+    public Status missing(ReturnNotFoundException wrong) {
+        log.error("Refused a call: {}", wrong.getMessage());
+        return Status.NOT_FOUND.withDescription(wrong.getMessage());
     }
 
     // Mostly the database. A repeat is always safe, because a payment is saved only once.

@@ -5,9 +5,11 @@ import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 
-/** What the bank should pay, and to whom. It never changes. */
-public record PaymentOrder(
-        PaymentId id, BigDecimal amount, Currency currency, Sender sender, Receiver receiver, @Nullable PersonalData message) {
+/**
+ * What the bank should pay. It never changes. One that was cancelled before it reached the proxy has no instruction, so it can never
+ * be sent.
+ */
+public record PaymentOrder(PaymentId id, BigDecimal amount, Currency currency, @Nullable PaymentInstruction instruction) {
 
     public PaymentOrder {
         amount = currency.exact(amount);
@@ -15,7 +17,10 @@ public record PaymentOrder(
 
     /** A repeat can have another sender, because a customer can move. The money has to go to the same place. */
     public void requireSameMoney(PaymentOrder repeated) {
-        if (!amount.equals(repeated.amount) || currency != repeated.currency || !receiver.equals(repeated.receiver)) {
+        boolean sameReceiver = instruction == null
+                || repeated.instruction == null
+                || instruction.receiver().equals(repeated.instruction.receiver());
+        if (!amount.equals(repeated.amount) || currency != repeated.currency || !sameReceiver) {
             throw new DifferentPaymentException(id.value());
         }
     }

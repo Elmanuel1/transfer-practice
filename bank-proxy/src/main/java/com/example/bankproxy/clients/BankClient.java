@@ -1,15 +1,19 @@
 package com.example.bankproxy.clients;
 
 import com.example.bankproxy.config.BankProxyProperties;
+import com.example.bankproxy.models.payment.CancellationAnswer;
+import com.example.bankproxy.models.payment.CancellationMessage;
+import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.SendReply;
 import com.example.bankproxy.models.payment.StatusReply;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.lang.CheckReturnValue;
@@ -24,9 +28,6 @@ import org.springframework.web.client.RestClientException;
 public class BankClient {
 
     private static final int LONGEST_BODY = 64 * 1024;
-    private static final int LONGEST_CODE = 40;
-    /** The form of a reason in the ISO 20022 lists, and all that the table can save. */
-    private static final Pattern REASON = Pattern.compile("[A-Z0-9]{4}");
 
     private final BankTranslator translator;
     private final RestClient http;
@@ -47,32 +48,48 @@ public class BankClient {
     }
 
     public SendReply send(SavedSend send) {
+        PaymentOrder order = send.claimed().payment().order();
         SendReply noAnswer = new SendReply.NoAnswer();
         SendReply reply = send.use(sendValidFor)
-                .map(order -> call(order.id(), translator.toSend(order), translator::readSendReply, noAnswer))
+                .map(instruction -> call(order, null, translator.toSend(order, instruction), translator::readSendReply, noAnswer))
                 .orElse(noAnswer);
         if (reply instanceof SendReply.UnknownCode unknown) {
-            logUnknownCode(send.claimed().id(), unknown.code());
+            BankCode.logUnknown(order.id(), unknown.code());
         }
         return reply;
     }
 
-    public StatusReply findStatus(PaymentId id) {
-        StatusReply reply =
-                call(id, translator.toStatusRequest(id), translator::readStatusReply, new StatusReply.NoAnswer());
+    public StatusReply findStatus(PaymentOrder order) {
+        StatusReply reply = call(
+                order, null, translator.toStatusRequest(order.id()), translator::readStatusReply, new StatusReply.NoAnswer());
         if (reply instanceof StatusReply.UnknownCode unknown) {
-            logUnknownCode(id, unknown.code());
+            BankCode.logUnknown(order.id(), unknown.code());
         }
-        if (reply instanceof StatusReply.Failed(String reason) && reason != null && !REASON.matcher(reason).matches()) {
-            log.atError()
-                    .addKeyValue("transfer_id", id.value())
-                    .log("The bank gave the unknown reason {} for payment {}, so it is saved without one", printable(reason), id);
-            return new StatusReply.Failed(null);
-        }
-        return reply;
+        return reply instanceof StatusReply.Failed(String reason) ? new StatusReply.Failed(BankCode.knownReason(reason, order.id())) : reply;
     }
 
-    private <R> R call(PaymentId id, BankRequest request, Function<BankResponse, R> read, R noAnswer) {
+    public CancellationReply requestCancellation(PaymentOrder order, CancellationMessage message) {
+        CancellationReply reply = call(
+                order,
+                message,
+                translator.toCancellationRequest(order, message),
+                translator::readCancellationReply,
+                new CancellationReply.NoAnswer());
+        if (reply instanceof CancellationReply.UnknownCode unknown) {
+            BankCode.logUnknown(order.id(), unknown.code());
+        }
+        return reply instanceof CancellationReply.Answered(CancellationAnswer(var code, String reason))
+                ? CancellationReply.of(code, BankCode.knownReason(reason, order.id()))
+                : reply;
+    }
+
+    private <R> R call(
+            PaymentOrder order,
+            @Nullable CancellationMessage message,
+            BankRequest request,
+            Function<BankResponse, R> read,
+            R noAnswer) {
+        PaymentId id = order.id();
         try {
             BankResponse response = http.method(HttpMethod.valueOf(request.method()))
                     .uri(request.path())
@@ -81,11 +98,10 @@ public class BankClient {
                     .exchangeForRequiredValue((sent, received) -> new BankResponse(
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
-            PaymentId named = translator.readPaymentId(response);
-            if (named != null && !named.equals(id)) {
+            if (!translator.readReference(response).fits(order, message)) {
                 log.atError()
                         .addKeyValue("transfer_id", id.value())
-                        .log("The bank was asked about payment {} and answered about another one, so the answer does not count", id);
+                        .log("The bank was asked about payment {} and answered about another one or another amount, so the answer does not count", id);
                 return noAnswer;
             }
             R reply = read.apply(response);
@@ -99,16 +115,5 @@ public class BankClient {
             log.atWarn().addKeyValue("transfer_id", id.value()).setCause(failed).log("No answer of the bank about payment {}", id);
             return noAnswer;
         }
-    }
-
-    private static void logUnknownCode(PaymentId id, String code) {
-        log.atError()
-                .addKeyValue("transfer_id", id.value())
-                .log("The bank answered with the unknown code {} about payment {}. It counts as in progress", printable(code), id);
-    }
-
-    // The text comes from outside, so it can hold anything.
-    private static String printable(String code) {
-        return code.substring(0, Math.min(code.length(), LONGEST_CODE)).replaceAll("[^A-Za-z0-9_-]", "?");
     }
 }

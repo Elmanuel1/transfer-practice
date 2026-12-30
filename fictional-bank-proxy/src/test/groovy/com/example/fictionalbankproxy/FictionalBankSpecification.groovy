@@ -57,14 +57,28 @@ abstract class FictionalBankSpecification extends Specification {
         jdbc.sql('SELECT * FROM payments WHERE id = ?').param(paymentId).query().singleRow()
     }
 
+    /** One whose send is not due yet, so no instance takes it before the cancellation comes. */
+    void saveUnsent() {
+        jdbc.sql("""
+                INSERT INTO payments (id, amount, currency, sender_account_id, sender_name, sender_street, sender_postcode, sender_town, sender_country,
+                    receiver_name, receiver_bank, receiver_account_number, message, status, next_call, next_call_at)
+                VALUES (?, 10.50, 'USD', 'acc_1', 'Alice Sender', '1 Main Street', '100001', 'Lagos', 'NG', 'Bob Receiver', 'ABCDUS33', '0123456789',
+                    'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(id).update()
+    }
+
     /** Moves all times of the payment back, as if so much time had passed. */
     void timePasses(String time, String paymentId = id) {
         jdbc.sql("""
+                WITH request AS (
+                    UPDATE cancellation_requests
+                    SET requested_at = requested_at - time.passed, sent_at = sent_at - time.passed, decided_at = decided_at - time.passed
+                    FROM (SELECT CAST(? AS INTERVAL) AS passed) time
+                    WHERE payment_id = ?)
                 UPDATE payments
                 SET first_sent_at = first_sent_at - time.passed, last_sent_at = last_sent_at - time.passed,
                     next_call_at = next_call_at - time.passed, claimed_until = claimed_until - time.passed
                 FROM (SELECT CAST(? AS INTERVAL) AS passed) time
-                WHERE id = ?""").params(time, paymentId).update()
+                WHERE id = ?""").params(time, paymentId, time, paymentId).update()
     }
 
     /** Waits until no instance works on the payment, after the bank got so many sends and questions about it. */

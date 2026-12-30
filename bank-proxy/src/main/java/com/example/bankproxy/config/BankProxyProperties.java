@@ -24,11 +24,15 @@ import org.springframework.validation.annotation.Validated;
  * @param sendValidFor a send that was saved longer ago than this is not made any more
  * @param claimFor how long one instance has a payment for itself
  * @param pollEvery how often each instance looks for payments that are due
- * @param openCalls the most first sends, and the most status checks, that one instance makes at a time. A later send counts as a status check. With 0 it only saves payments
+ * @param openCalls the most first sends, and the most questions, that one instance makes at a time. A later send counts as a question. With 0 it only saves payments
  * @param maxSends how often a payment is sent at most. The table allows 3
  * @param notFoundTrustedAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two questions about a payment that has no result
  * @param overdueAfter how long after the first send a person is told that there is no result
+ * @param takesCancellationRequests whether this bank can be asked to cancel a payment
+ * @param cancellationStatusEvery the time between two questions right after a cancellation request
+ * @param cancellationStatusFor how long after a cancellation request the questions come that often
+ * @param messageValidFor how far the time of a signed message can be from now, so nobody can use an old one again
  */
 @Validated
 @ConfigurationProperties("bank-proxy")
@@ -43,7 +47,11 @@ public record BankProxyProperties(
         @Min(1) @Max(3) int maxSends,
         @NotNull Duration notFoundTrustedAfter,
         @NotNull @DurationMin(millis = 1) Duration statusEvery,
-        @NotEmpty List<@NotNull Duration> overdueAfter) {
+        @NotEmpty List<@NotNull Duration> overdueAfter,
+        @NotNull Boolean takesCancellationRequests,
+        @NotNull @DurationMin(millis = 1) Duration cancellationStatusEvery,
+        @NotNull Duration cancellationStatusFor,
+        @NotNull @DurationMin(millis = 1) Duration messageValidFor) {
 
     @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
     boolean isEncryptedOrLocal() {
@@ -57,6 +65,6 @@ public record BankProxyProperties(
             throw new TimeLimitException(longestCall, claimFor, notFoundTrustedAfter);
         }
         // A send is saved first, and can reach the bank until its call ends.
-        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter);
+        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter, takesCancellationRequests, cancellationStatusEvery, cancellationStatusFor);
     }
 }

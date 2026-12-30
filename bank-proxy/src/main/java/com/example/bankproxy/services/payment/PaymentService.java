@@ -1,6 +1,8 @@
 package com.example.bankproxy.services.payment;
 
 import com.example.bankproxy.clients.SavedSend;
+import com.example.bankproxy.models.message.BankMessage;
+import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -22,9 +24,18 @@ public interface PaymentService {
     /** Gives the payment to the bank, and saves what the bank says. */
     void send(SavedSend send);
 
-    /** Takes a payment whose status is due to be asked for. Empty when there is none. */
-    Optional<ClaimedPayment> claimNextStatusCheck();
+    /** Takes a payment that the bank is due to be asked about. Empty when there is none. */
+    Optional<ClaimedPayment<Payment.Open>> claimNextQuestion();
 
-    /** Asks the bank for the status and saves it. When the bank does not have the payment, it is sent again. */
-    void checkStatus(ClaimedPayment claimed);
+    /** Asks the bank for the status, or for a cancellation, and saves the answer. A payment that the bank does not have can be sent again. */
+    void ask(ClaimedPayment<Payment.Open> claimed);
+
+    /**
+     * Stops a payment that was not sent, also when it comes later. For one that was sent, only a customer's request makes the bank
+     * get one.
+     */
+    Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy);
+
+    /** Saves what the bank reports by itself, and what follows from it. The same message again changes nothing. */
+    void receive(BankMessage message);
 }

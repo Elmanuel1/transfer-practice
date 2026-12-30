@@ -4,7 +4,6 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.example.bank.generated.CancelRequest
 import com.example.bank.generated.CancelledBy
 import com.example.bank.generated.Payment
 import com.example.bank.generated.PaymentStatus
@@ -188,11 +187,6 @@ class SendSpec extends ProxySpecification {
                 connection.createStatement().executeQuery("SHOW $setting").with { next(); getString(1) }
             }
         } == ['on', 'warning', '2s', '4s', '5s']
-    }
-
-    def "a call that the proxy cannot carry out yet says so"() {
-        expect:
-        failure { proxy.cancel(CancelRequest.newBuilder().setPaymentId(id).build()) }.code == Status.Code.UNIMPLEMENTED
     }
 
     private Map<String, Object> row() {

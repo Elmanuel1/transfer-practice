@@ -1,5 +1,8 @@
 package com.example.bankproxy
 
+import com.example.bankproxy.models.payment.CancellationAnswer
+import com.example.bankproxy.models.payment.CancellationReply
+import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
 import com.example.bankproxy.models.payment.Decision
 import com.example.bankproxy.models.payment.Payment
@@ -61,7 +64,7 @@ class PaymentRulesSpec extends Specification {
                 told << now + call
             }
             payment = payment.decide(StatusCheck.of(asked, new StatusReply.NoAnswer(), policy), saved, policy).payment()
-            now = Duration.between(SENT, payment.nextCheckAt()).toSeconds() + late
+            now = Duration.between(SENT, payment.nextCall().at()).toSeconds() + late
         }
 
         then: "at the first answer after each limit, and at most once more"
@@ -88,13 +91,38 @@ class PaymentRulesSpec extends Specification {
         payment.isOverdue(at(HALF_AN_HOUR + 5), policy)
     }
 
+    def "an answer '#second' after '#first' to the same cancellation request #what"() {
+        given:
+        def cancelled = payment().requestCancellation(CancelledBy.CUSTOMER, at(10), POLICY)
+        def message = cancelled.cancellation().state().message()
+        def answered = cancelled.decide(reply(first), at(11)).payment()
+
+        expect:
+        (reply(second).contradiction(answered.cancellation(), message) != null) == disagrees
+
+        where:
+        first       | second      || disagrees
+        'CNCL'      | 'RJCR LEGL' || true
+        'RJCR NOOR' | 'RJCR LEGL' || true
+        'RJCR LEGL' | 'RJCR NOOR' || true
+        'RJCR LEGL' | 'RJCR LEGL' || false
+        'PDCR'      | 'CNCL'      || false
+        'CNCL'      | 'PDCR'      || false
+        what = disagrees ? 'disagrees' : 'is no contradiction'
+    }
+
+    private static CancellationReply reply(String text) {
+        def (code, reason) = [*text.split(' '), null]
+        CancellationReply.of(CancellationAnswer.Code.valueOf(code), reason)
+    }
+
     private static RetryPolicy policy(int trusted, int statusEvery) {
         new RetryPolicy(3, Duration.ofSeconds(trusted), Duration.ofSeconds(statusEvery),
-                [HALF_AN_HOUR, TWELVE_HOURS].collect { Duration.ofSeconds(it) })
+                [HALF_AN_HOUR, TWELVE_HOURS].collect { Duration.ofSeconds(it) }, true, Duration.ofSeconds(10), Duration.ofSeconds(180))
     }
 
     private static Payment.InProgress payment(RetryPolicy policy = POLICY) {
-        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null, null, null)).send(SENT, policy)
+        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)).send(SENT, policy)
     }
 
     private static StatusCheck check(Payment.InProgress payment, int askedAt, StatusReply reply) {
