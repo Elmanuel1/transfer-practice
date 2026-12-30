@@ -6,7 +6,7 @@ import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
 import com.example.transfers.database.DbTransaction;
-import com.example.transfers.database.StandbyMark;
+import com.example.transfers.database.StandbyWait;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -31,7 +31,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
             row.getObject("now", OffsetDateTime.class).toInstant());
 
     private final JdbcClient jdbc;
-    private final StandbyMark mark;
+    private final StandbyWait standby;
 
     @Override
     public boolean insert(DbTransaction tx, Payment.Pending payment) {
@@ -60,7 +60,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                         .mapRow(row, rowNumber)
                         .toPayment(CANCELLATION.mapRow(row, rowNumber).toRequest()))
                 .list();
-        mark.insert(tx);
+        standby.waitAtCommit(tx);
         return found;
     }
 
@@ -136,7 +136,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 .param("code", code)
                 .update();
         if (saved == 0) {
-            mark.insert(tx);
+            standby.waitAtCommit(tx);
         }
         return saved == 1;
     }

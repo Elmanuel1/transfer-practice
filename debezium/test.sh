@@ -122,10 +122,10 @@ sleep 2
 [ "$(messages_of columns)" = "$(printf "{\"id\":\"columns\",\"$COLUMN\":\"$VALUE\"}\n%.0s" 1 2 3)" ] || fail "the messages are: $(messages)"
 
 case_is 'a message that an app writes to the log itself is not told, and the next row is'
-sql -c "SELECT pg_logical_emit_message(true, 'standby-mark', '')" > /dev/null
-save after_mark
-until_true was_told after_mark
-[ "$(messages | tail -n 1)" = "{\"id\":\"after_mark\",\"$COLUMN\":\"$VALUE\"}" ] || fail "the messages are: $(messages)"
+sql -c "SELECT pg_logical_emit_message(true, 'standby-wait', '')" > /dev/null
+save after_wait
+until_true was_told after_wait
+[ "$(messages | tail -n 1)" = "{\"id\":\"after_wait\",\"$COLUMN\":\"$VALUE\"}" ] || fail "the messages are: $(messages)"
 [ "$(messages | wc -l)" = 4 ] || fail "the messages are: $(messages)"
 # Told, it would need a topic that is not there, and Debezium would stop.
 ! is_stopped || fail 'Debezium needed a restart'

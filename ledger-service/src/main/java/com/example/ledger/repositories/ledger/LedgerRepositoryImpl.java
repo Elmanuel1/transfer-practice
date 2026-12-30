@@ -137,11 +137,6 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .update();
     }
 
-    @Override
-    public void insertMark(DbTransaction tx) {
-        jdbc.sql("SELECT pg_logical_emit_message(true, 'ledger', '')").query(row -> {});
-    }
-
     private static LedgerAccount person(ResultSet row, String side) throws SQLException {
         String id = row.getString(side + "_id");
         return row.getString(side + "_kind").equals("OUTSIDE") ? new LedgerAccount.Outside(id) : LedgerAccount.of(id);
