@@ -30,7 +30,7 @@ class FictionalBank implements AutoCloseable {
     private static final int CONNECTIONS = 1000
 
     static {
-        System.setProperty('sun.net.httpserver.maxIdleConnections', "$CONNECTIONS")
+        System.setProperty('sun.net.httpserver.maxIdleConnections', "$Integer.MAX_VALUE")
     }
 
     private static final HttpClient HTTP = HttpClient.newHttpClient()

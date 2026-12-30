@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        real: ['1']
+        real: ['0', '1']
         busy: [0, 1]
-        copy: [1, 2, 3, 4, 5]
+        copy: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
