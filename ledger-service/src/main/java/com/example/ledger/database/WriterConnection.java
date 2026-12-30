@@ -1,18 +1,15 @@
 package com.example.ledger.database;
 
 import com.example.ledger.config.WriterTimeLimits;
-import com.example.ledger.exception.DatabaseUrlException;
 import com.example.ledger.exception.NoWriterConnectionException;
+import com.example.transfers.database.ConfirmedTransactionManager;
 import com.example.transfers.database.Database;
+import com.example.transfers.database.DatabaseUrl;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.List;
-import java.util.Objects;
 import java.util.Properties;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +17,6 @@ import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
 
 /** The one connection that all repositories of this app use. The lock belongs to it, so only the writer can save. */
@@ -77,22 +73,7 @@ public class WriterConnection extends AbstractDataSource {
         properties.setProperty("readOnly", "false");
         // The detail of an error has the whole row, and so the name and account number of a person.
         properties.setProperty("logServerErrorDetail", "false");
-        String url = settings.determineUrl();
-        // The driver prefers what the URL says. It takes a user and a password before an @ for the name of the server or the
-        // database, and that name is in its errors. After a ? in a password, the rest becomes the name of a setting.
-        Properties used = Driver.parseURL(url, properties);
-        if (used == null || Stream.concat(
-                        Stream.of(used.getProperty("PGHOST", ""), used.getProperty("PGDBNAME", "")), used.stringPropertyNames().stream())
-                .anyMatch(name -> name.contains("@") || name.contains("%40"))) {
-            throw new DatabaseUrlException();
-        }
-        List<String> changed = properties.stringPropertyNames().stream()
-                .filter(name -> !Objects.equals(used.getProperty(name), properties.getProperty(name)))
-                .sorted()
-                .toList();
-        if (!changed.isEmpty()) {
-            throw new DatabaseUrlException(changed);
-        }
+        DatabaseUrl.requireSettings(settings.determineUrl(), properties);
         server = settings.initializeDataSourceBuilder()
                 .type(SimpleDriverDataSource.class)
                 .build();
@@ -119,7 +100,7 @@ public class WriterConnection extends AbstractDataSource {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;
-            return new WriterLock(this, jdbc, new Database(new JdbcTransactionManager(this)), lock, limits.answerTimeout());
+            return new WriterLock(this, jdbc, new Database(new ConfirmedTransactionManager(this)), lock, limits.answerTimeout());
         } finally {
             if (!taken) {
                 close();

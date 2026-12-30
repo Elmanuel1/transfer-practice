@@ -1,6 +1,5 @@
 package com.example.transfers.services.quote;
 
-import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.quote.Quote;
 import com.example.transfers.models.quote.TransferOrder;
 import java.math.BigDecimal;
@@ -15,9 +14,6 @@ public interface QuoteService {
     Quote create(String idempotencyKey, TransferOrder order, Instant now);
 
     Quote find(String id);
-
-    /** A second request for the same quote waits here until the transaction of the first one ends. */
-    Quote findForUpdate(DbTransaction tx, String id);
 
     /** The rate of this moment, from what is sent to what is received. */
     BigDecimal findExchangeRate(TransferOrder order, Instant now);

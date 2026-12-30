@@ -62,7 +62,7 @@ class UpgradeSpec extends Specification {
 
         then: "its old tables are gone, and the transfers and the accounts are still there"
         rows("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename").flatten() ==
-                ['accounts', 'bank_events', 'exchange_rates', 'flyway_schema_history', 'quotes', 'transfers', 'users']
+                ['accounts', 'exchange_rates', 'flyway_schema_history', 'quotes', 'transfers', 'users']
         rows('SELECT id, status, required_route FROM transfers ORDER BY id') == [['in', 'SCHEDULED', null], ['out', 'PENDING', 'BANK']]
         rows('SELECT id FROM accounts WHERE user_id IS NOT NULL ORDER BY id') == [['a'], ['b']]
     }

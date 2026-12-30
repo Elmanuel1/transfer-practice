@@ -62,58 +62,16 @@ class SimultaneousRequestsSpec extends ApiSpecification {
         replies*.body*.accountId == accounts
     }
 
-    def "one event delivered many times at the same moment applies once"() {
-        given:
-        def account = newAccount(1000)
-        def transfer = pendingTransfer(account, 300)
-        def eventId = UUID.randomUUID().toString()
-
-        when:
-        def replies = atTheSameMoment { bankEvent(transfer, 'SETTLED', eventId) }
-
-        then:
-        replies*.status.unique() == [200]
-        balances(account) == [697, 697]
-        get("/accounts/$account/ledger").body*.amount == [-3, -300]
-    }
-
-    def "one event id used for many transfers at the same moment counts for one of them"() {
-        given:
-        def account = newAccount(10_000)
-        def pending = (1..REQUESTS).collect { pendingTransfer(account, 100) }
-        def eventId = UUID.randomUUID().toString()
-
-        when:
-        def replies = atTheSameMoment { bankEvent(pending[it], 'SETTLED', eventId) }
-
-        then:
-        replies*.status.countBy { it } == [200: 1, 409: REQUESTS - 1]
-        balances(account) == [9899, 7980]
-    }
-
-    def "a settlement and a rejection at the same moment: one wins and the other is refused"() {
-        given:
-        def account = newAccount(1000)
-        def transfer = pendingTransfer(account, 300)
-
-        when:
-        def replies = atTheSameMoment { bankEvent(transfer, it % 2 ? 'SETTLED' : 'REJECTED') }
-
-        then:
-        replies*.status.countBy { it } == [200: 1, 409: REQUESTS - 1]
-        balances(account)*.intValue() in [[697, 697], [1000, 1000]]
-    }
-
-    def "events and new transfers on one account at the same moment keep the balance right"() {
+    def "results and new transfers on one account at the same moment keep the balance right"() {
         given:
         def account = newAccount(10_000)
         def pending = (1..REQUESTS).collect { pendingTransfer(account, 100) }
 
         when:
-        def replies = atTheSameMoment { it % 2 ? bankEvent(pending[it], 'SETTLED') : sendOut(account, 100) }
+        def replies = atTheSameMoment { it % 2 ? bankReports(pending[it], 'PAID') : sendOut(account, 100) }
 
         then:
-        replies*.status.countBy { it } == [200: REQUESTS / 2, 201: REQUESTS / 2]
+        replies.findAll()*.status.countBy { it } == [201: REQUESTS / 2]
         balances(account) == [8990, 6970]
         get("/accounts/$account/ledger").body*.amount.sum() == -3030
     }

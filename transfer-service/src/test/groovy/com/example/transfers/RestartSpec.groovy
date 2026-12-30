@@ -1,14 +1,12 @@
 package com.example.transfers
 
 import com.example.ledger.LedgerApps
+import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
 import com.example.transfers.database.PostgresServer
-import com.example.transfers.models.bank.Bank
-import com.example.transfers.models.bankevent.BankEvent
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.services.account.AccountService
 import com.example.transfers.services.quote.QuoteService
-import com.example.transfers.services.bankevent.BankEventService
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext
@@ -18,25 +16,30 @@ import spock.lang.Specification
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
+import java.util.function.Consumer
 
 class RestartSpec extends Specification {
 
     def "a waiting return and the key survive a restart"() {
         given:
         def order = Samples.order('restarted', 300)
-        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses()).collect { name, value -> "--$name=$value".toString() }
+        // A slow machine gets more time than a customer would, as in LedgerApps.useIn.
+        def slowMachine = ['spring.grpc.client.channel.ledger-writer.default.deadline': '10s']
+        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses() + slowMachine).collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
         JdbcClient.create(PostgresServer.dataSource('restarted'))
                 .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()
         LedgerApps.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), InstantSource.system())
-        before.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'return', transfer.id(), BankEventType.RETURNED, 'AC04'), Instant.now())
+        def transfers = before.getBean(TransferService)
+        before.getBean(Database).inTransaction({ tx ->
+            transfers.update(tx, transfers.findForUpdate(tx, transfer.id()).paid(Instant.now()).returned('AC04', Instant.now()))
+        } as Consumer<DbTransaction>)
         before.close()
 
         when:
         def after = start(sameDatabase)
-        after.getBean(BankEventService).receive(new BankEvent(Bank.PARTNER, 'settle', transfer.id(), BankEventType.SETTLED, null), Instant.now())
         2.times { after.getBean(TransferService).carryOut(transfer.id(), Duration.ZERO, Duration.ofDays(1), Instant.now()) }
 
         then:

@@ -84,7 +84,8 @@ saved_alone() { # <name>
                            GROUP BY xmin::text HAVING count(DISTINCT client_id) = 1) SELECT count(*) FROM alone"
 }
 run without_a_bad_request one_currency 600 0 false
-[ "$(saved_alone without_a_bad_request)" -lt 100 ] || fail 'payments are saved one at a time without a reason'
+alone=$(saved_alone without_a_bad_request)
+[ "$alone" -lt 100 ] || fail "$alone payments were saved one at a time without a reason"
 run with_bad_requests one_currency 600 0 true
 failed_batch=$(grep -ho '[0-9]* requests were not saved' "$OUT"/ledger-service-*.log | cut -d' ' -f1 | sort -n | tail -n 1 || true)
 [ "${failed_batch:-0}" -ge 100 ] || fail "the largest batch with a bad request had ${failed_batch:-0} requests"

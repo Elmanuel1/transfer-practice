@@ -21,7 +21,7 @@ export const options = {
   thresholds: { dropped_iterations: ['count==0'] },
 };
 
-// The bank reads the kind in the message of a payment, and does what it says. See bank_events.sql.
+// The bank reads the kind in the message of a payment, and does what it says. See FictionalBankApp.
 // What must become of each kind is in faults_setup.sql, with these amounts.
 const toCustomer = (id) => ({ counterparty: { accountId: id } });
 const toSomeoneOutside = () => ({ counterparty: { name: 'Bob', accountNumber: '0123456789', bank: 'NBNKUS33' } });
@@ -31,6 +31,7 @@ const KINDS = {
   settled: toSomeoneOutside,
   rejected: toSomeoneOutside,
   returned: toSomeoneOutside,
+  cancelled: toSomeoneOutside,
   too_expensive: (id) => ({ ...toCustomer(id), amount: 2000000 }),
 };
 if (LATER === 'true') {
@@ -70,8 +71,8 @@ export default function () {
     }
     return [];
   }
-  function tell(quote, transfer, status) {
-    console.log([kind, quote, transfer, status, started, Date.now(), askedAgain].join('\t'));
+  function tell(quote, transfer, status, answered = Date.now()) {
+    console.log([kind, quote, transfer, status, started, answered, askedAgain].join('\t'));
   }
 
   // A copy of a quote can get 409 while the first one is being saved.
@@ -86,10 +87,20 @@ export default function () {
   askedAgain -= 1;
   // Some customers press the button twice.
   const answers = ask('/transfers', { quoteId: quote.json('id') }, number % 5 === 0 ? 2 : 1, ({ status }) => status >= 200 && status < 500);
+  const answered = Date.now();
+  const created = answers.find(({ status }) => status === 201);
+  // Some cancel before the bank has the payment, some while it has it, and some just when it pays. A transfer that has ended is 409.
+  if (kind === 'cancelled' && created) {
+    sleep(Math.floor(number / Object.keys(KINDS).length) % 3);
+    askedAgain -= 1;
+    const cancelled = ask(`/transfers/${created.json('id')}/cancellation-requests`, null, 1, ({ status }) => status === 202 || status === 409);
+    if (cancelled.length === 0) tell(quote.json('id'), created.json('id'), 'NOT_CANCELLED');
+  }
+
   if (answers.length === 0) tell(quote.json('id'), '', 'NO_ANSWER');
   const refusals = { 409: 'EXPIRED', 422: 'TOO_EXPENSIVE' };
   for (const answer of answers) {
-    if (answer.status === 201) tell(quote.json('id'), answer.json('id'), answer.json('status'));
-    else tell(quote.json('id'), '', refusals[answer.status] || `TRANSFER_${answer.status}`);
+    if (answer.status === 201) tell(quote.json('id'), answer.json('id'), answer.json('status'), answered);
+    else tell(quote.json('id'), '', refusals[answer.status] || `TRANSFER_${answer.status}`, answered);
   }
 }

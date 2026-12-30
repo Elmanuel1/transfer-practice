@@ -1,0 +1,1 @@
+ALTER TABLE payments VALIDATE CONSTRAINT only_a_paid_payment_comes_back;

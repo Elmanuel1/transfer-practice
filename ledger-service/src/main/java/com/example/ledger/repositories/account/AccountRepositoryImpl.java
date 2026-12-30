@@ -25,9 +25,7 @@ class AccountRepositoryImpl implements AccountRepository {
                         JOIN accounts a
                           ON a.bank = wanted.bank AND a.account_number = wanted.account_number AND a.name = wanted.name
                         """)
-                .param("names", accounts.stream().map(OutsideAccount::name).toArray(String[]::new))
-                .param("banks", accounts.stream().map(OutsideAccount::bank).toArray(String[]::new))
-                .param("numbers", accounts.stream().map(OutsideAccount::accountNumber).toArray(String[]::new))
+                .params(columnsOf(accounts))
                 .query(row -> {
                     ids.put(
                             new OutsideAccount(row.getString("name"), row.getString("bank"), row.getString("account_number")),
@@ -45,9 +43,14 @@ class AccountRepositoryImpl implements AccountRepository {
                         FROM unnest(:names, :banks, :numbers) AS wanted (name, bank, account_number)
                         ON CONFLICT (bank, account_number, name) DO NOTHING
                         """)
-                .param("names", accounts.stream().map(OutsideAccount::name).toArray(String[]::new))
-                .param("banks", accounts.stream().map(OutsideAccount::bank).toArray(String[]::new))
-                .param("numbers", accounts.stream().map(OutsideAccount::accountNumber).toArray(String[]::new))
+                .params(columnsOf(accounts))
                 .update();
+    }
+
+    private static Map<String, String[]> columnsOf(Set<OutsideAccount> accounts) {
+        return Map.of(
+                "names", accounts.stream().map(OutsideAccount::name).toArray(String[]::new),
+                "banks", accounts.stream().map(OutsideAccount::bank).toArray(String[]::new),
+                "numbers", accounts.stream().map(OutsideAccount::accountNumber).toArray(String[]::new));
     }
 }

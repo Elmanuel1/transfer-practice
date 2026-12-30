@@ -29,39 +29,18 @@ class PaymentDetailsApiSpec extends ApiSpecification {
         def id = pendingTransfer(newAccount(1000), 100)
 
         when:
-        events.each { assert bankEvent(id, it, UUID.randomUUID().toString(), code).status == 200 }
+        events.each { bankReports(id, it, code) }
 
         then:
         get("/transfers/$id").body.with { [it.status, it.failure] } == [status, failure]
 
         where:
-        events                  | code   | status     | failure
-        ['REJECTED']            | 'AC01' | 'REJECTED' | [code: 'AC01', description: text('rejection', 'AC01')]
-        ['SETTLED', 'RETURNED'] | 'AC04' | 'RETURNED' | [code: 'AC04', description: text('return', 'AC04')]
-        ['RETURNED', 'SETTLED'] | 'AC04' | 'RETURNED' | [code: 'AC04', description: text('return', 'AC04')]
-        ['REJECTED']            | 'ZZ99' | 'REJECTED' | [code: 'ZZ99']
-        ['REJECTED']            | null   | 'REJECTED' | null
-        ['SETTLED']             | 'AC01' | 'SETTLED'  | null
-        ['RETURNED']            | 'AC04' | 'IN_PROGRESS'  | null
-    }
-
-    def "North Bank gives its reason with the payment"() {
-        given:
-        def id = pendingTransfer(newAccount(1000, 'USD', 'NORTH'), 100)
-
-        expect:
-        post('/bank-events/north', [notificationId: id, payment: [reference: id, status: 'DECLINED', reasonCode: 'AC01']]).status == 200
-
-        when:
-        carryOut(id)
-
-        then:
-        get("/transfers/$id").body.failure.code == 'AC01'
-    }
-
-    def "a reason that has not the form of a code is 400"() {
-        expect:
-        bankEvent(pendingTransfer(newAccount(1000), 100), 'REJECTED', 'e', 'wrong account').status == 400
+        events               | code   | status     | failure
+        ['NOT_PAID']         | 'AC01' | 'REJECTED' | [code: 'AC01', description: text('rejection', 'AC01')]
+        ['PAID', 'RETURNED'] | 'AC04' | 'RETURNED' | [code: 'AC04', description: text('return', 'AC04')]
+        ['NOT_PAID']         | 'ZZ99' | 'REJECTED' | [code: 'ZZ99']
+        ['NOT_PAID']         | null   | 'REJECTED' | null
+        ['PAID']             | 'AC01' | 'SETTLED'  | null
     }
 
     private static String text(String list, String code) {
