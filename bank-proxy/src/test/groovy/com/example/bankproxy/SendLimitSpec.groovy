@@ -66,7 +66,7 @@ class SendLimitSpec extends Specification {
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
         def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
-        def take = { bank.takeWork { Optional.of('payment') }.present }
+        def take = { !bank.takeWork(1) { ['payment'] }.empty }
         20.times { bank.send(savedBefore(Duration.ZERO)) }
 
         expect:
@@ -83,6 +83,28 @@ class SendLimitSpec extends Specification {
 
         then:
         taken.every()
+    }
+
+    def "a bank that is tested gets no more than the test calls, and a call that is not needed is left to others"() {
+        given: "a bank that nobody can reach"
+        def translator = Stub(BankTranslator) {
+            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        }
+        def metrics = new Metrics(new SimpleMeterRegistry())
+        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        20.times { bank.send(savedBefore(Duration.ZERO)) }
+        def picked = []
+
+        when: "only one payment is due"
+        new PollingConditions(timeout: 5).eventually { assert bank.takeWork(50) { picked << it; ['payment'] }.size() == 1 }
+
+        and: "many are"
+        bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }
+        def none = bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }
+
+        then: "the first look had all 3, and the next one the 2 that were left"
+        picked == [3, 2]
+        none.empty
     }
 
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
@@ -118,7 +140,7 @@ class SendLimitSpec extends Specification {
 
     private static BankProxyProperties settings(int claim, int trusted, Duration openFor = Duration.ofSeconds(15)) {
         def seconds = { Duration.ofSeconds(it) }
-        new BankProxyProperties('PARTNER', URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
+        new BankProxyProperties('PARTNER', URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 50, 3,
                 seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300), seconds(300),
                 new BankProxyProperties.Breaker(20, 50, 3, openFor))
     }

@@ -2,6 +2,7 @@ package com.example.bankproxy.services.payment;
 
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.models.message.BankMessage;
+import com.example.bankproxy.models.payment.BankAnswer;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
@@ -19,8 +20,8 @@ public interface PaymentService {
     /** The ones that exist, in any order. */
     List<Payment> findAll(List<PaymentId> ids);
 
-    /** Takes a payment that the bank does not have yet, and saves that it is sent now. Empty when none is due, or the bank is down. */
-    Optional<SavedSend> saveNextSend();
+    /** Takes payments that the bank does not have yet, and saves that they are sent now. Empty when none is due, or the bank is down. */
+    List<SavedSend> saveNextSends(int limit);
 
     /**
      * While the bank is down, stops a payment that has waited too long to be sent. The bank is asked about it once it is back. False
@@ -31,14 +32,17 @@ public interface PaymentService {
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
-    /** Gives the payment to the bank, and saves what the bank says. */
-    void send(SavedSend send);
+    /** Gives the payment to the bank, and returns what the bank says. */
+    BankAnswer send(SavedSend send);
 
-    /** Takes a payment that the bank is due to be asked about. Empty when there is none, or the bank is down. */
-    Optional<ClaimedPayment<Payment.Open>> claimNextQuestion();
+    /** Takes payments that the bank is due to be asked about. Empty when there is none, or the bank is down. */
+    List<ClaimedPayment<Payment.Open>> claimNextQuestions(int limit);
 
-    /** Asks the bank for the status, or for a cancellation, and saves the answer. A payment that the bank does not have can be sent again. */
-    void ask(ClaimedPayment<Payment.Open> claimed);
+    /** Asks the bank for the status, or for a cancellation, and returns the answer. */
+    BankAnswer ask(ClaimedPayment<Payment.Open> claimed);
+
+    /** Saves the answers together, and for each payment that is sent again now, that send. Its place is empty for all others. */
+    List<Optional<SavedSend>> saveAnswers(List<BankAnswer> answers);
 
     /**
      * Stops a payment that was not sent, also when it comes later. For one that was sent, only a customer's request makes the bank

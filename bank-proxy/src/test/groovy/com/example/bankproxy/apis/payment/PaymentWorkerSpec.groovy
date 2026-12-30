@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class PaymentWorkerSpec extends Specification {
 
     def payments = Stub(PaymentService)
-    def properties = new BankProxyProperties('PARTNER', null, null, null, null, Duration.ofSeconds(1), null, 1, 3, null, null, [], true, null, null, null, null, null)
+    def properties = new BankProxyProperties('PARTNER', null, null, null, null, Duration.ofSeconds(1), null, 1, 1, 3, null, null, [], true, null, null, null, null, null)
     @AutoCleanup('destroy')
     def worker = new PaymentWorker(payments, properties)
 
@@ -20,8 +20,8 @@ class PaymentWorkerSpec extends Specification {
     def "while old payments are stopped, the bank is still tested, and stopping ends once it is back"() {
         given: "more old payments than this test has time for, and a bank that answers the third test"
         def tests = new AtomicInteger()
-        payments.saveNextSend() >> { tests.incrementAndGet(); Optional.empty() }
-        payments.claimNextQuestion() >> Optional.empty()
+        payments.saveNextSends(_) >> { tests.incrementAndGet(); [] }
+        payments.claimNextQuestions(_) >> []
         payments.stopNextUnsent() >> { tests.get() < 3 }
 
         when:
@@ -33,8 +33,8 @@ class PaymentWorkerSpec extends Specification {
 
     def "a database that fails while payments are stopped does not end the work"() {
         given:
-        payments.saveNextSend() >> Optional.empty()
-        payments.claimNextQuestion() >> Optional.empty()
+        payments.saveNextSends(_) >> []
+        payments.claimNextQuestions(_) >> []
         payments.stopNextUnsent() >> { throw new IllegalStateException('the database is down') }
 
         when:

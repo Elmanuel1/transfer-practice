@@ -1,11 +1,15 @@
 package com.example.bankproxy.repositories.payment;
 
+import com.example.bankproxy.models.payment.BankAnswer;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.transfers.database.DbTransaction;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -24,29 +28,44 @@ public interface PaymentRepository {
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
-    /** Picks one that is due to be sent and that no other instance has locked or claimed, and saves it as sent and claimed. */
-    Optional<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(DbTransaction tx, Duration notFoundCountsAfter, Duration claimFor);
+    /** Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. */
+    List<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor);
 
     /** Returns one that is due to be sent for at least this long, that nobody has locked, and that has no cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
-    /** Picks and claims, in one statement, one that the bank is due to be asked about and that no other instance has locked or claimed. */
-    Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor);
+    /** Picks and claims those that the bank is due to be asked about and that no other instance has locked or claimed. */
+    List<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, int limit, Duration claimFor);
 
-    /** Empty for a payment that we do not have, because a bank can name any. */
-    Optional<LockedPayment<Payment>> findByIdForUpdate(DbTransaction tx, PaymentId id);
+    /** The ones that exist. A bank can name any. */
+    List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids);
 
-    /** With its cancellation request. Without a claim, another instance can take the payment when its next call is due. */
-    void updateOpen(DbTransaction tx, LockedPayment<?> locked, Payment.Open payment, @Nullable Instant claimedUntil);
-
-    /** With its cancellation request. */
-    void updateResult(DbTransaction tx, LockedPayment<?> locked, Payment.Final result);
+    /** With their cancellation requests. */
+    void updateAll(DbTransaction tx, List<Change> changes);
 
     /** False for a message that is saved already, and then the end of the transaction waits until the standby has it. An answer to a call has no message id. */
     boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code);
 
     /** Changes the payment too, which tells the transfer side. False, and nothing is saved, when its money came back before. */
     boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode);
+
+    /** Without a claim, another instance can take the payment when its next call is due. */
+    record Change(LockedPayment<?> locked, Decision decision, @Nullable Instant claimedUntil) {
+
+        /** After an answer of the bank, nobody has the payment any more, except for a send that is made at once. */
+        public static Change afterAnswer(LockedPayment<?> locked, Decision decision, Duration claimFor) {
+            // The table keeps microseconds, and the claim is compared with what it has.
+            return new Change(
+                    locked, decision, decision instanceof Decision.SendAgain ? locked.now.plus(claimFor).truncatedTo(ChronoUnit.MICROS) : null);
+        }
+
+        /** The send that has to be made as soon as this is saved. */
+        public Optional<ClaimedPayment<Payment.InProgress>> nextSend() {
+            return decision instanceof Decision.SendAgain(var payment) && claimedUntil != null
+                    ? Optional.of(new ClaimedPayment<>(payment, locked.now, claimedUntil))
+                    : Optional.empty();
+        }
+    }
 
     /**
      * Proof that the row is locked until the transaction ends: only the repository makes one. All times come from the clock of
@@ -78,8 +97,10 @@ public interface PaymentRepository {
         }
 
         /** Null once somebody else took the payment after this claim ran out, or gave it a result. */
-        public Payment.@Nullable Open openFor(ClaimedPayment<?> claimed) {
-            return claimed.claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open ? open : null;
+        public @Nullable Decision decide(BankAnswer answer, RetryPolicy policy) {
+            return answer.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
+                    ? answer.decide(open, now, policy)
+                    : null;
         }
     }
 }

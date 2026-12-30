@@ -28,6 +28,7 @@ import org.springframework.validation.annotation.Validated;
  * @param claimFor how long one instance has a payment for itself
  * @param pollEvery how often each instance looks for payments that are due
  * @param openCalls the most first sends, and the most questions, that one instance makes at a time. A later send counts as a question. With 0 it only saves payments
+ * @param batchSize the most payments that one statement picks, and the most answers of the bank that are saved together
  * @param maxSends how often a payment is sent at most. The table allows 3
  * @param notFoundCountsAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two questions about a payment that has no result
@@ -49,6 +50,7 @@ public record BankProxyProperties(
         @NotNull Duration claimFor,
         @NotNull @DurationMin(millis = 1) Duration pollEvery,
         @Min(0) int openCalls,
+        @Min(1) int batchSize,
         @Min(1) @Max(3) int maxSends,
         @NotNull Duration notFoundCountsAfter,
         @NotNull @DurationMin(millis = 1) Duration statusEvery,

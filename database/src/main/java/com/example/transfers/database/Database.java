@@ -1,6 +1,7 @@
 package com.example.transfers.database;
 
 import com.example.transfers.exception.OpenTransactionException;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -41,10 +42,18 @@ public class Database {
         }
     }
 
-    /** For a value that must not be used before it is saved. Empty when the work has nothing to save. */
-    public <T> Optional<Committed<T>> commit(Function<DbTransaction, Optional<T>> work) {
+    /** For values that must not be used before they are saved. */
+    public <T> List<Committed<T>> commitAll(Function<DbTransaction, List<T>> work) {
         long startedAt = System.nanoTime();
-        return inTransaction(work).map(saved -> new Committed<>(saved, startedAt));
+        return inTransaction(work).stream().map(saved -> new Committed<>(saved, startedAt)).toList();
+    }
+
+    /** The same for work that does not have such a value in each place of its list. */
+    public <T> List<Optional<Committed<T>>> commitEach(Function<DbTransaction, List<Optional<T>>> work) {
+        long startedAt = System.nanoTime();
+        return inTransaction(work).stream()
+                .map(saved -> saved.map(value -> new Committed<>(value, startedAt)))
+                .toList();
     }
 
     public void inTransaction(Consumer<DbTransaction> work) {

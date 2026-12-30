@@ -314,7 +314,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
-        soon.eventually { assert app.worker().questions.free.availablePermits() == 200 }
+        soon.eventually { assert app.worker().questions.freeCalls.availablePermits() == 200 }
 
         then:
         soon.eventually {

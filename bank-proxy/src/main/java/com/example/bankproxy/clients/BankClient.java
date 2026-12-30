@@ -16,8 +16,10 @@ import com.example.transfers.config.Metrics;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -68,9 +70,9 @@ public class BankClient {
                 metrics);
     }
 
-    /** Takes work that needs a call to the bank. Empty when there is none, or the bank is down and not called. */
-    public <T> Optional<T> takeWork(Supplier<Optional<T>> take) {
-        return breaker.takeWork(take);
+    /** Takes work that needs a call to the bank for each piece. Empty when there is none, or the bank is down and not called. */
+    public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
+        return breaker.takeWork(limit, take);
     }
 
     public boolean isDown() {

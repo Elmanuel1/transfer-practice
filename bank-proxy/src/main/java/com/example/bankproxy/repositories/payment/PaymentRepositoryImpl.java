@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
     private final JdbcClient jdbc;
     private final CancellationRequestRepository cancellations;
     private final BankMessageRepository messages;
+    private final PaymentChangeRepository paymentChanges;
     private final StandbyWait standby;
 
     @Override
@@ -93,10 +95,10 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 .map(row -> row.with(null, Payment.Pending.class));
     }
 
-    // MATERIALIZED: the row is picked once, before the update.
+    // MATERIALIZED: the rows are picked once, before the update.
     @Override
-    public Optional<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(
-            DbTransaction tx, Duration notFoundCountsAfter, Duration claimFor) {
+    public List<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(
+            DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor) {
         return jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
@@ -105,7 +107,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
                             WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                             ORDER BY next_call_at
-                            LIMIT 1
+                            LIMIT :limit
                             FOR NO KEY UPDATE SKIP LOCKED)
                         UPDATE payments
                         SET status = 'IN_PROGRESS', sends = 1, first_sent_at = CURRENT_TIMESTAMP, last_sent_at = CURRENT_TIMESTAMP,
@@ -115,16 +117,19 @@ class PaymentRepositoryImpl implements PaymentRepository {
                         WHERE payments.id = next.id
                         RETURNING payments.*, CURRENT_TIMESTAMP AS now
                         """)
+                .param("limit", limit)
                 .param("notFoundCountsAfter", notFoundCountsAfter.toString())
                 .param("claimFor", claimFor.toString())
                 .query(LOCKED)
-                .optional()
-                .map(row -> row.toClaimed(null, Payment.InProgress.class));
+                .list()
+                .stream()
+                .map(row -> row.toClaimed(null, Payment.InProgress.class))
+                .toList();
     }
 
     @Override
-    public Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor) {
-        return jdbc.sql(
+    public List<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, int limit, Duration claimFor) {
+        List<LockedRow> rows = jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
                             SELECT id
@@ -132,54 +137,47 @@ class PaymentRepositoryImpl implements PaymentRepository {
                             WHERE next_call <> 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                             ORDER BY next_call_at
-                            LIMIT 1
+                            LIMIT :limit
                             FOR NO KEY UPDATE SKIP LOCKED)
                         UPDATE payments SET claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
                         FROM next
                         WHERE payments.id = next.id
                         RETURNING payments.*, CURRENT_TIMESTAMP AS now
                         """)
+                .param("limit", limit)
                 .param("claimFor", claimFor.toString())
                 .query(LOCKED)
-                .optional()
-                .map(row -> row.toClaimed(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class));
+                .list();
+        Map<String, CancellationRequest> requests = findRequests(rows);
+        return rows.stream()
+                .map(row -> row.toClaimed(requests.get(row.payment().id()), Payment.Open.class))
+                .toList();
     }
 
+    // In one order, so two transactions never wait for each other.
     @Override
-    public Optional<LockedPayment<Payment>> findByIdForUpdate(DbTransaction tx, PaymentId id) {
-        return jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = :id FOR NO KEY UPDATE")
-                .param("id", id.value())
+    public List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids) {
+        List<LockedRow> rows = jdbc.sql(
+                        "SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = ANY (:ids) ORDER BY id FOR NO KEY UPDATE")
+                .param("ids", ids.stream().map(PaymentId::value).toArray(String[]::new))
                 .query(LOCKED)
-                .optional()
-                .map(row -> row.with(cancellations.findByPaymentId(id.value()).orElse(null), Payment.class));
+                .list();
+        Map<String, CancellationRequest> requests = findRequests(rows);
+        return rows.stream()
+                .map(row -> row.with(requests.get(row.payment().id()), Payment.class))
+                .toList();
     }
 
     @Override
-    public void updateOpen(DbTransaction tx, LockedPayment<?> locked, Payment.Open payment, @Nullable Instant claimedUntil) {
-        jdbc.sql(
-                        """
-                        UPDATE payments
-                        SET status = :status, sends = :sends, first_sent_at = :firstSentAt, last_sent_at = :lastSentAt,
-                            next_call = :nextCall, next_call_at = :nextCallAt, claimed_until = :claimedUntil
-                        WHERE id = :id
-                        """)
-                .paramSource(PaymentRow.from(payment, claimedUntil))
-                .update();
-        cancellations.save(tx, locked.payment(), payment);
+    public void updateAll(DbTransaction tx, List<Change> changes) {
+        paymentChanges.updateAll(tx, changes);
+        changes.forEach(change -> cancellations.save(tx, change.locked().payment(), change.decision().payment()));
     }
 
-    @Override
-    public void updateResult(DbTransaction tx, LockedPayment<?> locked, Payment.Final result) {
-        jdbc.sql(
-                        """
-                        UPDATE payments
-                        SET status = :status, reason_code = :reasonCode, cancelled_by = :cancelledBy, next_call = NULL,
-                            next_call_at = NULL, claimed_until = NULL
-                        WHERE id = :id
-                        """)
-                .paramSource(PaymentRow.from(result, null))
-                .update();
-        cancellations.save(tx, locked.payment(), result);
+    private Map<String, CancellationRequest> findRequests(List<LockedRow> rows) {
+        return rows.isEmpty()
+                ? Map.of()
+                : cancellations.findAll(rows.stream().map(row -> row.payment().id()).toList());
     }
 
     @Override

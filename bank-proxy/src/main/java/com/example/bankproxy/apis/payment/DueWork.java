@@ -1,84 +1,85 @@
 package com.example.bankproxy.apis.payment;
 
 import java.time.Duration;
-import java.util.Optional;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.function.IntFunction;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Takes one piece of due work after the other until there is none. Each piece that it takes starts one more thread, up to the
- * limit, so a long list is worked on by many and an empty one costs a single look.
+ * Picks batch after batch of due work until there is none, and does each piece in a thread of its own. It never picks more than
+ * calls are free, so a slow bank leaves the rest to other instances.
  */
 @Slf4j
 class DueWork<T> implements Runnable {
 
     private final String name;
-    private final Supplier<Optional<T>> take;
+    private final int batchSize;
+    private final IntFunction<List<T>> pick;
     private final Consumer<T> work;
-    private final Semaphore free;
-    // Only one thread looks for work, so a busy moment leaves the other database connections to the callers and the answers.
-    private final ReentrantLock taking = new ReentrantLock();
+    private final Semaphore freeCalls;
+    // One thread picks, so a busy moment leaves the other database connections to the callers and the answers. One more start can
+    // wait: it sees all work that was saved until then, so further ones are not needed.
+    private final ExecutorService picker = new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    DueWork(String name, int limit, Supplier<Optional<T>> take, Consumer<T> work) {
+    DueWork(String name, int openCalls, int batchSize, IntFunction<List<T>> pick, Consumer<T> work) {
         this.name = name;
-        this.take = take;
+        this.batchSize = batchSize;
+        this.pick = pick;
         this.work = work;
-        free = new Semaphore(limit);
+        freeCalls = new Semaphore(openCalls);
     }
 
     void start() {
-        if (!free.tryAcquire()) {
-            return;
-        }
-        try {
-            executor.execute(this);
-        } catch (RejectedExecutionException stopped) {
-            log.debug("The app stops, so it takes no more {}", name);
-        }
+        picker.execute(this);
     }
 
     @Override
     public void run() {
         try {
-            Optional<T> next = takeNext();
-            while (next.isPresent()) {
-                start();
-                work.accept(next.get());
-                next = takeNext();
-            }
+            List<T> batch;
+            do {
+                int limit = Math.min(batchSize, freeCalls.availablePermits());
+                // Without a free call, the end of the next one starts another look.
+                batch = limit == 0 || picker.isShutdown() ? List.of() : pick.apply(limit);
+                // Only this thread takes them, so there are still as many.
+                freeCalls.acquireUninterruptibly(batch.size());
+                batch.forEach(piece -> executor.execute(() -> {
+                    try {
+                        work.accept(piece);
+                    } catch (RuntimeException failed) {
+                        // What was picked is due again once its claim has run out.
+                        log.warn("Could not finish one of the {}. It is tried again", name, failed);
+                    } finally {
+                        freeCalls.release();
+                        start();
+                    }
+                }));
+            } while (!batch.isEmpty());
         } catch (RuntimeException failed) {
-            // What was taken is due again once its claim has run out.
-            log.warn("Could not finish one of the {}. It is tried again", name, failed);
-        } finally {
-            free.release();
+            log.warn("Could not pick {}. It is tried again", name, failed);
         }
     }
 
-    private Optional<T> takeNext() {
-        taking.lock();
-        try {
-            return executor.isShutdown() ? Optional.empty() : take.get();
-        } finally {
-            taking.unlock();
-        }
-    }
-
-    /** A thread that is just looking for work still does what it finds. */
-    void takeNoMore() {
-        executor.shutdown();
+    /** A thread that is just picking work still does what it finds. */
+    void pickNoMore() {
+        picker.shutdown();
     }
 
     /** Lets the open calls end, with what they save. */
     void awaitOpenCalls(Duration longest) throws InterruptedException {
-        if (!executor.awaitTermination(longest.toMillis(), TimeUnit.MILLISECONDS)) {
+        long end = System.nanoTime() + longest.toNanos();
+        boolean isDone = picker.awaitTermination(longest.toNanos(), TimeUnit.NANOSECONDS);
+        executor.shutdown();
+        if (!isDone || !executor.awaitTermination(end - System.nanoTime(), TimeUnit.NANOSECONDS)) {
             log.warn("The app stops with open {}. The bank is asked about them later", name);
         }
     }

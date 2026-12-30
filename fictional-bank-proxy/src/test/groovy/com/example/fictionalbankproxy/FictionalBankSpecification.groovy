@@ -77,6 +77,11 @@ abstract class FictionalBankSpecification extends Specification {
                     'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(paymentId).update()
     }
 
+    /** Makes all of them due in one moment, so an instance finds more than it can take. */
+    void sendIsDue(List<String> paymentIds) {
+        jdbc.sql('UPDATE payments SET next_call_at = now() WHERE id = ANY (?)').param(paymentIds as String[]).update()
+    }
+
     /** Moves all times of the payment back, as if so much time had passed. */
     void timePasses(String time, String paymentId = id) {
         jdbc.sql("""

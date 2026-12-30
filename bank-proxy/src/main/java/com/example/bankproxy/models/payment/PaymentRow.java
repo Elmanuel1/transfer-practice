@@ -34,7 +34,7 @@ public record PaymentRow(
         @Nullable OffsetDateTime nextCallAt,
         @Nullable OffsetDateTime claimedUntil) {
 
-    /** For a payment that was not sent, the caller says when it is due: the clock of the database decides. */
+    /** A payment with a result has no claim. For a payment that was not sent, the caller says when it is due: the clock of the database decides. */
     public static PaymentRow from(Payment payment, @Nullable Instant claimedUntil) {
         PaymentOrder order = payment.order();
         PaymentInstruction instruction = order.instruction();
@@ -64,7 +64,7 @@ public record PaymentRow(
                 get(count, sent -> sent.lastAt().atOffset(ZoneOffset.UTC)),
                 get(next, call -> call.kind().name()),
                 get(next, call -> call.at().atOffset(ZoneOffset.UTC)),
-                get(claimedUntil, until -> until.atOffset(ZoneOffset.UTC)));
+                next == null ? null : get(claimedUntil, until -> until.atOffset(ZoneOffset.UTC)));
     }
 
     private static <T, R> @Nullable R get(@Nullable T from, Function<T, @Nullable R> part) {
