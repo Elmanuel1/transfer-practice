@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        real: ['0', '1']
-        busy: [0, 4]
-        copy: [1, 2]
+        real: ['1']
+        busy: [0, 1]
+        copy: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -33,4 +33,9 @@ jobs:
           ./gradlew :fictional-bank-proxy:test --tests "$TESTS" --no-daemon -x jacocoTestCoverageVerification > out.log 2>&1 || true
           kill $(jobs -p) 2>/dev/null || true
           grep -E "TRYRESULT|Spec > .* FAILED|^BUILD" out.log | cut -c1-400
-          grep TRYCAUSE out.log | grep -v '\[:\]' | cut -c1-900 || true
+          echo "== causes"
+          grep -E "^ *Caused by:|Exception:" out.log | sed -E 's/[0-9a-f-]{36}/ID/g; s/:[0-9]{4,5}/:PORT/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -12
+          echo "== warnings"
+          grep -E " (WARN|ERROR) " out.log | sed -E 's/[0-9a-f-]{36}/ID/g; s/^.{0,40}(WARN|ERROR) [0-9]+/\1/' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
+          echo "== first"
+          grep -m1 -A60 "No answer of the bank" out.log | cut -c1-200 || true
