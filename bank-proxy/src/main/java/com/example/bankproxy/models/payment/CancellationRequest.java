@@ -7,6 +7,7 @@ import com.example.bankproxy.models.payment.CancellationState.Sent;
 import com.example.bankproxy.models.payment.CancellationState.Undecided;
 import com.example.bankproxy.models.payment.CancellationState.Unsent;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 
 /** The wish to cancel a payment. There is one for each payment, whoever asks and however often. */
 public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, CancellationState state) {
@@ -36,6 +37,13 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
     /** The bank cancelled the payment, or never had it. */
     boolean endsWhenNotFound() {
         return state instanceof Accepted || state instanceof NeverArrived;
+    }
+
+    /** The bank accepted. That answer can get lost, and then the payment failed for the reason that the request had. */
+    boolean endsWhenFailed(@Nullable String reasonCode) {
+        CancellationMessage message = state.message();
+        return state instanceof Accepted
+                || (isOpen() && message != null && message.reasonCode().equals(reasonCode));
     }
 
     boolean neverArrived() {

@@ -177,6 +177,27 @@ class CancelSpec extends FictionalBankSpecification {
         bank.cancellations(id)*.body == [[cancellationRequestId: request().message_id, paymentId: id, amount: '10.50', currency: 'USD', reasonCode: 'CUST']]
     }
 
+    def "when the answer to a request got lost, and the payment failed because of #reason, it is #status"() {
+        given:
+        inProgress()
+        bank.onCancellation(id, cutsTheConnection(false))
+        bank.payments[id] = [paymentId: id, status: 'RJCT', reasonCode: reason]
+
+        when:
+        requestCancellation()
+
+        then:
+        settled(1, 1)
+        row().subMap('status', 'cancelled_by', 'reason_code') == [status: status, cancelled_by: cancelledBy, reason_code: saved]
+        request().subMap('status', 'answer') == [status: cancellation, answer: null]
+
+        where:
+        reason | status      | cancelledBy | saved  | cancellation
+        'CUST' | 'CANCELLED' | 'CUSTOMER'  | null   | 'ACCEPTED'
+        'AC04' | 'NOT_PAID'  | null        | 'AC04' | 'REJECTED'
+        null   | 'NOT_PAID'  | null        | null   | 'REJECTED'
+    }
+
     def "after an accepted cancellation, #status does not give the money back yet"() {
         given:
         inProgress()
@@ -316,6 +337,31 @@ class CancelSpec extends FictionalBankSpecification {
         then:
         settled(1, 4)
         bank.cancellations(id).size() == 2
+    }
+
+    def "when the bank said that it never had the payment, and then that it failed because of #reason, it is #status"() {
+        given:
+        bank.onSend(id, cutsTheConnection(false))
+        app.calls.send(payment(id))
+        settled(1, 0)
+        requestCancellation()
+        settled(1, 1)
+        assert request().answer_reason_code == 'NOOR'
+
+        when:
+        bank.payments[id] = [paymentId: id, status: 'RJCT', reasonCode: reason]
+        timePasses('10 seconds')
+
+        then:
+        settled(1, 2)
+        row().subMap('status', 'cancelled_by', 'reason_code') == [status: status, cancelled_by: cancelledBy, reason_code: saved]
+        request().status == cancellation
+        bank.cancellations(id).size() == 1
+
+        where:
+        reason | status      | cancelledBy | saved  | cancellation
+        'CUST' | 'CANCELLED' | 'CUSTOMER'  | null   | 'ACCEPTED'
+        'AC04' | 'NOT_PAID'  | null        | 'AC04' | 'REJECTED'
     }
 
     def "after the bank refused, a payment that it does not have is sent again"() {

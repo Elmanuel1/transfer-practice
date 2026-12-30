@@ -197,6 +197,7 @@ Which database each user may connect to:
 REVOKE CONNECT ON DATABASE ledger, transfers FROM PUBLIC;
 GRANT CONNECT ON DATABASE ledger TO ledger_service, ledger_reader, ledger_migrations;
 GRANT CONNECT ON DATABASE transfers TO transfer_service, transfer_consumer, scheduler, exchange_rates, transfer_migrations, debezium;
+GRANT CREATE ON DATABASE transfers TO transfer_migrations;
 ```
 
 Who may take a lock like that of the writer. Run this in the database `ledger`. Only the writer and the migrations need one:
@@ -232,6 +233,7 @@ no such endpoint. Starting the new apps again or reading the log of PostgreSQL a
 2. Take no new transfers, but keep the old `transfer-service` running, because the banks report to it. Let it finish the open ones.
 3. Stop every instance of the old version. One that still runs can leave another such transfer.
 4. Check that this finds `0`. If not, start the old version again without its `scheduler`, and finish them.
+5. Only then run the migration `V28`. It drops the table `bank_events`, and the old version does not work without it.
 
 ```sql
 SELECT count(*) FROM transfers WHERE status IN ('PENDING', 'IN_PROGRESS') AND waiting_for IS NULL;
@@ -374,14 +376,14 @@ They need Linux, Docker and Java 25, and take about 7 and 4 minutes. On GitHub t
 
 ## The fault test
 
-`load/faults.sh` starts every app with PostgreSQL, Redis, Kafka and Debezium, and the proxy of `PARTNER` with a fictional bank and a Debezium of its own. New customers come at a fixed rate and ask for a quote and a transfer. It breaks one
+`load/faults.sh` starts every app with PostgreSQL, Redis, Kafka and Debezium, and the proxy of `PARTNER` with a fictional bank and a Debezium of its own. New customers come at a fixed rate and ask for a quote and a transfer, and some of them cancel it. It breaks one
 thing under that load, repairs it, and waits until every transfer is done. Nobody has to look at the result. It fails when:
 
 - a transfer has another end than its kind must have, or still waits 2 minutes after the repair;
 - the ledger moved more or less money than that end says, or moved it twice;
 - a customer got no answer, or was told something that is not true;
 - a customer had to ask again, although the fault does not touch the answers;
-- the bank got a payment twice or not at all, Kafka was not told of its result, or the money of a payment that the bank made went back to the customer.
+- the bank got a payment twice, Kafka was not told of its result, the money of a payment that the bank made went back, or a customer paid for one that it did not make.
 
 | Fault | What happens |
 |---|---|
@@ -396,8 +398,13 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |
 | `network_cut` | Nothing arrives between the apps and PostgreSQL, and nobody gets an error |
 | `payment_day` | Some payments are for a later day. The day comes while `scheduler` is dead |
+| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first. The proxy is the new one all the time |
+| `bank_proxy_killed` | The proxy of the bank dies |
+| `bank_slow` | The bank takes each payment, but its answers come too late |
+| `bank_down` | Nobody can connect to the bank |
+| `bank_messages_lost` | The bank cannot connect to the proxy. It says only once that it paid, so the proxy has to ask |
 
-A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The apps have their normal settings, but wait for less long before they try again.
+A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or of the branch in `BASE`, and on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
 
 ```bash
 load/faults.sh ledger_killed

@@ -43,41 +43,6 @@ class FictionalBank implements AutoCloseable {
     private final Map<String, Queue<Closure>> statusAnswers = new ConcurrentHashMap<>()
     private final HttpServer server
 
-    /**
-     * Runs as an app of its own on the first port, and writes the id of each payment that it takes. It rejects a payment with the
-     * message "rejected", and sends the money of one with "returned" back to the proxy, which takes messages on the second port.
-     */
-    static void main(String[] args) {
-        def proxy = args[1] as int
-        def bank = new FictionalBank(args[0] as int) {
-            @Override
-            protected Closure decide(Map payment) {
-                if (payment.message == 'returned') {
-                    Thread.startVirtualThread { sendBack(proxy, payment.paymentId as String) }
-                }
-                payment.message == 'rejected' ? takes('RJCT', 'AC01') : takes('ACSC')
-            }
-        }
-        while (true) {
-            def id = bank.taken.poll()
-            id ? println(id) : sleep(100)
-        }
-    }
-
-    // As a bank does, it repeats the message until the proxy has it.
-    private static void sendBack(int proxy, String id) {
-        def message = [messageId: "return_$id".toString(), type: 'RETURN', answer: [paymentId: id, status: 'RTND', reasonCode: 'AC04']]
-        def saved = false
-        while (!saved) {
-            sleep(1000)
-            try {
-                saved = report(proxy, message) == 200
-            } catch (IOException ignored) {
-                // The proxy is down.
-            }
-        }
-    }
-
     /** What the bank does with a payment that no test has an answer for. */
     protected Closure decide(Map payment) {
         takes('ACSC')
@@ -175,7 +140,7 @@ class FictionalBank implements AutoCloseable {
         server.stop(0)
     }
 
-    private Map take(String id, String status, String reasonCode = null) {
+    protected Map take(String id, String status, String reasonCode = null) {
         taken << id
         payments[id] = [paymentId: id, status: status, reasonCode: reasonCode]
     }
@@ -206,9 +171,11 @@ class FictionalBank implements AutoCloseable {
 
     private static Closure decides() {
         return { FictionalBank bank, HttpExchange call, String id ->
-            def status = bank.payments[id]?.status
-            if (status == 'PDNG') {
-                bank.payments[id] = [paymentId: id, status: 'RJCT', reasonCode: 'CUST']
+            def status = null
+            // It cannot be paid at the same moment.
+            bank.payments.computeIfPresent(id) { key, payment ->
+                status = payment.status
+                status == 'PDNG' ? [paymentId: id, status: 'RJCT', reasonCode: 'CUST'] : payment
             }
             json(call, 200, [paymentId: id] + (status == 'ACSC' ? [status: 'RJCR', reasonCode: 'LEGL'] : status ? [status: 'CNCL'] : [status: 'RJCR', reasonCode: 'NOOR']))
         }

@@ -126,10 +126,11 @@ class DatabaseRulesSpec extends ApiSpecification {
         where:
         columns                                                                               | rule
         [waiting_for: 'DELIVER']                                                              | 'waiting_has_a_time'
-        [waiting_since: NOW]                                                                  | 'waiting_has_a_time'
+        [status: 'SETTLED', waiting_since: NOW]                                               | 'waiting_has_a_time'
         [waiting_for: 'REFUND', waiting_since: NOW]                                           | 'waiting_fits_the_status'
         [waiting_for: '', waiting_since: NOW]                                                 | 'waiting_fits_the_status'
-        [reason_code: 'AC04']                                                                 | 'only_a_failure_has_a_reason'
+        [status: 'IN_PROGRESS']                                                               | 'in_progress_waits'
+        [status: 'SETTLED', reason_code: 'AC04']                                              | 'only_a_failure_has_a_reason'
         [reason_code: 'AC04', waiting_for: 'DELIVER', waiting_since: NOW]                     | 'only_a_failure_has_a_reason'
         [reason_code: 'AC04', status: 'SCHEDULED', waiting_for: 'RETURN', waiting_since: NOW] | 'only_a_failure_has_a_reason'
         [reason_code: 'AC04', waiting_for: 'RETURN', waiting_since: NOW]                      | null
