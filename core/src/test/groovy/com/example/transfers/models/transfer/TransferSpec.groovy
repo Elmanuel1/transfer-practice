@@ -1,6 +1,6 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.exception.QuoteExpiredException
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.quote.Counterparty
@@ -17,8 +17,8 @@ class TransferSpec extends Specification {
 
     def "a quote can be used until the moment it expires, and then with bank #bank it asks the ledger to #request"() {
         given:
-        def order = Samples.order('a', 100, new Counterparty.OurAccount('acc_b'), EUR)
-        def quote = Samples.quote(order, new Price(1.00, 0.92, 92, EUR), bank, EXPIRY)
+        def order = SampleData.order('a', 100, new Counterparty.OurAccount('acc_b'), EUR)
+        def quote = SampleData.quote(order, new Price(1.00, 0.92, 92, EUR), bank, EXPIRY)
 
         expect:
         Transfer.start('tr', quote, EXPIRY.minusMillis(1)).with { [it.request(), it.status()] } == [request, TransferStatus.PENDING]

@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.ApiSpecification
 import com.example.transfers.exception.LedgerDidNotAnswerException
 import com.example.transfers.models.transfer.BankRequest
@@ -74,7 +74,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
         given:
         def (from, to) = [newAccount(1000), newAccount(0)]
         def quoteId = quote(from, to, 100).body.id
-        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
+        LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
 
         when:
         def reply = createTransfer(quoteId)
@@ -92,7 +92,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
         get("/transfers/${reply.body.id}").body.status == 'IN_PROGRESS'
 
         when:
-        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
+        LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT broken').update()
         2.times { carryOut(reply.body.id) }
 
         then:
@@ -100,7 +100,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
         [balances(from), balances(to)] == [[899, 899], [100, 100]]
 
         cleanup:
-        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
+        LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
     }
 
     def "#event is saved at once, and the money moves when the ledger did it"() {

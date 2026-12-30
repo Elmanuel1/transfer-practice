@@ -29,7 +29,7 @@ class RetriesConfig {
     @Bean
     NewTopics newRequestTopics(List<RequestHandler> handlers, TopicProperties properties) {
         return new NewTopics(handlers.stream()
-                .flatMap(handler -> RetryTopics.of(handler).names().stream())
+                .flatMap(handler -> RetryTopicChain.of(handler).names().stream())
                 .map(name -> TopicBuilder.name(name)
                         .partitions(properties.partitions())
                         .replicas(properties.copies())

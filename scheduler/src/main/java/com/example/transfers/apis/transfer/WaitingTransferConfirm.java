@@ -3,7 +3,7 @@ package com.example.transfers.apis.transfer;
 import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.transfers.config.ConfirmHandler;
 import com.example.transfers.config.Metrics;
-import com.example.transfers.config.RequestDurations;
+import com.example.transfers.config.RequestTimer;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.services.transfer.TransferService;
@@ -25,12 +25,12 @@ class WaitingTransferConfirm implements ConfirmHandler {
 
     private final WaitingTransferService waitingTransfers;
     private final TransferService transfers;
-    private final RequestDurations durations;
+    private final RequestTimer timer;
 
     WaitingTransferConfirm(WaitingTransferService waitingTransfers, TransferService transfers, Metrics metrics) {
         this.waitingTransfers = waitingTransfers;
         this.transfers = transfers;
-        this.durations = new RequestDurations(
+        this.timer = new RequestTimer(
                 metrics, Arrays.stream(LedgerRequest.values()).collect(Collectors.toMap(LedgerRequest::name, LedgerRequest::isFirst)));
     }
 
@@ -53,7 +53,7 @@ class WaitingTransferConfirm implements ConfirmHandler {
                 try {
                     transfers
                             .saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), closeBefore, Instant.now())
-                            .ifPresent(saved -> durations.answered(asked.request().name(), asked.since()));
+                            .ifPresent(saved -> timer.answered(asked.request().name(), asked.since()));
                 } catch (RuntimeException exception) {
                     log.atError().addKeyValue("transfer_id", asked.id()).setCause(exception).log(
                             "The answer for transfer {} was not saved, the next run asks again", asked.id());

@@ -20,11 +20,11 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 
 /** An app that calls the ledger imports this, and ledger-client.properties with its settings. It has to have the metrics module too. */
 @Configuration
-@EnableConfigurationProperties({BreakerLimits.class, ConfirmLimits.class})
+@EnableConfigurationProperties({BreakerProperties.class, LedgerConfirmProperties.class})
 public class LedgerClientConfig {
 
     @Bean
-    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerLimits limits, ConfirmLimits confirm, Metrics metrics) {
+    LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerProperties properties, LedgerConfirmProperties confirm, Metrics metrics) {
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
         LedgerClient ledger = new GrpcLedgerClient(
@@ -33,17 +33,17 @@ public class LedgerClientConfig {
                 confirm.deadline());
         return new CircuitBreakerLedgerClient(
                 ledger,
-                breaker("writer", limits.writerWait(), limits, metrics),
-                breaker("reader", limits.readerWait(), limits, metrics),
-                breaker("posted_balance", limits.readerWait(), limits, metrics),
+                breaker("writer", properties.writerWait(), properties, metrics),
+                breaker("reader", properties.readerWait(), properties, metrics),
+                breaker("posted_balance", properties.readerWait(), properties, metrics),
                 metrics);
     }
 
-    private static ServiceBreaker breaker(String target, Duration wait, BreakerLimits limits, Metrics metrics) {
+    private static ServiceBreaker breaker(String target, Duration wait, BreakerProperties properties, Metrics metrics) {
         return new ServiceBreaker(
                 "ledger",
                 target,
-                new BreakerConfig(limits.calls(), limits.failurePercent(), limits.testCalls(), wait),
+                new BreakerConfig(properties.calls(), properties.failurePercent(), properties.testCalls(), wait),
                 failures -> failures
                         // A refusal or an error is an answer, so the ledger is up.
                         .recordResult(LedgerAnswer.NoAnswer.class::isInstance)

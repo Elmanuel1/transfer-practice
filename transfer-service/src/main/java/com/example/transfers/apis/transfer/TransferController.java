@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer;
 
-import com.example.transfers.models.reasoncode.ReasonCodes;
+import com.example.transfers.models.reasoncode.ReasonCodeCatalog;
 import com.example.transfers.services.transfer.TransferService;
 import jakarta.validation.Valid;
 import java.time.InstantSource;
@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 class TransferController {
 
     private final TransferService transfers;
-    private final ReasonCodes reasonCodes;
+    private final ReasonCodeCatalog reasonCodes;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

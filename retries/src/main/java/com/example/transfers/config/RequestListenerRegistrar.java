@@ -24,7 +24,7 @@ class RequestListenerRegistrar implements BeanDefinitionRegistryPostProcessor {
                     name + "Retries",
                     BeanDefinitionBuilder.genericBeanDefinition(
                                     RetryTopicConfiguration.class,
-                                    () -> RetryTopics.of(beans.getBean(name, RequestHandler.class))
+                                    () -> RetryTopicChain.of(beans.getBean(name, RequestHandler.class))
                                             .toConfiguration(beans.getBean(KafkaTemplate.class)))
                             .getBeanDefinition());
         }

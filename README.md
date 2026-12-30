@@ -62,7 +62,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | `metrics` | What an app needs to send metrics over OpenTelemetry: the libraries, the settings, and `Metrics`, which creates each one |
 | `jobs` | Runs every class that implements `Job` on a timer, on one instance of the app at a time. It uses Redis. An app can have no job |
 | `retries` | Reads requests from Kafka, gives them to the `RequestHandler` of an app, and tries them again after each of its delays. An app can have several, each with a topic of its own. An app with a `ConfirmHandler` also gets a job that asks what became of the requests that wait for long |
-| `cache` | Short-lived copies of values in Redis. `Caches` creates a cache for one kind of value from a name, a time to keep and a format |
+| `cache` | Short-lived copies of values in Redis. `CacheFactory` creates a cache for one kind of value from a name, a time to keep and a format |
 | `bank-client` | Calls the proxy of each bank, once and with a time limit for each call, and stops calling one that is down, while the others go on. An app has the `metrics` module, imports `BankProxyClientConfig` and `bank-client.properties`, and gives the address of each proxy in `BANK_CLIENT_PARTNER_TARGET` and `BANK_CLIENT_NORTH_TARGET`. `transfer-consumer` and `scheduler` do |
 | `bank-payment` | What `transfer-consumer` and `scheduler` do for a transfer that waits for its bank: ask its proxy, and save the answer. An app has this module and imports `bank-payment.properties` |
 | `circuit-breaker` | Stops calling a service that does not answer, and tests it again after a wait. `ServiceBreaker` has the metric and the log lines, and its caller says which results are no answer. `ledger-client`, `bank-client` and `bank-proxy` use it |
@@ -479,7 +479,7 @@ the deployment deletes them after a set time.
 | A dependency version or artifact that is not locked and checksummed | `gradle.lockfile` in each module, `gradle/verification-metadata.xml` |
 | A possible null dereference | `gradle/nullaway.gradle` |
 | A call to an API marked for removal | `gradle/removal-warnings.gradle` |
-| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code | `config/pmd/rules.xml` |
+| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code, no plural class name | `config/pmd/rules.xml` |
 | A `default` in a `switch` of the library for the proxies, so a new state cannot be forgotten | `config/pmd/no-default.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |

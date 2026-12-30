@@ -1,6 +1,6 @@
 package com.example.ledger.apis.ledger
 
-import com.example.ledger.LogLines
+import com.example.ledger.LogCapture
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.UnansweredException
 import com.example.ledger.exception.UnansweredException.UnansweredReason
@@ -39,7 +39,7 @@ class ReplySpec extends Specification {
 
     def "the log says what was recorded, also when the answer did not reach the caller"() {
         given:
-        def log = new LogLines()
+        def log = new LogCapture()
         response.onNext(_) >> { throw new IllegalStateException('on purpose') }
 
         when:

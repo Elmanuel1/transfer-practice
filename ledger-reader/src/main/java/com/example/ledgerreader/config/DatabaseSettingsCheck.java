@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 @Component
 class DatabaseSettingsCheck {
 
-    DatabaseSettingsCheck(HikariDataSource database, ReaderLimits limits) {
-        if (limits.postedReads() >= database.getMaximumPoolSize()) {
+    DatabaseSettingsCheck(HikariDataSource database, ReaderProperties properties) {
+        if (properties.postedReads() >= database.getMaximumPoolSize()) {
             throw new DatabaseSettingsException();
         }
     }

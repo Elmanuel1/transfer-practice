@@ -7,9 +7,9 @@ import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.ClientId;
 import com.example.ledger.models.ledger.LedgerAnswer;
 import com.example.ledger.models.ledger.LedgerQuestion;
-import com.example.ledger.models.ledger.LedgerRecords;
 import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.OutsideAccount;
+import com.example.ledger.models.ledger.PaymentHistory;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.account.AccountService;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
@@ -48,20 +48,20 @@ class LedgerServiceImpl implements LedgerService {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
                 // this save fail.
                 balances.findAll(namedCustomers);
-                LedgerRecords existingRecords = ledger.findByClientIds(clientIds);
-                Set<AccountBalanceId> customers = existingRecords.customersOf(toRecord);
+                PaymentHistory paymentHistory = ledger.findByClientIds(clientIds);
+                Set<AccountBalanceId> customers = paymentHistory.customersOf(toRecord);
 
                 // Works out in memory what each request changes.
                 Batch batch = new Batch(
-                        existingRecords,
+                        paymentHistory,
                         balances.findAll(customers),
-                        accounts.findOrOpen(tx, outsideAccounts, existingRecords.outsideAccountsOfNewPayments(toRecord)));
+                        accounts.findOrOpen(tx, outsideAccounts, paymentHistory.outsideAccountsOfNewPayments(toRecord)));
                 for (int i = 0; i < questions.size(); i++) {
                     LedgerQuestion question = questions.get(i);
                     try {
                         question.addTo(batch);
                     } catch (Error failed) {
-                        existingRecords.throwIfAnsweredBefore(question, failed);
+                        paymentHistory.throwIfAnsweredBefore(question, failed);
                         throw new RequestFailedException(question.request().clientId().toString(), i, failed);
                     }
                 }

@@ -1,4 +1,4 @@
-// Gives the tests of a module both apps of the ledger, as the jars that are deployed. LedgerApps starts them.
+// Gives the tests of a module both apps of the ledger, as the jars that are deployed. LedgerAppRunner starts them.
 
 configurations {
     ledgerService {

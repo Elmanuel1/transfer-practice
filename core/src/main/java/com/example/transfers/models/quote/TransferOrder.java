@@ -51,10 +51,10 @@ public record TransferOrder(
      * Fills in what the customer did not send. Someone outside then receives the sender's currency. Without a payment date, it
      * is today. The default limit on the rate counts only when the rate can still move.
      */
-    public TransferOrder completed(TransferRules rules, Instant now) {
+    public TransferOrder completed(QuotePolicy policy, Instant now) {
         LocalDate today = dayOf(now);
         LocalDate date = Objects.requireNonNullElse(paymentDate, today);
-        LocalDate latestAllowed = today.plusDays(rules.maxDaysAhead());
+        LocalDate latestAllowed = today.plusDays(policy.maxDaysAhead());
         if (date.isBefore(today) || date.isAfter(latestAllowed)) {
             throw new PaymentDateNotAllowedException(date, today, latestAllowed);
         }
@@ -64,7 +64,7 @@ public record TransferOrder(
         TransferOrder dated = withCurrency.withPaymentDate(date);
         boolean rateCanMove = dated.isForLater(now) && currency != dated.payoutCurrency();
         return rateCanMove && maxRateChangePercent == null
-                ? dated.withMaxRateChangePercent(rules.defaultMaxRateChangePercent())
+                ? dated.withMaxRateChangePercent(policy.defaultMaxRateChangePercent())
                 : dated;
     }
 

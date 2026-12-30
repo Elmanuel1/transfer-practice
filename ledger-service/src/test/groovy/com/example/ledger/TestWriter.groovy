@@ -1,10 +1,10 @@
 package com.example.ledger
 
-import com.example.ledger.config.WriterSizes
-import com.example.ledger.config.WriterTimeLimits
+import com.example.ledger.config.WriterProperties
+import com.example.ledger.config.WriterTimeoutProperties
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.database.WriterLock
-import com.example.ledger.models.accountbalance.CachedBalances
+import com.example.ledger.models.accountbalance.BalanceCache
 import com.example.ledger.models.ledger.LedgerAnswer
 import com.example.ledger.models.ledger.LedgerQuestion
 import com.example.ledger.models.ledger.LedgerRequest
@@ -20,7 +20,7 @@ import java.time.Duration
 /** A writer without a queue, next to the one of the app. Its lock has another number, so both can save at once. */
 class TestWriter implements AutoCloseable {
 
-    static final WriterTimeLimits LIMITS = new WriterTimeLimits(
+    static final WriterTimeoutProperties TIMEOUTS = new WriterTimeoutProperties(
             Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10))
 
     final long number
@@ -31,11 +31,11 @@ class TestWriter implements AutoCloseable {
     TestWriter(long number, String url = LedgerDatabase.url()) {
         this.number = number
         def settings = new DataSourceProperties(url: url)
-        connection = new WriterConnection(settings, LIMITS, number)
+        connection = new WriterConnection(settings, TIMEOUTS, number)
         lock = connection.waitForLock()
         context.registerBean(JdbcClient, { JdbcClient.create(connection) })
         context.registerBean(StandbyWait)
-        context.registerBean(WriterSizes, { new WriterSizes(500, 10_000, 100_000) })
+        context.registerBean(WriterProperties, { new WriterProperties(500, 10_000, 100_000) })
         context.scan('com.example.ledger.services', 'com.example.ledger.repositories')
         context.refresh()
     }
@@ -44,7 +44,7 @@ class TestWriter implements AutoCloseable {
         context.getBean(LedgerService).answerAll(lock, requests.collect { new LedgerQuestion.ToRecord(it) })
     }
 
-    CachedBalances getCached() {
+    BalanceCache getCached() {
         context.getBean(AccountBalanceService).@cached
     }
 

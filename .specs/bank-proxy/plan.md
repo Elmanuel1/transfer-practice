@@ -39,7 +39,7 @@ Points are an estimate of the size. Each part of a pull request is a commit of i
 - `V24` adds `transfers.cancellation`, empty, `REQUESTED` or `REJECTED`. `CANCELLED` is allowed for both routes, as now. Each app that updates `transfers` gets the right to update the column.
 - `TransferServiceImpl` has 185 of 200 lines. `WaitingTransferService` and `WaitingTransferRepository` take `confirm`, `findWaiting`, `countWaiting` and `findOldestWaitingSince`. Answers are still saved by `TransferService`.
 - `CancellationRequestController` in `apis.cancellationrequest` calls `TransferService.cancel`, so it needs no repository of its own. `ScheduledTransfer.cancel` becomes a move to `WaitingTransfer.Return`.
-  `FirstRequest.Send` keeps the wish, and both `recorded` and `recordedLate` then give `Return`. `ReasonCodes` shows `CUST` for a `CANCELLED` transfer with a cancellation, and `RATE_CHANGED` otherwise.
+  `FirstRequest.Send` keeps the wish, and both `recorded` and `recordedLate` then give `Return`. `ReasonCodeCatalog` shows `CUST` for a `CANCELLED` transfer with a cancellation, and `RATE_CHANGED` otherwise.
   Until 8, nothing can stop a payment that is at the bank, so its `cancellation` is `REJECTED` at once.
 - **Statements for a cancellation:** 1 `SELECT ... FOR UPDATE` of the transfer and its quote, 1 `UPDATE` of the transfer. A repeat has only the first.
 - **Tests:** each status, twice at the same moment, at the same moment as the payment date, before the ledger has answered, with an answer that comes late, for both routes, and that the books agree after each.

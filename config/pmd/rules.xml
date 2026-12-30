@@ -217,6 +217,20 @@
         </properties>
     </rule>
 
+    <!-- a name that ends in ss, us or is, such as Address or Status, is singular -->
+    <rule name="PluralClassName" language="java" class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+          message="a class is one thing, so its name is singular; only Properties and Metrics keep their s">
+        <priority>3</priority>
+        <properties>
+            <property name="xpath">
+                <value><![CDATA[
+(//ClassDeclaration | //RecordDeclaration | //EnumDeclaration | //AnnotationTypeDeclaration)
+    [matches(@SimpleName, '[^siu]s$') and not(matches(@SimpleName, '(Properties|Metrics)$'))]
+]]></value>
+            </property>
+        </properties>
+    </rule>
+
     <rule ref="category/java/design.xml/CognitiveComplexity">
         <properties>
             <property name="reportLevel" value="11"/>

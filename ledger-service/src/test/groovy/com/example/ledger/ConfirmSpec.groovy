@@ -170,7 +170,7 @@ class ConfirmSpec extends LedgerSpecification {
     def "101 requests in one call are all an error, and none is closed"() {
         given:
         def alice = newAccount(USD: 1000)
-        def log = new LogLines()
+        def log = new LogCapture()
 
         when:
         def answers = confirm((1..101).collect { RequestToConfirm.newBuilder().setRequest(named(it, alice)).setCloseIfMissing(true).build() })
@@ -207,7 +207,7 @@ class ConfirmSpec extends LedgerSpecification {
 
     def "each answer has a line in the log"() {
         given:
-        def log = new LogLines()
+        def log = new LogCapture()
         def soon = new PollingConditions(timeout: 5)
         def alice = newAccount(USD: 100)
 

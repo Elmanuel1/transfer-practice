@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
  * because only the writer changes a balance. A new writer clears them first.
  */
 @RequiredArgsConstructor
-public final class CachedBalances {
+public final class BalanceCache {
 
     // In the order in which they were last used.
     private final LinkedHashMap<AccountBalanceId, AccountBalance> balances = new LinkedHashMap<>(16, 0.75f, true);

@@ -4,11 +4,11 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.clients.LedgerClient
-import com.example.transfers.BothSides
+import com.example.transfers.LedgerComparison
 import com.example.transfers.PostgresDatabase
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.clients.LedgerRequestMapper
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
@@ -54,7 +54,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
     @DynamicPropertySource
     static void ledger(DynamicPropertyRegistry settings) {
-        LedgerApps.useIn(settings)
+        LedgerAppRunner.useIn(settings)
     }
 
     @Autowired
@@ -82,8 +82,8 @@ class WaitingTransferHandlerSpec extends Specification {
     MeterRegistry registry
 
     def cleanup() {
-        LedgerApps.booksAreRight()
-        BothSides.agree(jdbc, LedgerApps.JDBC)
+        LedgerAppRunner.booksAreRight()
+        LedgerComparison.agree(jdbc, LedgerAppRunner.JDBC)
     }
 
     def "it uses the settings of the app"() {
@@ -315,9 +315,9 @@ class WaitingTransferHandlerSpec extends Specification {
         id
     }
 
-    private String waiting(Counterparty to = Samples.ADA, BigDecimal amount = 10, Closure<Transfer> make) {
+    private String waiting(Counterparty to = SampleData.ADA, BigDecimal amount = 10, Closure<Transfer> make) {
         def id = UUID.randomUUID().toString()
-        def quoteId = quotes.create(UUID.randomUUID().toString(), Samples.order('acc_1', amount, to), Instant.now()).id()
+        def quoteId = quotes.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
         inTransaction { tx -> repository.insert(tx, make(id, quotes.find(quoteId))) }
         id
     }

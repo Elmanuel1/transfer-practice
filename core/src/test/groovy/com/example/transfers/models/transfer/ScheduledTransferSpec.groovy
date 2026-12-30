@@ -1,6 +1,6 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.currency.Currency
 import com.example.transfers.models.quote.Counterparty
@@ -64,8 +64,8 @@ class ScheduledTransferSpec extends Specification {
 
     private static ScheduledTransfer scheduled(
             BigDecimal limit, BigDecimal amount = 100, Currency to = EUR, BigDecimal rate = 0.92, BigDecimal received = 92,
-            Counterparty receiver = Samples.ADA) {
-        def order = Samples.order('a', amount, receiver, to, LocalDate.parse('2026-01-04'), limit)
-        new ScheduledTransfer('tr', Samples.quote(order, new Price(1.00, rate, received, to), receiver instanceof Counterparty.OurAccount ? null : Bank.PARTNER))
+            Counterparty receiver = SampleData.ADA) {
+        def order = SampleData.order('a', amount, receiver, to, LocalDate.parse('2026-01-04'), limit)
+        new ScheduledTransfer('tr', SampleData.quote(order, new Price(1.00, rate, received, to), receiver instanceof Counterparty.OurAccount ? null : Bank.PARTNER))
     }
 }

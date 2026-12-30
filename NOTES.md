@@ -295,7 +295,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 
 A counter of the proxy goes up just before the database confirms the change. When that fails, the change is made again, and is counted twice.
 
-**The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
+**The real ledger in the tests of another app**: `LedgerAppRunner`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
 are deployed. Each has a process of its own, and the tables are in the database `ledger` of the PostgreSQL of the tests. A module applies `gradle/ledger-apps.gradle` for it.
 The apps stop when the tests end, also when these are killed. A test opens accounts with `openAccount`, and ends with `booksAreRight`.
 
@@ -385,7 +385,7 @@ the handler answers. Nothing is stored for a refused request, except a transfer 
 for an account or a quote gets `503`, because it cannot be answered without the balances.
 
 **Ledger checks**: the API tests run with the two real apps of the ledger. After each test, `cleanup()` in `ApiSpecification` checks that the books of the ledger add up, and that
-both sides agree: for every transfer that does not wait, the ledger moved exactly the money that its status says (`BothSides`). `LedgerSpec` checks the statement after each step of a transfer.
+both sides agree: for every transfer that does not wait, the ledger moved exactly the money that its status says (`LedgerComparison`). `LedgerSpec` checks the statement after each step of a transfer.
 `LedgerDownSpec` shows what customers get while nothing answers for the ledger.
 
 **Slices**

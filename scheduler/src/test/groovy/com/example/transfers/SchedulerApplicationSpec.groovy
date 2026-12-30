@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.models.transfer.TransferStatus
 import com.example.transfers.services.quote.QuoteService
 import com.example.transfers.services.transfer.TransferService
@@ -23,7 +23,7 @@ class SchedulerApplicationSpec extends Specification {
 
     @DynamicPropertySource
     static void ledger(DynamicPropertyRegistry settings) {
-        LedgerApps.useIn(settings)
+        LedgerAppRunner.useIn(settings)
     }
 
     @Autowired
@@ -47,11 +47,11 @@ class SchedulerApplicationSpec extends Specification {
             assert transfers.find(due).status() == TransferStatus.IN_PROGRESS
         }
         transfers.find(later).status() == TransferStatus.SCHEDULED
-        BothSides.agree(jdbc, LedgerApps.JDBC)
+        LedgerComparison.agree(jdbc, LedgerAppRunner.JDBC)
     }
 
     private String scheduled(Instant createdAt, Instant paidAt) {
-        def order = Samples.order('acc_1', 10, Samples.ADA, null, dayOf(paidAt))
+        def order = SampleData.order('acc_1', 10, SampleData.ADA, null, dayOf(paidAt))
         def quote = quotes.create(UUID.randomUUID().toString(), order, createdAt)
         transfers.create(quote.id(), InstantSource.fixed(createdAt)).id()
     }

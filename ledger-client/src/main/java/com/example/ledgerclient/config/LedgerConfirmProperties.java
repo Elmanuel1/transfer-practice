@@ -10,4 +10,4 @@ import org.springframework.validation.annotation.Validated;
 /** How long a call that confirms many requests waits for its answer. */
 @Validated
 @ConfigurationProperties("ledger.client.confirm")
-public record ConfirmLimits(@NotNull @DurationMin(seconds = 1) @DurationMax(minutes = 1) Duration deadline) {}
+public record LedgerConfirmProperties(@NotNull @DurationMin(seconds = 1) @DurationMax(minutes = 1) Duration deadline) {}

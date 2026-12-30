@@ -14,7 +14,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("ledger.writer")
-public record WriterSizes(
+public record WriterProperties(
         @Min(1) @Max(1_000) int batchSize,
         @Min(1) @Max(1_000_000) int queueSize,
         @Min(10_000) @Max(10_000_000) int cachedBalances) {}

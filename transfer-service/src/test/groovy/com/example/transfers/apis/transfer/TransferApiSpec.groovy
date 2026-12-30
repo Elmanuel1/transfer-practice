@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
@@ -38,7 +38,7 @@ class TransferApiSpec extends ApiSpecification {
 
         then:
         quote.status == 201
-        quote.body == [id: quote.body.id, accountId: account, amount: 300, currency: 'USD', counterparty: Samples.ADA_JSON,
+        quote.body == [id: quote.body.id, accountId: account, amount: 300, currency: 'USD', counterparty: SampleData.ADA_JSON,
                        paymentDate: LocalDate.now(ZoneOffset.UTC).toString(), fee: 0, exchangeRate: 1, receivedAmount: 300,
                        receivedCurrency: 'USD', expiresAt: quote.body.expiresAt]
         get("/quotes/${quote.body.id}").body == quote.body
@@ -100,8 +100,8 @@ class TransferApiSpec extends ApiSpecification {
         where:
         field              | value
         'amount'           | 101
-        'counterparty'     | Samples.ADA_JSON + [name: 'Grace']
-        'counterparty'     | Samples.ADA_JSON + [accountNumber: 'DE1']
+        'counterparty'     | SampleData.ADA_JSON + [name: 'Grace']
+        'counterparty'     | SampleData.ADA_JSON + [accountNumber: 'DE1']
         'message'          | 'Invoice 123'
         'paymentDate'      | LocalDate.now(ZoneOffset.UTC).plusDays(2).toString()
         'currency'         | 'CAD'
@@ -192,7 +192,7 @@ class TransferApiSpec extends ApiSpecification {
     @Timeout(5)
     def "a very long name with a line break at the end is refused at once"() {
         expect:
-        createQuote(order('acc_1', 1) + [counterparty: Samples.ADA_JSON + [name: 'a' * 40_000 + '\n']]).status == 400
+        createQuote(order('acc_1', 1) + [counterparty: SampleData.ADA_JSON + [name: 'a' * 40_000 + '\n']]).status == 400
     }
 
     def "a missing or blank key is 400"() {

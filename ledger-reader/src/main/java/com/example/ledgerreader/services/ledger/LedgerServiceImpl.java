@@ -1,6 +1,6 @@
 package com.example.ledgerreader.services.ledger;
 
-import com.example.ledgerreader.config.ReaderLimits;
+import com.example.ledgerreader.config.ReaderProperties;
 import com.example.ledgerreader.models.ledger.LedgerEntry;
 import com.example.ledgerreader.repositories.ledger.LedgerRepository;
 import java.util.List;
@@ -12,10 +12,10 @@ import org.springframework.stereotype.Service;
 class LedgerServiceImpl implements LedgerService {
 
     private final LedgerRepository ledger;
-    private final ReaderLimits limits;
+    private final ReaderProperties properties;
 
     @Override
     public List<LedgerEntry> findEntriesBefore(String accountId, long entryId) {
-        return ledger.findEntriesBefore(accountId, entryId, limits.pageSize());
+        return ledger.findEntriesBefore(accountId, entryId, properties.pageSize());
     }
 }

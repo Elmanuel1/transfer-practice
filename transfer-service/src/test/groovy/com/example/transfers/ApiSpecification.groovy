@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.services.transfer.TransferService
@@ -35,7 +35,7 @@ abstract class ApiSpecification extends Specification {
 
     @DynamicPropertySource
     static void ledger(DynamicPropertyRegistry settings) {
-        LedgerApps.useIn(settings)
+        LedgerAppRunner.useIn(settings)
     }
 
     @LocalServerPort
@@ -62,8 +62,8 @@ abstract class ApiSpecification extends Specification {
 
     // Every API test, whatever it did, must leave books that add up, and a ledger that has what the transfers say.
     def cleanup() {
-        LedgerApps.booksAreRight()
-        BothSides.agree(testDataJdbc(), LedgerApps.JDBC)
+        LedgerAppRunner.booksAreRight()
+        LedgerComparison.agree(testDataJdbc(), LedgerAppRunner.JDBC)
     }
 
     static class Reply {
@@ -74,7 +74,7 @@ abstract class ApiSpecification extends Specification {
     String newAccount(BigDecimal balance, String currency = 'USD', String bank = 'PARTNER') {
         def id = "acc_${UUID.randomUUID()}".toString()
         jdbc.sql("INSERT INTO accounts (id, bank, user_id) VALUES (?, ?, 'user_1')").params(id, bank).update()
-        LedgerApps.openAccount(id, [(currency): balance])
+        LedgerAppRunner.openAccount(id, [(currency): balance])
         id
     }
 
@@ -89,11 +89,11 @@ abstract class ApiSpecification extends Specification {
     }
 
     void addBalance(String accountId, BigDecimal balance, String currency) {
-        LedgerApps.addBalance(accountId, currency, balance)
+        LedgerAppRunner.addBalance(accountId, currency, balance)
     }
 
     static Map order(String accountId, BigDecimal amount) {
-        [accountId: accountId, amount: amount, currency: 'USD', counterparty: Samples.ADA_JSON]
+        [accountId: accountId, amount: amount, currency: 'USD', counterparty: SampleData.ADA_JSON]
     }
 
     Reply createQuote(Map order, String key = UUID.randomUUID()) {
@@ -150,13 +150,13 @@ abstract class ApiSpecification extends Specification {
 
     /** What the transfer moved in the ledger, in order: from, to, the amount and its currency. */
     static List<List<Object>> movements(String transferId) {
-        LedgerApps.JDBC.sql('SELECT from_account_id, to_account_id, amount, currency FROM ledger_transactions WHERE client_id = ? ORDER BY id')
+        LedgerAppRunner.JDBC.sql('SELECT from_account_id, to_account_id, amount, currency FROM ledger_transactions WHERE client_id = ? ORDER BY id')
                 .param(transferId).query().listOfRows()*.values()*.toList()
     }
 
     /** What the bank of the transfer got from us, in euros. */
     static BigDecimal sentToTheBank(String transferId) {
-        LedgerApps.JDBC.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
+        LedgerAppRunner.JDBC.sql('''SELECT COALESCE(SUM(e.amount), 0) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id
                                WHERE t.client_id = ? AND e.account_id = 'bank_clearing_PARTNER' AND e.currency = 'EUR\'''').param(transferId).query(BigDecimal).single()
     }
 

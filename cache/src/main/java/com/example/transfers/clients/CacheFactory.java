@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /** Creates one cache per kind of value. */
 @Component
 @RequiredArgsConstructor
-public class Caches {
+public class CacheFactory {
 
     private final StringRedisTemplate redis;
 

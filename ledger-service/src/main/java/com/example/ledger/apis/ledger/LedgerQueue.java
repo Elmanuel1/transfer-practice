@@ -1,6 +1,6 @@
 package com.example.ledger.apis.ledger;
 
-import com.example.ledger.config.WriterSizes;
+import com.example.ledger.config.WriterProperties;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.generated.LedgerGrpc;
@@ -32,9 +32,9 @@ class LedgerQueue implements AutoCloseable {
     private volatile boolean isOpen;
     private boolean isOverloaded;
 
-    LedgerQueue(WriterSizes sizes, HealthStatusManager health, LedgerMetrics metrics) {
-        pending = new ArrayBlockingQueue<>(sizes.queueSize());
-        batchSize = sizes.batchSize();
+    LedgerQueue(WriterProperties properties, HealthStatusManager health, LedgerMetrics metrics) {
+        pending = new ArrayBlockingQueue<>(properties.queueSize());
+        batchSize = properties.batchSize();
         this.health = health;
         this.metrics = metrics;
         metrics.watchQueue(pending::size, () -> isOpen);

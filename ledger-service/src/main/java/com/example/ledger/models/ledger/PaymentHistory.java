@@ -8,9 +8,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** What the ledger has for some payments. */
-public record LedgerRecords(Map<ClientId, RecordedPayment> payments, Map<ClientId, RefusalReason> refusals) {
+public record PaymentHistory(Map<ClientId, RecordedPayment> payments, Map<ClientId, RefusalReason> refusals) {
 
-    public LedgerRecords {
+    public PaymentHistory {
         payments = Map.copyOf(payments);
         refusals = Map.copyOf(refusals);
     }
