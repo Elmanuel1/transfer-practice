@@ -259,15 +259,19 @@ check_who_asked_again() {
 
 # The alerts of ALERTS.md that have to go off. Others can too, but none without a fault.
 check_the_alerts() {
-    # While it runs, the last line of its file can be cut off.
-    docker stop "$COLLECTOR" > /dev/null
-    jq -r -f load/samples.jq "$OUT/metrics.json" | transfers -c 'COPY samples FROM STDIN'
+    # The collector still writes, so the last line can be cut off. Without a collector, the apps would write errors.
+    perl -ne 'print if /\n\z/' "$OUT/metrics.json" | jq -r -f load/samples.jq | transfers -c 'COPY samples FROM STDIN'
     transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
     { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
     # The metrics must arrive, or an alert about silence proves nothing.
     local unheard
     unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]} fictional-bank-proxy', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
     [ -z "$unheard" ] || fail "no metrics before the fault from: $unheard"
+    echo "What the scheduler sent, in ms after the fault began (repaired at $((repaired - broken))):"
+    transfers -c "SELECT at - $broken, name, tags, value FROM samples WHERE app = 'scheduler' AND name LIKE '%oldest.age' AND at BETWEEN $broken - 15000 AND $repaired + 60000 ORDER BY at, name, tags"
+    echo "All of its times:"
+    transfers -c "SELECT at - $broken, count(*) FROM samples WHERE app = 'scheduler' AND at BETWEEN $broken - 15000 AND $repaired + 60000 GROUP BY at ORDER BY at"
+    grep -E "WARN|ERROR" "$OUT"/scheduler-*.log | cut -c1-300 | tail -n 40 || true
     local expected=() can_be_silent=''
     case $FAULT in
         none | update) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
