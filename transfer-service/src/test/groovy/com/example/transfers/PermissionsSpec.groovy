@@ -16,11 +16,9 @@ class PermissionsSpec extends ApiSpecification {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
         PostgresDatabase.useAs('transfer_service', settings, [
-                'SELECT ON users, accounts, quotes, transfers, bank_events, exchange_rates',
-                'INSERT ON quotes, transfers, bank_events',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'SELECT ON users, accounts, quotes, transfers, exchange_rates',
+                'INSERT ON quotes, transfers',
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired
@@ -39,11 +37,10 @@ class PermissionsSpec extends ApiSpecification {
         def inside = moveMoney(account, newAccount(0), 10)
         def exchanged = moveMoney(account, newAccount(0, 'EUR'), 10)
         def outside = pendingTransfer(account, 100)
+        ['PAID', 'RETURNED'].each { bankReports(outside, it) }
 
         then:
         [inside, exchanged]*.status == [201, 201]
-        bankEvent(outside, 'SETTLED').status == 200
-        bankEvent(outside, 'RETURNED', 'back', 'AC04').status == 200
         get("/transfers/$outside").body.status == 'RETURNED'
         get("/accounts/$account/ledger").status == 200
         balances(account) == [978.8, 978.8]

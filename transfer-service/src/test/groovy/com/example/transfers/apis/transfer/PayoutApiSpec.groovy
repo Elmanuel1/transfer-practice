@@ -11,7 +11,7 @@ class PayoutApiSpec extends ApiSpecification {
 
         when:
         def pending = createTransfer(quoted.id).body
-        events.each { assert bankEvent(pending.id, it).status == 200 }
+        events.each { bankReports(pending.id, it) }
 
         then:
         quoted.subMap('fee', 'exchangeRate', 'receivedAmount', 'receivedCurrency') ==
@@ -21,12 +21,11 @@ class PayoutApiSpec extends ApiSpecification {
         sentToTheBank(pending.id) == euros
 
         where:
-        events                  | posted | available | euros
-        []                      | 10     | 6.63      | 0
-        ['SETTLED']             | 6.63   | 6.63      | 3.06
-        ['REJECTED']            | 10     | 10        | 0
-        ['SETTLED', 'RETURNED'] | 9.96   | 9.96      | 0
-        ['RETURNED', 'SETTLED'] | 9.96   | 9.96      | 0
+        events               | posted | available | euros
+        []                   | 10     | 6.63      | 0
+        ['PAID']             | 6.63   | 6.63      | 3.06
+        ['NOT_PAID']         | 10     | 10        | 0
+        ['PAID', 'RETURNED'] | 9.96   | 9.96      | 0
     }
 
     def "the available balance must cover the amount and the fee when the quote is used"() {

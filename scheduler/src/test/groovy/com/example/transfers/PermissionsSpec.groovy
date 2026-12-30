@@ -26,9 +26,7 @@ class PermissionsSpec extends Specification {
     static void database(DynamicPropertyRegistry settings) {
         PostgresDatabase.useAs('scheduler', settings, [
                 'SELECT ON quotes, transfers, exchange_rates',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired
@@ -52,7 +50,7 @@ class PermissionsSpec extends Specification {
         expect:
         new PollingConditions(timeout: 20).eventually {
             assert state('inside') == [status: 'SCHEDULED', waiting_for: 'DELIVER', received_amount: 9.2]
-            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: null, received_amount: 9.2]
+            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: 'SEND_TO_BANK', received_amount: 9.2]
         }
     }
 
@@ -72,36 +70,25 @@ class PermissionsSpec extends Specification {
         ['SEND', 'RETURN'].every { oldestAge(it) in 0..1 }
     }
 
-    def "it reports how late the oldest scheduled transfer is, and how long the oldest payment has been at its bank"() {
-        given: "one that was due 31 days ago and has no rate, and one that a bank has had for 30 days. Three older ones do not count"
+    def "it reports how late the oldest scheduled transfer is"() {
+        given: "one that was due 31 days ago and has no rate. Two older ones do not count"
         PostgresDatabase.OWNER.sql("""
                 INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_name, bank, received_currency,
                     payment_date, max_rate_change_percent, omitted_fields, fee, exchange_rate, received_amount, expires_at)
-                VALUES ('late', 'late', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'JPY', CURRENT_DATE - 31, 5, '', 0, 150, 1500, now() - INTERVAL '40 days'),
-                       ('silent', 'silent', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', CURRENT_DATE - 31, NULL, '', 0, 1, 10, now() - INTERVAL '30 days');
+                VALUES ('late', 'late', 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'JPY', (now() AT TIME ZONE 'UTC')::DATE - 31, 5, '', 0, 150, 1500, now() - INTERVAL '40 days');
                 INSERT INTO quotes (id, idempotency_key, account_id, amount, currency, receiver_name, bank, received_currency,
                     payment_date, omitted_fields, fee, exchange_rate, received_amount, expires_at)
                 SELECT id, id, 'acc_1', 10, 'USD', 'Ada', 'PARTNER', 'USD', CURRENT_DATE - 50, '', 0, 1, 10, now() - INTERVAL '50 days'
-                FROM (VALUES ('stopped'), ('failed'), ('paid')) AS other (id);
+                FROM (VALUES ('stopped'), ('paid')) AS other (id);
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount)
-                VALUES ('late', 'late', 'SCHEDULED', FALSE, 150, 1500), ('silent', 'silent', 'IN_PROGRESS', FALSE, 1, 10),
-                       ('paid', 'paid', 'SETTLED', FALSE, 1, 10);
+                VALUES ('late', 'late', 'SCHEDULED', FALSE, 150, 1500), ('paid', 'paid', 'SETTLED', FALSE, 1, 10);
                 INSERT INTO transfers (id, quote_id, status, return_received, exchange_rate, received_amount, waiting_for, waiting_since)
-                VALUES ('stopped', 'stopped', 'SCHEDULED', FALSE, 1, 10, 'RETURN', now()), ('failed', 'failed', 'IN_PROGRESS', FALSE, 1, 10, 'RETURN', now())""").update()
+                VALUES ('stopped', 'stopped', 'SCHEDULED', FALSE, 1, 10, 'RETURN', now())""").update()
         def sinceMidnight = Duration.between(Instant.now().truncatedTo(ChronoUnit.DAYS), Instant.now())
 
         expect:
         def due = Duration.ofDays(31) + sinceMidnight
         age('transfers.oldest.age', 'state', 'due') in due.toSeconds()..due.toSeconds() + 30
-        // The clock of the database can be a little ahead.
-        def atBank = Duration.ofDays(30)
-        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds() - 5..atBank.toSeconds() + 30
-
-        when: "it is one that the version before IN_PROGRESS saved"
-        PostgresDatabase.OWNER.sql("UPDATE transfers SET status = 'PENDING' WHERE id = 'silent'").update()
-
-        then:
-        age('transfers.oldest.age', 'state', 'at_bank') in atBank.toSeconds() - 5..atBank.toSeconds() + 30
     }
 
     private Map<String, Object> state(String id) {

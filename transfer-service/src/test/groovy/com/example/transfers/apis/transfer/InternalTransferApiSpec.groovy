@@ -6,6 +6,9 @@ import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
+import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.repositories.transfer.TransferRepository
+import com.example.transfers.services.quote.QuoteService
 import org.springframework.beans.factory.annotation.Autowired
 import spock.util.concurrent.PollingConditions
 
@@ -18,6 +21,12 @@ class InternalTransferApiSpec extends ApiSpecification {
 
     @Autowired
     Database database
+
+    @Autowired
+    QuoteService quotes
+
+    @Autowired
+    TransferRepository repository
 
     def "a quote gives the price, with a fee of 1% rounded up, and moves no money"() {
         given:
@@ -95,23 +104,27 @@ class InternalTransferApiSpec extends ApiSpecification {
     }
 
     def "a request that came in time and waited until the quote had expired is refused, like the one after it"() {
-        given:
+        given: "another request that saves its transfer first, and fails after the quote has expired"
         def from = newAccount(1000)
         def quoted = quote(from, newAccount(0), 100).body.id
+        jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(Instant.now().plusMillis(500).atOffset(ZoneOffset.UTC), quoted).update()
+        def quote = quotes.find(quoted)
         CompletableFuture<Reply> waiting = null
 
         when:
         database.inTransaction({ tx ->
-            jdbc.sql('SELECT id FROM quotes WHERE id = ? FOR UPDATE').param(quoted).query(String).single()
+            repository.insert(tx, Transfer.start(UUID.randomUUID().toString(), quote, Instant.now()))
             waiting = CompletableFuture.supplyAsync { createTransfer(quoted) }
             new PollingConditions(timeout: 5).eventually {
                 assert jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
                         .query(Integer).single() == 1
+                assert !Instant.now().isBefore(quote.expiresAt())
             }
-            jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(Instant.now().atOffset(ZoneOffset.UTC), quoted).update()
+            throw new IllegalStateException('the first request fails')
         } as Consumer<DbTransaction>)
 
         then:
+        thrown(IllegalStateException)
         [waiting.get().status, createTransfer(quoted).status] == [409, 409]
         balances(from) == [1000, 1000]
     }
@@ -210,15 +223,6 @@ class InternalTransferApiSpec extends ApiSpecification {
         createQuote(body + [receivedCurrency: 'EUR'], key).body.receivedCurrency == 'EUR'
         createQuote(body, key).status == 422
         createQuote(body).body.receivedCurrency == 'USD'
-    }
-
-    def "a bank cannot report on a quote, or on a transfer inside"() {
-        given:
-        def from = newAccount(1000)
-
-        expect:
-        bankEvent(createQuote(order(from, 100)).body.id, 'SETTLED').status == 404
-        bankEvent(moveMoney(from, newAccount(0), 100).body.id, 'SETTLED').status == 404
     }
 
     def "a received currency of #asked for a EUR account is #status"() {

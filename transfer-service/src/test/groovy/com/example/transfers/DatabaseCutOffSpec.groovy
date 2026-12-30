@@ -60,13 +60,13 @@ class DatabaseCutOffSpec extends ApiSpecification {
     def "a customer gets an answer, a locked row is free again, and the app works when the network is back"() {
         given:
         def from = newAccount(1000)
-        def quoted = quote(from, newAccount(0), 100).body.id
-
+        def to = newAccount(0)
+        def locked = createTransfer(quote(from, to, 100).body.id).body.id
         def seen = [:]
 
         when:
         database.inTransaction({ tx ->
-            app.sql('SELECT id FROM quotes WHERE id = ? FOR UPDATE').param(quoted).query(String).single()
+            app.sql('SELECT id FROM transfers WHERE id = ? FOR NO KEY UPDATE').param(locked).query(String).single()
             network.silent = true
             // Without a limit, the statement below ends only then, and the test fails instead of waiting forever.
             CompletableFuture.delayedExecutor(9, SECONDS).execute { network.silent = false }
@@ -76,7 +76,7 @@ class DatabaseCutOffSpec extends ApiSpecification {
                 seen.failedDuringTheCut = network.silent
                 seen.status = answer.get(3, SECONDS)
                 new PollingConditions(timeout: 2).eventually {
-                    assert jdbc.sql('SELECT id FROM quotes WHERE id = ? FOR UPDATE NOWAIT').param(quoted).query(String).single() == quoted
+                    assert jdbc.sql('SELECT id FROM transfers WHERE id = ? FOR NO KEY UPDATE NOWAIT').param(locked).query(String).single() == locked
                 }
                 seen.rowIsFree = network.silent
             } finally {
@@ -89,7 +89,7 @@ class DatabaseCutOffSpec extends ApiSpecification {
         seen == [failedDuringTheCut: true, status: 500, rowIsFree: true]
 
         and:
-        createTransfer(quoted).status == 201
-        balances(from) == [899, 899]
+        createTransfer(quote(from, to, 100).body.id).status == 201
+        balances(from) == [798, 798]
     }
 }

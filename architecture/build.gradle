@@ -15,7 +15,13 @@ dependencies {
     testImplementation project(':jobs')
     testImplementation project(':retries')
     testImplementation project(':cache')
+    testImplementation project(':circuit-breaker')
+    testImplementation project(':bank-client')
+    testImplementation project(':bank-payment')
+    testImplementation project(':bank-proxy')
+    testImplementation project(':fictional-bank-proxy')
     testImplementation libs.archunit
+    testImplementation libs.pmd.java
 }
 
 // The rules run once for each base package. Each run names some classes that it must find, so it cannot pass on nothing.
@@ -23,6 +29,8 @@ test {
     systemProperty 'architecture.basePackage', basePackage
     systemProperty 'architecture.expectedClasses',
             'models.transfer.Transfer,TransferServiceApplication,SchedulerApplication,ExchangeRatesApplication,config.Metrics'
+    // For RepeatedCodeSpec, which reads the source files of all modules.
+    inputs.files(rootProject.fileTree(rootDir) { include '*/src/main/java/**/*.java' })
 }
 
 def checkRules = { String name, String app, String rootPackage, String expectedClasses ->
@@ -32,6 +40,7 @@ def checkRules = { String name, String app, String rootPackage, String expectedC
         testClassesDirs = sourceSets.test.output.classesDirs
         classpath = sourceSets.test.runtimeClasspath
         useJUnitPlatform()
+        exclude '**/RepeatedCodeSpec*'
         systemProperty 'architecture.basePackage', rootPackage
         systemProperty 'architecture.expectedClasses', expectedClasses
     }
@@ -39,5 +48,8 @@ def checkRules = { String name, String app, String rootPackage, String expectedC
 checkRules('ledgerTest', 'ledger-service', ledgerPackage, 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest')
 checkRules('ledgerReaderTest', 'ledger-reader', ledgerReaderPackage, 'LedgerReaderApplication,services.ledger.LedgerService,models.ledger.LedgerEntry')
 checkRules('ledgerClientTest', 'ledger-client', ledgerClientPackage, 'clients.LedgerClient,config.LedgerClientConfig,models.ledger.LedgerRequest')
+checkRules('bankClientTest', 'bank-client', bankClientPackage, 'clients.BankProxyClient,config.BankProxyClientConfig,models.payment.PaymentAnswer')
+checkRules('bankProxyTest', 'bank-proxy', bankProxyPackage, 'config.BankProxyConfig,services.payment.PaymentService,models.payment.Payment')
+checkRules('fictionalBankProxyTest', 'fictional-bank-proxy', fictionalBankProxyPackage, 'FictionalBankProxyApplication,clients.FictionalBankMapper')
 
-tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest' }
+tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest', 'bankClientTest', 'bankProxyTest', 'fictionalBankProxyTest' }

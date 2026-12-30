@@ -17,20 +17,20 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 | 2 | Nobody writes in the ledger | the sum of `ledger.writer.active` is 0 or missing for 1 minute | [The writer](#the-writer) |
 | 3 | The ledger does not answer | from `transfer-service`, for `Record`: `no_answer` and `breaker_open` of `ledger.calls` are over 5% in 5 minutes, and at least 10 | [The writer](#the-writer) |
 | 4 | Customers get errors | `http.server.requests` with a status from 500 on are over 5% in 5 minutes, and at least 10 | [An app](#an-app) |
-| 5 | Money waits | the highest `transfer.requests.overdue` is above 0. Or the highest `transfer.requests.oldest.age` is over 12 minutes. Or one of them is missing or no number for 5 minutes | [Money that waits](#money-that-waits) |
+| 5 | Money waits | the highest `transfer.requests.overdue` is above 0. Or the highest `transfer.requests.oldest.age` of a request to the ledger is over 12 minutes: every `request` but `SEND_TO_BANK` and `RESULT`. Or one of them is missing or no number for 5 minutes | [Money that waits](#money-that-waits) |
 | 6 | Something else changed a balance | `ledger.batch.failures` with `balance_changed` grew | [A changed balance](#a-changed-balance) |
 | 7 | PostgreSQL | it does not answer for 1 minute, a commit waits for the standby for 30 seconds, or a disk is over 80% full | [PostgreSQL](#postgresql) |
-| 8 | Debezium does not read | its slot is not there, `lost` or not `active` for 2 minutes. Or `confirmed_flush_lsn` stands still for 5 minutes. Or `safe_wal_size` is under half of the limit. Or the table is not in the publication | [Debezium](#debezium) |
-| 9 | `transfer-consumer` does not read | the sum of `kafka.consumer.coordinator.assigned.partitions` is under 18, or missing, for 5 minutes. 18 is 3 topics with 6 partitions each. Or Kafka does not answer for 2 minutes | [Kafka](#kafka) |
+| 8 | Debezium does not read | for the one of `transfers`, and for the one of each bank: its slot is not there, `lost` or not `active` for 2 minutes. Or `confirmed_flush_lsn` stands still for 5 minutes. Or `safe_wal_size` is under half of the limit. Or the table is not in the publication | [Debezium](#debezium) |
+| 9 | `transfer-consumer` does not read | the sum of `kafka.consumer.coordinator.assigned.partitions` is under 54, or missing, for 5 minutes. 54 is 9 topics with 6 partitions each: the one of the transfers and one for each bank, and for each of these 2 more for the retries. Or Kafka does not answer for 2 minutes | [Kafka](#kafka) |
 | 10 | The rates are old | the lowest `exchange.rates.age` of all instances is over 5 minutes, or missing for 5 minutes | [The rates](#the-rates) |
 | 11 | A scheduled payment is late | the highest `transfers.oldest.age` with `due` is over 1 hour, or it is missing or no number for 5 minutes | [Scheduled payments](#scheduled-payments) |
-| 12 | The alerts themselves | a test alert that is always on stops arriving. Something outside of the monitoring has to look at it | Repair the monitoring. Until then nobody hears of anything |
+| 12 | A bank does not answer | the highest `bank.breaker.open` of its proxy is 1 for 5 minutes. Or the highest `bank.payments.oldest.age` is over 30 minutes, or missing or no number for 5 minutes. Or `bank.payments.overdue` or `bank.answers.rejected` grew | [A bank](#a-bank) |
+| 13 | The alerts themselves | a test alert that is always on stops arriving. Something outside of the monitoring has to look at it | Repair the monitoring. Until then nobody hears of anything |
 
 ## Next working day
 
 | Alert | When |
 |---|---|
-| A bank says nothing | the highest `transfers.oldest.age` with `at_bank` is over 1 day. It is missing or no number together with the one of 11, which calls somebody. It counts from the payment date, or from the end of the quote when that is later. So look first whether we sent it late, and then ask the bank |
 | Two writers | the sum of `ledger.writer.active` is over 1 for 5 minutes |
 | An error in a log | `logback.events` with the level `error` grew in 10 minutes, and none of the alerts above is on. An `ERROR` always means that a person has to look |
 | Redis is down | `job.turns` with `redis-down` grew by 3 in 5 minutes, or `job.lease.renewal.failures` or `exchange.rates.invalidation.failures` grew |
@@ -45,18 +45,20 @@ One fault can set off several alerts. While the one on the left is on, the ones 
 
 | This one is on | These stay quiet |
 |---|---|
-| 7, because PostgreSQL does not answer | 2 to 5, 8 to 11 |
+| 7, because PostgreSQL does not answer | 2 to 5, 8 to 12 |
 | 7, because a commit waits for the standby | 2 to 5 |
 | 2, nobody writes | 3 |
 | 9, because Kafka does not answer | 8, and the partitions in 9 |
 | 8 or 9 | 5 |
 | 1, for `scheduler` | what is missing in 5 and 11 |
+| 1, for the proxy of a bank | what is missing in 12, and `SEND_TO_BANK` and `RESULT` in 5 |
+| 12 | `SEND_TO_BANK` and `RESULT` in 5 |
 
 `ledger.breaker.open` is no alert. A breaker closes only when somebody calls, so at night it can stay open long after the ledger is back.
 
 ## What PostgreSQL has to be asked
 
-No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that alerts 1 to 5, 9, "Redis is down", "An error in a log" and the slot of 8 go off, and that none of the metrics sets one off when nothing is broken. It does not check the others.
+No app can say this, so the monitoring of the database asks. Each query gives a row when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that alerts 1 to 5, 9, 12, "Redis is down", "An error in a log" and the slot of 8 go off, and that none of the metrics sets one off when nothing is broken. It does not check the others.
 
 Alert 7, in the database server of each app: commits that wait for the standby.
 
@@ -64,7 +66,7 @@ Alert 7, in the database server of each app: commits that wait for the standby.
 SELECT pid, now() - query_start AS waits FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND now() - query_start > INTERVAL '30 seconds';
 ```
 
-Alert 8, in the database `transfers`: [debezium/alert.sql](debezium/alert.sql).
+Alert 8, in the database `transfers` and in the one of each bank: [debezium/alert.sql](debezium/alert.sql).
 
 `confirmed_flush_lsn` and `safe_wal_size` are in `pg_replication_slots` too. The first moves at least every 10 seconds, also without payments.
 
@@ -83,7 +85,7 @@ No repair can pay twice: every request has an id, and the ledger does each one o
 
 1. Read the end of its log. An app that cannot start says why there.
 2. Start it again. Each app can run beside another instance of itself.
-3. When it stops again, look at what it needs: PostgreSQL for all, Kafka for `transfer-consumer`, the ledger for `transfer-service`. Then go back to the version before.
+3. When it stops again, look at what it needs: PostgreSQL for all, Kafka for `transfer-consumer`, the ledger for `transfer-service`, the settings of its bank for a proxy. Then go back to the version before.
 
 ### The writer
 
@@ -105,7 +107,8 @@ No repair can pay twice: every request has an id, and the ledger does each one o
    SELECT id, status, waiting_for, waiting_since FROM transfers WHERE waiting_for IS NOT NULL ORDER BY waiting_since LIMIT 20;
    ```
 
-3. Search the logs for each id, as `transfer_id`. An `ERROR` says what the ledger has against it. Never change the row by hand: the ledger may have the money already.
+3. Search the logs for each id, as `transfer_id`. An `ERROR` says what the ledger or the bank has against it. Never change the row by hand: the ledger may have moved the money already, or the bank may have paid.
+4. With `SEND_TO_BANK` or `RESULT` they wait for [a bank](#a-bank).
 
 ### A changed balance
 
@@ -154,8 +157,23 @@ At 10 minutes, quotes between two currencies stop. Transfers in one currency go 
 1. Look whether `scheduler` runs.
 2. Search its log for "was not sent". Without a rate for the day, the payment waits for one: see [the rates](#the-rates).
 
+### A bank
+
+The money of the customer comes back only when the bank or its proxy says that nothing was paid. So nobody loses money while the bank is away, and nobody is paid twice.
+
+1. When `bank.breaker.open` is 1, the proxy cannot reach the bank, or gets no answer that it understands. Look whether the bank has an outage. Then look at the address, the key and the network of the proxy.
+   A payment that waited 10 minutes is not sent any more. The proxy asks the bank about it once the bank is back, and cancels it when the bank does not have it.
+2. Find the payments that are left, in the database of the bank:
+
+   ```sql
+   SELECT id, status, sends, first_sent_at, last_sent_at, next_call, next_call_at FROM payments WHERE next_call IS NOT NULL ORDER BY created_at LIMIT 20;
+   ```
+
+3. Search the log of the proxy for each id, as `payment_id`. Then ask the bank what became of it. Never send it again by hand, and never change the row.
+4. When `bank.answers.rejected` grew, the `ERROR` in the log says what the bank said and what we have. Nothing was changed. Ask the bank which of the two is right.
+
 ## What no alert sees
 
-- **A payment that a bank holds for less than a day.** The proxy of a bank will ask the bank by itself.
+- **A payment that a bank holds for less than 30 minutes.** The proxy asks the bank by itself.
 - **A rate that the provider stopped changing.** The age is as old as the provider says that its rates are.
 - **A currency pair that the provider leaves out.** Quotes for it stop, and all others go on.

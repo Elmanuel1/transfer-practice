@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed kafka_lost kafka_denied debezium_killed redis_killed database_killed
-    transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update)
+    transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update
+    bank_proxy_killed bank_slow bank_down bank_messages_lost)
 
 if [ "${1:-}" = list ]; then
     printf '%s\n' "${FAULTS[@]}" | jq -cnR '[inputs]'
@@ -36,6 +37,9 @@ METRICS=(--management.otlp.metrics.export.url=http://127.0.0.1:4318/v1/metrics -
 containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY" "$COLLECTOR")
 # shellcheck source=debezium/common.sh
 source debezium/common.sh
+# shellcheck source=load/bank_proxy.sh
+source load/bank_proxy.sh
+containers+=("$BANK_DEBEZIUM")
 
 # New transfers in a second, how long they are asked for, and how long the fault lasts.
 NORMAL_RATE=20
@@ -79,13 +83,15 @@ start_app() { # <app>
         transfer-service) settings+=("--server.port=$API_PORT") ;;
         transfer-consumer) settings+=(--retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 "--transfer-consumer.retry-delays=2s,5s"
             --manual-confirm.take-money-limit=5m) ;;
-        scheduler) settings+=(--transfers.send-due-every=5s --manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m) ;;
+        scheduler) settings+=(--transfers.send-due-every=5s --manual-confirm.every=5s --manual-confirm.after=15s --manual-confirm.take-money-limit=5m
+            --bank-payment.every=5s --bank-payment.after=15s) ;;
     esac
     starts=$((starts + 1))
     local log=$OUT/$1-$starts.log
     SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/transfers" SPRING_DATASOURCE_USERNAME=postgres \
         SPRING_DATA_REDIS_URL=redis://127.0.0.1:56379 SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:59092 \
         LEDGER_CLIENT_WRITER_TARGET=dns:///ledger-service:19090 LEDGER_CLIENT_READER_TARGET=dns:///ledger-reader:19091 \
+        BANK_CLIENT_PARTNER_TARGET=static://127.0.0.1:9095 BANK_CLIENT_NORTH_TARGET=static://127.0.0.1:1 \
         java -Xmx384m "-Djdk.net.hosts.file=$HOSTS" -jar "$(ls "$JARS/$1/build/libs/$1"-*[0-9].jar)" "${settings[@]}" > "$log" 2>&1 &
     pids[$1]=$!
     until_true grep -q 'Started .*Application in' "$log"
@@ -100,17 +106,11 @@ stop_app() { # <app, or port of an app of the ledger>
     wait "${pids[$1]}" || true
 }
 
-# A bank tells of each payment that it has. It tells everything twice, at the same moment, and again until we have it.
-run_the_bank() {
-    # Its calls fail while the database or transfer-service is down, and when there is nothing to tell.
-    set +e
+# The payment date comes again and again, for the payments that a customer made in the meantime.
+bring_the_payment_day() {
     while true; do
-        [ "$FAULT" != payment_day ] || transfers < load/payment_day.sql 2> /dev/null
-        # Once the other instance runs, the first one can stop at any time.
-        port=$API_PORT
-        ! curl --silent --output /dev/null "http://127.0.0.1:$OTHER_API_PORT" || port=$OTHER_API_PORT
-        transfers -v api_port="$port" < load/bank_events.sql > "$OUT/bank.curl" 2> /dev/null
-        curl --silent --parallel --config "$OUT/bank.curl" 2> /dev/null
+        # It fails while the database is down.
+        transfers < load/payment_day.sql 2> /dev/null || true
         sleep 1
     done
 }
@@ -138,13 +138,13 @@ change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --boots
 # Kafka refuses transfer-consumer to read, as after a mistake with its rights. Debezium only writes, so it goes on.
 REFUSE_TO_READ=(--deny-principal User:ANONYMOUS --operation Read)
 
-# The version that this one takes the place of: what main has, or on main what it had before.
+# The version that this one takes the place of: what the branch below has, which is main without BASE. On main, what it had before.
 build_the_version_before() {
-    before=$(git merge-base HEAD origin/main)
+    before=$(git merge-base HEAD "${BASE:-origin/main}")
     [ "$before" != "$(git rev-parse HEAD)" ] || before=$(git rev-parse HEAD^1)
     mkdir "$OUT/before"
     git archive "$before" | tar -x -C "$OUT/before"
-    local tasks=("${APPS[@]/#/:}")
+    local tasks=("${APPS[@]/#/:}" :fictional-bank-proxy)
     (cd "$OUT/before" && ./gradlew --quiet "${tasks[@]/%/:bootJar}")
 }
 # The new instance of each app runs beside the old one.
@@ -160,6 +160,9 @@ stop_the_version_before() {
     for app in "${APPS_OF_TRANSFERS[@]}"; do stop_app "old-$app"; done
     stop_app 9091
     stop_app 9090
+    # The last one, because it refuses a call that does not name its bank.
+    stop_app fictional-bank-proxy
+    start_the_proxy
 }
 
 # An app saved it there, so the apps use this Redis.
@@ -186,6 +189,10 @@ break_it() {
         network_cut) cut_the_network ;;
         payment_day) kill_app scheduler ;;
         update) start_this_version ;;
+        bank_proxy_killed) kill_app fictional-bank-proxy ;;
+        bank_slow) slow_the_bank_down ;;
+        bank_down) close_the_way_to bank ;;
+        bank_messages_lost) close_the_way_to webhook ;;
     esac > /dev/null
 }
 
@@ -197,7 +204,7 @@ repair_it() {
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
         # transfer-consumer makes the topics when it starts, and Debezium stops without them.
-        kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium ;;
+        kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium && start_the_debezium_of_the_bank ;;
         kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker start "$DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
@@ -209,22 +216,27 @@ repair_it() {
         network_cut) repair_the_network ;;
         payment_day) start_app scheduler ;;
         update) stop_the_version_before ;;
+        bank_proxy_killed) start_the_proxy ;;
+        bank_slow) speed_the_bank_up ;;
+        bank_down) open_the_way_to bank ;;
+        bank_messages_lost) open_the_way_to webhook ;;
     esac > /dev/null
 }
 
 # A fault that changes nothing proves nothing.
 check_that_it_is_noticed() {
     case $FAULT in
-        ledger_killed | answers_late | kafka_killed | kafka_lost | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late)
+        ledger_killed | answers_late | kafka_killed | kafka_lost | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
         redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
         ledger_frozen) grep -q 'This instance is the writer' "$OUT/ledger-service-$OTHER_LEDGER_PORT.log" || fail 'the other instance is not the writer' ;;
         payment_day) is_true_of_transfers "SELECT count(*) > 20 FROM transfers JOIN quotes ON quotes.id = transfers.quote_id
             WHERE status = 'SCHEDULED' AND waiting_for IS NULL AND payment_date <= (now() AT TIME ZONE 'UTC')::DATE" || fail 'no payment is due' ;;
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
+        bank_messages_lost) no_message_arrives || fail 'a message of the bank arrived' ;;
     esac
     # What nobody but the database can say.
-    wrong=$(transfers < debezium/alert.sql) || [ "$FAULT" = database_killed ] || fail 'the check of Debezium did not run'
+    wrong=$(transfers < debezium/alert.sql && bank_database < debezium/alert.sql) || [ "$FAULT" = database_killed ] || fail 'the check of Debezium did not run'
     case $FAULT in
         debezium_killed) [ "$wrong" = 'the slot' ] || fail 'nobody hears that Debezium is down' ;;
         none | update) [ -z "$wrong" ] || fail "Debezium does not read, because of $wrong" ;;
@@ -250,7 +262,7 @@ check_the_alerts() {
     { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
     # The metrics must arrive, or an alert about silence proves nothing.
     local unheard
-    unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]}', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
+    unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]} fictional-bank-proxy', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
     [ -z "$unheard" ] || fail "no metrics before the fault from: $unheard"
     local expected=() can_be_silent=''
     case $FAULT in
@@ -268,6 +280,8 @@ check_the_alerts() {
         transfer_consumer_killed) expected=('silent: transfer-consumer' 'transfer-consumer does not read' 'money waits') ;;
         confirmed_late) expected=('silent: transfer-consumer' 'silent: scheduler') ;;
         payment_day) expected=('silent: scheduler') ;;
+        bank_proxy_killed) expected=('silent: fictional-bank-proxy') ;;
+        bank_slow | bank_down) expected=('a bank does not answer') ;;
     esac
     for alert in "${expected[@]}"; do grep -qxF "$alert" "$OUT/alerts.txt" || fail "this alert did not go off: $alert"; done
     ! grep '^silent: ' "$OUT/alerts.txt" | grep -vxF -e "$can_be_silent" "${expected[@]/#/--regexp=}" || fail 'an app that nobody stopped sent no metrics'
@@ -283,20 +297,36 @@ errors() { # <when the first calls are over, in milliseconds> <log...>
     awk -v warm="$(date -d "@$(($1 / 1000))" +%FT%T)" '/ ERROR / && !($1 < warm && /DeadLetterPublishingRecovererFactory.* won.t be retried/) {
         print FILENAME ": " $0; found = 1 } END { exit !found }' "${@:2}"
 }
+# What the transfer side and the proxy have saved about them, and every line of a log that names them.
+show_unfinished_transfers() {
+    local ids
+    ids=$(transfers -c "SELECT transfers.id FROM transfers JOIN quotes ON quotes.id = transfers.quote_id WHERE $UNFINISHED ORDER BY waiting_since NULLS FIRST LIMIT 5")
+    for id in $ids; do
+        echo "==> unfinished transfer $id <=="
+        transfers -c "SELECT to_jsonb(transfers) FROM transfers WHERE id = '$id'"
+        bank_database -c "SELECT status, reason_code, sends, last_sent_at, next_call, next_call_at, claimed_until FROM payments WHERE id = '$id'"
+        bank_database -c "SELECT to_jsonb(cancellation_requests) FROM cancellation_requests WHERE payment_id = '$id'"
+        bank_database -c "SELECT to_jsonb(returns) FROM returns WHERE payment_id = '$id'"
+        grep -h "$id" "$OUT"/*.log | sort
+    done
+}
 until_recovered() {
     local end=$((SECONDS + RECOVERY_SECONDS))
     until everything_from_before_is_done "$repaired" 2> /dev/null; do
-        [ "$SECONDS" -lt "$end" ] || fail "transfers are not done $RECOVERY_SECONDS seconds after the repair"
+        if [ "$SECONDS" -ge "$end" ]; then
+            show_unfinished_transfers || true
+            fail "transfers are not done $RECOVERY_SECONDS seconds after the repair"
+        fi
         sleep 0.5
     done
     recovered=$(now)
 }
 
-wrong_transfers() { transfers -v too_late="$([ "$FAULT" = confirmed_late ] && echo true || echo false)" -v old_version="$([ "$FAULT" = update ] && echo true || echo false)"; }
+wrong_transfers() { transfers -v too_late="$([ "$FAULT" = confirmed_late ] && echo true || echo false)"; }
 
 APPS_OF_TRANSFERS=(exchange-rates transfer-consumer scheduler transfer-service)
 APPS=(ledger-service ledger-reader "${APPS_OF_TRANSFERS[@]}")
-build "${APPS[@]}"
+build "${APPS[@]}" fictional-bank-proxy
 if [ "$FAULT" = update ]; then
     build_the_version_before
     JARS=$OUT/before
@@ -308,6 +338,7 @@ start_the_database -c wal_level=logical
 sql -c 'CREATE DATABASE transfers'
 docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
 transfers < load/faults_setup.sql
+make_the_bank_database
 if [ "$FAULT" = kafka_denied ]; then
     start_kafka -e KAFKA_AUTHORIZER_CLASS_NAME=org.apache.kafka.metadata.authorizer.StandardAuthorizer -e KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND=true
     # With one rule for a topic, Kafka refuses all that no rule allows.
@@ -339,10 +370,15 @@ until_true is_true_of_transfers 'SELECT count(*) > 0 FROM exchange_rates'
 start_app transfer-consumer
 start_debezium
 until_true slot_is_used
+start_the_debezium_of_the_bank
+start_the_fictional_bank
+start_the_proxy
 start_app scheduler
 start_app transfer-service
-run_the_bank &
-pids[bank]=$!
+if [ "$FAULT" = payment_day ]; then
+    bring_the_payment_day &
+    pids[payment_day]=$!
+fi
 
 docker run --rm --name "$CLIENTS" --network host --memory 3g --user "$(id -u)" -v "$PWD/load:/load:ro" -v "$OUT:/out" \
     -e RATE="$RATE" -e DURATION="$DURATION" -e API_PORTS="$API_PORT $OTHER_API_PORT" -e LATER="$([ "$FAULT" = payment_day ] && echo true)" "$K6" run --quiet --log-format raw --console-output /out/told.tsv /load/customers.js \
@@ -362,7 +398,8 @@ check_the_frozen_one
 
 wait "$customers" || fail 'k6 failed, or it could not ask at the fixed rate'
 until_true is_true_of_transfers "$EVERY_TRANSFER_IS_DONE"
-kill "${pids[bank]}"
+[ "$FAULT" != payment_day ] || kill "${pids[payment_day]}"
+check_the_payments_at_the_bank
 transfers -c 'COPY told FROM STDIN' < "$OUT/told.tsv"
 sql -c 'COPY (SELECT client_id, from_account_id, to_account_id, amount, currency FROM ledger_transactions) TO STDOUT' > "$OUT/ledger.tsv"
 transfers -c 'COPY in_ledger FROM STDIN' < "$OUT/ledger.tsv"
@@ -415,4 +452,4 @@ if [ "$FAULT" = none ]; then
     finds 'a payment that was rejected too late without a reason to' \
         "UPDATE transfers SET status = 'REJECTED', reason_code = 'AB03' WHERE id = $(one settled)"
 fi
-echo "$FAULT: every transfer has the right end, and the ledger moved its money once."
+echo "$FAULT: every transfer has the right end, the ledger moved its money once, and the bank got no payment twice."

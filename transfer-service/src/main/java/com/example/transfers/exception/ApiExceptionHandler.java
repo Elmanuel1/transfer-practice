@@ -46,21 +46,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, exception);
     }
 
-    // A person must look at it.
-    @ExceptionHandler
-    ProblemDetail bankDisagrees(BankEventRefusedException exception) {
-        log.atError().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());
-        return problem(HttpStatus.CONFLICT, exception);
-    }
-
-    // The bank sends the event again, and then it counts.
-    @ExceptionHandler
-    ProblemDetail bankIsTooEarly(BankEventTooEarlyException exception) {
-        log.atWarn().addKeyValue("transfer_id", exception.getTransferId()).log("Refused a bank event: {}", exception.getMessage());
-        return problem(HttpStatus.CONFLICT, exception);
-    }
-
-    @ExceptionHandler({QuoteExpiredException.class, RequestInProgressException.class})
+    @ExceptionHandler({QuoteExpiredException.class, RequestInProgressException.class, TransferFinishedException.class})
     ProblemDetail conflict(RuntimeException exception) {
         return problem(HttpStatus.CONFLICT, exception);
     }

@@ -1,0 +1,41 @@
+// The proxy of the fictional banks. It adds to the library how these banks talk, and nothing else. An app for a real bank looks the same.
+
+plugins {
+    id 'org.springframework.boot'
+    id 'java-test-fixtures'
+}
+
+dependencies {
+    implementation project(':bank-proxy')
+    // The currencies.
+    implementation project(':ledger-model')
+    implementation libs.spring.boot.starter
+    implementation libs.spring.boot.starter.jackson
+    implementation libs.spring.boot.starter.validation
+    // The headers of a message.
+    implementation libs.spring.web
+
+    // The bank itself, for the tests.
+    testFixturesImplementation platform(libs.spring.boot.dependencies)
+    testFixturesImplementation libs.groovy
+    testFixturesImplementation libs.groovy.json
+
+    testImplementation project(':bank-api')
+    testImplementation project(':database')
+    testImplementation project(':metrics')
+    testImplementation testFixtures(project(':bank-proxy'))
+    testImplementation testFixtures(project(':database'))
+    testImplementation libs.spock.spring
+    testImplementation libs.spring.boot.starter.grpc.server.test
+    testImplementation libs.spring.boot.starter.jdbc.test
+}
+
+tasks.register('bank', Sync) {
+    description = 'Puts the fictional bank and its libraries in build/bank, so the fault test can run it.'
+    from tasks.named('testFixturesJar'), configurations.testFixturesRuntimeClasspath
+    into layout.buildDirectory.dir('bank')
+}
+
+bootRun {
+    workingDir = rootDir
+}

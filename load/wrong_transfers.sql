@@ -1,6 +1,5 @@
 -- Each row is a problem: a transfer without its right end, money that the ledger moved for it and should not have, or the other way
 -- round, and a customer who was told something else. With too_late, a payment that was confirmed too late may be rejected.
--- With old_version, a customer may be told PENDING, as the version before IN_PROGRESS does.
 WITH transfer AS (
     SELECT transfers.id, quote_id, transfers.status, transfers.reason_code, transfers.waiting_for, quotes.message AS kind,
            quotes.account_id AS sender, quotes.receiver_account_id AS receiver,
@@ -13,15 +12,15 @@ WITH transfer AS (
            CASE to_account WHEN 'SENDER' THEN sender WHEN 'RECEIVER' THEN receiver ELSE to_account END AS to_account_id,
            amount, currency
     FROM transfer
-    -- When it was rejected too late, all of its money came back, or none was taken.
-    JOIN movements ON movements.kind = CASE WHEN rejected_too_late THEN 'rejected' ELSE transfer.kind END
+    -- When it was cancelled, all of its money came back. When it was rejected too late, that too, or none was taken.
+    JOIN movements ON movements.kind = CASE WHEN rejected_too_late OR transfer.status = 'CANCELLED' THEN 'rejected' ELSE transfer.kind END
     WHERE NOT rejected_too_late OR EXISTS (SELECT FROM in_ledger WHERE client_id = transfer.id)
 )
 SELECT 'wrong end' AS problem, kind, transfer.id, transfer.status, transfer.reason_code
 FROM transfer
-JOIN ends USING (kind)
 WHERE waiting_for IS NOT NULL
-   OR (NOT rejected_too_late AND (transfer.status, transfer.reason_code) IS DISTINCT FROM (ends.status, ends.reason_code))
+   OR (NOT rejected_too_late AND NOT EXISTS (
+       SELECT FROM ends WHERE (ends.kind, ends.status, ends.reason_code) IS NOT DISTINCT FROM (transfer.kind, transfer.status, transfer.reason_code)))
 UNION ALL
 SELECT 'not in the ledger', NULL, client_id, to_account_id, amount::TEXT
 FROM (SELECT * FROM expected EXCEPT ALL SELECT * FROM in_ledger) AS missing
@@ -40,7 +39,7 @@ WHERE (CASE told.status
            WHEN 'TOO_EXPENSIVE' THEN transfer.reason_code = 'AM04'
            ELSE told.transfer_id = transfer.id
                 AND (told.status IN ('IN_PROGRESS', transfer.status) OR (told.status, transfer.status) = ('SETTLED', 'RETURNED')
-                     OR (told.status = 'SCHEDULED' AND starts_with(told.kind, 'later_')) OR (:old_version AND told.status = 'PENDING'))
+                     OR (told.status = 'SCHEDULED' AND starts_with(told.kind, 'later_')))
        END) IS NOT TRUE
    OR told.kind IS DISTINCT FROM quotes.message
 UNION ALL

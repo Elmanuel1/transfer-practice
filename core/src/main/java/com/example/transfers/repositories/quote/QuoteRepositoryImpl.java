@@ -1,6 +1,5 @@
 package com.example.transfers.repositories.quote;
 
-import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.QuoteNotFoundException;
 import com.example.transfers.exception.RequestInProgressException;
 import com.example.transfers.models.quote.Quote;
@@ -23,18 +22,16 @@ class QuoteRepositoryImpl implements QuoteRepository {
             FROM quotes
             """;
 
-    private static final String SELECT_BY_ID = SELECT + "WHERE id = :id";
-
     private final JdbcClient jdbc;
 
     @Override
     public Quote findById(String id) {
-        return findOne(SELECT_BY_ID, id);
-    }
-
-    @Override
-    public Quote findByIdForUpdate(DbTransaction tx, String id) {
-        return findOne(SELECT_BY_ID + " FOR UPDATE", id);
+        return jdbc.sql(SELECT + "WHERE id = :id")
+                .param("id", id)
+                .query(QuoteRow.class)
+                .optional()
+                .map(QuoteRow::toQuote)
+                .orElseThrow(() -> new QuoteNotFoundException(id));
     }
 
     @Override
@@ -67,14 +64,5 @@ class QuoteRepositoryImpl implements QuoteRepository {
             // A copy was saved after the caller looked for the key. When this one is sent again, the look finds it.
             throw new RequestInProgressException(quote.idempotencyKey(), exception);
         }
-    }
-
-    private Quote findOne(String sql, String id) {
-        return jdbc.sql(sql)
-                .param("id", id)
-                .query(QuoteRow.class)
-                .optional()
-                .map(QuoteRow::toQuote)
-                .orElseThrow(() -> new QuoteNotFoundException(id));
     }
 }

@@ -15,20 +15,20 @@ SELECT DISTINCT ON (at / 5000, instance, tags) at, value FROM during
 WHERE name = 'kafka.consumer.coordinator.assigned.partitions'
 ORDER BY at / 5000, instance, tags, at DESC;
 
--- The longest time without a sample, for each app, for the writer of the ledger, and for all 18 partitions together. An app can be
+-- The longest time without a sample, for each app, for the writer of the ledger, and for all 54 partitions together. An app can be
 -- silent already when the time begins.
 CREATE TEMP VIEW silence AS
 SELECT who, max(next_at - at) AS ms
 FROM (SELECT who, at, lead(at, 1, :repaired::BIGINT) OVER (PARTITION BY who ORDER BY at) AS next_at
       FROM (SELECT app AS who, at FROM during
             UNION ALL SELECT 'the writer', at FROM during WHERE name = 'ledger.writer.active' AND value = 1
-            UNION ALL SELECT 'the partitions', min(at) FROM partitions GROUP BY at / 5000 HAVING sum(value) >= 18
+            UNION ALL SELECT 'the partitions', min(at) FROM partitions GROUP BY at / 5000 HAVING sum(value) >= 54
             UNION ALL SELECT DISTINCT app, :broken::BIGINT FROM samples
             UNION ALL SELECT unnest(ARRAY['the writer', 'the partitions']), :broken::BIGINT) AS sent) AS gaps
 GROUP BY who;
 
 SELECT 'silent: ' || app
-FROM unnest(ARRAY['ledger-service', 'ledger-reader', 'exchange-rates', 'transfer-service', 'transfer-consumer', 'scheduler']) AS app
+FROM unnest(ARRAY['ledger-service', 'ledger-reader', 'exchange-rates', 'transfer-service', 'transfer-consumer', 'scheduler', 'fictional-bank-proxy']) AS app
 LEFT JOIN silence ON who = app
 WHERE ms IS NULL OR ms > 12000
 UNION ALL
@@ -43,7 +43,10 @@ WHERE name = 'http.server.requests'
 HAVING sum(grew) FILTER (WHERE tags ->> 'status' LIKE '5%') >= greatest(10, 0.05 * sum(grew))
 UNION ALL
 -- PostgreSQL takes NaN for more than every number.
-SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 10 AND value <> 'NaN')
+SELECT 'money waits' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND tags ->> 'request' NOT IN ('SEND_TO_BANK', 'RESULT')
+    AND value > 10 AND value <> 'NaN')
+UNION ALL
+SELECT 'a bank does not answer' WHERE EXISTS (SELECT FROM during WHERE name = 'bank.breaker.open' AND value = 1)
 UNION ALL
 SELECT 'the scheduler cannot read' WHERE EXISTS (SELECT FROM during WHERE name = 'transfer.requests.oldest.age' AND value = 'NaN')
 UNION ALL

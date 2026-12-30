@@ -7,9 +7,9 @@ import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
+import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -18,14 +18,14 @@ import java.util.function.Supplier;
 public class CircuitBreakerLedgerClient implements LedgerClient {
 
     private final LedgerClient ledger;
-    private final CircuitBreaker writer;
-    private final CircuitBreaker reader;
-    private final CircuitBreaker postedReader;
+    private final ServiceBreaker writer;
+    private final ServiceBreaker reader;
+    private final ServiceBreaker postedReader;
     private final LedgerCallCounter calls;
 
     /** Reading the posted balance is slower, so it has a breaker of its own. When that is open, the other reads go on. */
     public CircuitBreakerLedgerClient(
-            LedgerClient ledger, CircuitBreaker writer, CircuitBreaker reader, CircuitBreaker postedReader, Metrics metrics) {
+            LedgerClient ledger, ServiceBreaker writer, ServiceBreaker reader, ServiceBreaker postedReader, Metrics metrics) {
         this.ledger = ledger;
         this.writer = writer;
         this.reader = reader;
@@ -36,7 +36,7 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
     @Override
     public LedgerAnswer record(String transferId, LedgerRequest request) {
         try {
-            LedgerAnswer answer = call(writer, () -> ledger.record(transferId, request));
+            LedgerAnswer answer = writer.call(() -> ledger.record(transferId, request));
             calls.answered(LedgerCallCounter.RECORD, answer);
             return answer;
         } catch (CallNotPermittedException open) {
@@ -73,9 +73,9 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
         return read(LedgerCallCounter.FIND_ENTRIES, reader, () -> ledger.findEntries(accountId, beforeId));
     }
 
-    private <T> T read(String call, CircuitBreaker breaker, Supplier<T> read) {
+    private <T> T read(String call, ServiceBreaker breaker, Supplier<T> read) {
         try {
-            T found = call(breaker, read);
+            T found = breaker.call(read);
             calls.count(call, LedgerCallCounter.ANSWERED, 1);
             return found;
         } catch (CallNotPermittedException open) {
@@ -86,21 +86,6 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
             throw down;
         } catch (LedgerReadFailedException failed) {
             calls.count(call, LedgerCallCounter.ERROR, 1);
-            throw failed;
-        }
-    }
-
-    // The breaker's own executeSupplier forgets a call that ends with an Error of Java. It would wait forever for the result
-    // of such a test call, and never let another call through.
-    private static <T> T call(CircuitBreaker breaker, Supplier<T> call) {
-        breaker.acquirePermission();
-        long start = breaker.getCurrentTimestamp();
-        try {
-            T answer = call.get();
-            breaker.onResult(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), answer);
-            return answer;
-        } catch (RuntimeException | Error failed) {
-            breaker.onError(breaker.getCurrentTimestamp() - start, breaker.getTimestampUnit(), failed);
             throw failed;
         }
     }

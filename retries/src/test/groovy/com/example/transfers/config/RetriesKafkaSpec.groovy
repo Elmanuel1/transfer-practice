@@ -35,6 +35,8 @@ class RetriesKafkaSpec extends Specification {
 
     static final String TOPIC = 'requests'
     static final List<Duration> DELAYS = [Duration.ofSeconds(1), Duration.ofSeconds(3)]
+    static final String OTHER_TOPIC = 'results'
+    static final List<Duration> OTHER_DELAYS = [Duration.ofSeconds(2)]
     // When each transfer was tried, and how many of its first tries get no answer.
     static final Map<String, List<Instant>> TRIES = new ConcurrentHashMap<>()
     static final Map<String, Integer> FAILURES = new ConcurrentHashMap<>()
@@ -61,8 +63,9 @@ class RetriesKafkaSpec extends Specification {
 
     def "every topic is made with the partitions of the settings"() {
         expect:
-        def made = admin.describeTopics([TOPIC, "$TOPIC-retry-0".toString(), "$TOPIC-retry-1".toString()]).allTopicNames().get()
-        made.values()*.partitions()*.size() == [2, 2, 2]
+        def made = admin.describeTopics([TOPIC, "$TOPIC-retry-0", "$TOPIC-retry-1", OTHER_TOPIC, "$OTHER_TOPIC-retry-0"]*.toString()).allTopicNames().get()
+        made.values()*.partitions()*.size() == [2] * 5
+        !admin.listTopics().names().get().contains("$OTHER_TOPIC-retry-1".toString())
         !admin.listTopics().names().get().any { it.contains('dlt') }
     }
 
@@ -122,6 +125,22 @@ class RetriesKafkaSpec extends Specification {
 
         where:
         tries << [1, 2, 3]
+    }
+
+    def "a second handler reads its own topic, with its own delays"() {
+        given:
+        def before = exhausted('PAID')
+        def id = UUID.randomUUID().toString()
+        FAILURES[id] = 9
+        FAILS_WITH[id] = new IllegalStateException('no answer')
+
+        when:
+        producer.send(new ProducerRecord<>(OTHER_TOPIC, id, """{"id":"$id","status":"PAID"}""".toString())).get()
+        soon.eventually { assert exhausted('PAID') == before + 1 }
+
+        then:
+        TRIES[id].size() == 2
+        Duration.between(TRIES[id][0], TRIES[id][1]) >= OTHER_DELAYS[0]
     }
 
     def "a message that arrives twice is given to the app twice, which looks whether the request is done"() {
@@ -255,20 +274,32 @@ class RetriesKafkaSpec extends Specification {
 
         @Bean
         RequestHandler handler() {
-            new RequestHandler() {
-                String topic() { TOPIC }
+            new RecordingHandler(topic: TOPIC, requests: ['DELIVER'], delays: DELAYS)
+        }
 
-                Set<String> requests() { ['DELIVER'] }
+        @Bean
+        RequestHandler otherHandler() {
+            new RecordingHandler(topic: OTHER_TOPIC, requests: ['PAID'], delays: OTHER_DELAYS)
+        }
+    }
 
-                List<Duration> delays() { DELAYS }
+    static class RecordingHandler implements RequestHandler {
 
-                void handle(String id) {
-                    def tries = TRIES.computeIfAbsent(id) { new CopyOnWriteArrayList<Instant>() }
-                    tries << Instant.now()
-                    if (tries.size() <= FAILURES.getOrDefault(id, 0)) {
-                        throw FAILS_WITH[id]
-                    }
-                }
+        String topic
+        Set<String> requests
+        List<Duration> delays
+
+        String topic() { topic }
+
+        Set<String> requests() { requests }
+
+        List<Duration> delays() { delays }
+
+        void handle(String id, String request) {
+            def tries = TRIES.computeIfAbsent(id) { new CopyOnWriteArrayList<Instant>() }
+            tries << Instant.now()
+            if (tries.size() <= FAILURES.getOrDefault(id, 0)) {
+                throw FAILS_WITH[id]
             }
         }
     }
