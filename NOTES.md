@@ -306,7 +306,7 @@ payment that was not sent has no answer yet, as when the ledger does not answer.
 that asks what became of a request has none: it calls seldom, and has to see when the ledger is back. The settings are `ledger.client.breaker.*`.
 
 The proxy of a bank has the same breaker, with a wait of 15 seconds. It asks the breaker before it takes a payment from the database. So while the bank is down, no payment is saved as sent, and none is
-asked about: 300,000 open payments would only make a queue. A payment that has waited for 5 minutes by then is not sent any more. Once the bank is back, the proxy asks for its status, and when the bank
+asked about: 300,000 open payments would only make a queue. A payment that has waited for 10 minutes by then is not sent any more. Once the bank is back, the proxy asks for its status, and when the bank
 does not have it, the payment is `CANCELLED` with `BANK_UNAVAILABLE`. The settings are `bank-proxy.breaker.*` and `bank-proxy.stop-unsent-after`.
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
@@ -412,7 +412,7 @@ both sides agree: for every transfer that does not wait, the ledger moved exactl
 
 | Decision | Standard pattern, who uses it | We do | We leave out, and when it would matter | Sources |
 |---|---|---|---|---|
-| Two requests for one transfer at once | Lock the row before reading it (PostgreSQL docs) | Lock the quote or the transfer, then check and write. Balances have no row lock: one writer changes them | Retrying on version conflicts, better when one row has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) |
+| Two requests for one transfer at once | A unique key, and a lock on the row where a key cannot decide it (PostgreSQL docs) | The quote id is unique, so the second insert waits for the first and saves nothing. A change of a transfer locks its row, then checks and writes. Balances have no row lock: one writer changes them | Retrying on version conflicts, better when one row has many writers | [PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) |
 | Price before payment | The quote is a resource of its own, and the transfer names it (Wise, Airwallex) | A `quotes` table, and one transfer per quote | Several transfers from one quote, once a customer pays many people at one rate | [Wise](https://docs.wise.com/api-docs/api-reference/quote), [Airwallex](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer.md) |
 | Duplicate create | Client key, stored with the result; other parameters are an error (Stripe) | Account and key unique together, body compared with the stored quote, without what we filled in for its `omitted_fields` | A scope per calling service, once callers log in. Key expiry, once the table grows. Stripe v1 also replays failures; v2 retries them, and we follow v2 | [Stripe](https://docs.stripe.com/api/idempotent_requests) |
 | Duplicate message of a bank | Log the event id, skip logged ones (Stripe) | The proxy inserts the message id in the same transaction as its effect | An inbox and a worker, when the bank sends faster than we commit | [Stripe](https://docs.stripe.com/webhooks) |

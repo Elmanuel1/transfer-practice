@@ -13,9 +13,10 @@ public interface TransferRepository {
     /** Holds the row lock until the transaction ends, so two changes of one transfer run one after the other. */
     Transfer findByIdForUpdate(DbTransaction tx, String id);
 
-    Optional<Transfer> findByQuoteId(String quoteId);
+    Optional<Transfer> findByQuoteId(DbTransaction tx, String quoteId);
 
-    void insert(DbTransaction tx, Transfer transfer);
+    /** Saves nothing when the quote has a transfer, and waits while another transaction saves one. */
+    boolean insert(DbTransaction tx, Transfer transfer);
 
     /** Saves the state and the price that was used. The quote never changes. */
     void update(DbTransaction tx, Transfer transfer);

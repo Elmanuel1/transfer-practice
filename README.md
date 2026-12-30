@@ -129,7 +129,7 @@ their database, for its publication. PostgreSQL warns there while `wal_level` is
 
 | App | Read | Insert | Update |
 |---|---|---|---|
-| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `exchange_rates` | `quotes`, `transfers` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`), `quotes` (`id`) |
+| `transfer-service` | `users`, `accounts`, `quotes`, `transfers`, `exchange_rates` | `quotes`, `transfers` | `transfers` (`status`, `return_received`, `reason_code`, `exchange_rate`, `received_amount`, `waiting_for`, `waiting_since`, `cancellation`) |
 | `scheduler` | `quotes`, `transfers`, `exchange_rates` | none | the same as `transfer-service` |
 | `transfer-consumer` | `quotes`, `transfers`, `users`, `accounts` | none | the same as `transfer-service` |
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
@@ -143,7 +143,6 @@ their database, for its publication. PostgreSQL warns there while `wal_level` is
 begin with the same name and `-retry-`, and changes their settings and number of partitions. It reads as the consumer groups `transfer-consumer`,
 `transfer-consumer-retry-0` and `transfer-consumer-retry-1`.
 
-No app changes the id of a quote. PostgreSQL asks for the right to update a column before it lets a user lock the row.
 The tests of each app check that these permissions are enough, and `PermissionsSpec` that others are refused.
 
 A new table is closed to the apps until its permissions are given, after the migration that adds it. An app that uses the

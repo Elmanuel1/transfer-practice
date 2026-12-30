@@ -318,7 +318,7 @@ class WaitingTransferHandlerSpec extends Specification {
     private String waiting(Counterparty to = Samples.ADA, BigDecimal amount = 10, Closure<Transfer> make) {
         def id = UUID.randomUUID().toString()
         def quoteId = quotes.create(UUID.randomUUID().toString(), Samples.order('acc_1', amount, to), Instant.now()).id()
-        inTransaction { tx -> repository.insert(tx, make(id, quotes.findForUpdate(tx, quoteId))) }
+        inTransaction { tx -> repository.insert(tx, make(id, quotes.find(quoteId))) }
         id
     }
 

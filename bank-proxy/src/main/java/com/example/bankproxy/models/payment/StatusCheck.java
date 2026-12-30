@@ -45,7 +45,7 @@ public sealed interface StatusCheck {
         boolean lateEnough =
                 switch (asked.payment()) {
                     case StoppedPayment _ -> true;
-                    case Payment.InProgress payment -> !asked.claimedAt().isBefore(policy.trustedFrom(payment.count()));
+                    case Payment.InProgress payment -> !asked.claimedAt().isBefore(policy.notFoundCountsFrom(payment.count()));
                 };
         boolean sentOnce = asked.payment() instanceof Payment.InProgress payment && payment.count().sends() == 1;
         return switch (reply) {

@@ -29,7 +29,7 @@ import org.springframework.validation.annotation.Validated;
  * @param pollEvery how often each instance looks for payments that are due
  * @param openCalls the most first sends, and the most questions, that one instance makes at a time. A later send counts as a question. With 0 it only saves payments
  * @param maxSends how often a payment is sent at most. The table allows 3
- * @param notFoundTrustedAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
+ * @param notFoundCountsAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two questions about a payment that has no result
  * @param overdueAfter how long after the first send a person is told that there is no result
  * @param takesCancellationRequests whether this bank can be asked to cancel a payment
@@ -50,7 +50,7 @@ public record BankProxyProperties(
         @NotNull @DurationMin(millis = 1) Duration pollEvery,
         @Min(0) int openCalls,
         @Min(1) @Max(3) int maxSends,
-        @NotNull Duration notFoundTrustedAfter,
+        @NotNull Duration notFoundCountsAfter,
         @NotNull @DurationMin(millis = 1) Duration statusEvery,
         @NotEmpty List<@NotNull Duration> overdueAfter,
         @NotNull Boolean takesCancellationRequests,
@@ -75,10 +75,10 @@ public record BankProxyProperties(
     /** Checks the times that depend on each other. */
     public RetryPolicy retryPolicy() {
         Duration longestCall = sendValidFor.plus(connectTimeout).plus(answerTimeout);
-        if (longestCall.compareTo(claimFor) >= 0 || claimFor.compareTo(notFoundTrustedAfter) >= 0) {
-            throw new TimeLimitException(longestCall, claimFor, notFoundTrustedAfter);
+        if (longestCall.compareTo(claimFor) >= 0 || claimFor.compareTo(notFoundCountsAfter) >= 0) {
+            throw new TimeLimitException(longestCall, claimFor, notFoundCountsAfter);
         }
         // A send is saved first, and can reach the bank until its call ends.
-        return new RetryPolicy(maxSends, longestCall.plus(notFoundTrustedAfter), statusEvery, overdueAfter, takesCancellationRequests, cancellationStatusEvery, cancellationStatusFor);
+        return new RetryPolicy(maxSends, longestCall.plus(notFoundCountsAfter), statusEvery, overdueAfter, takesCancellationRequests, cancellationStatusEvery, cancellationStatusFor);
     }
 }

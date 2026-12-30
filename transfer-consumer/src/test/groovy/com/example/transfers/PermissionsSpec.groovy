@@ -22,9 +22,7 @@ class PermissionsSpec extends Specification {
         LedgerApps.useIn(settings)
         PostgresDatabase.useAs('transfer_consumer', settings, [
                 'SELECT ON quotes, transfers, users, accounts',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired

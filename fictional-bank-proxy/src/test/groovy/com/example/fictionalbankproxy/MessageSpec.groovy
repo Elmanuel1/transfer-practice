@@ -225,7 +225,7 @@ class MessageSpec extends FictionalBankSpecification {
         inProgress()
         bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
         bank.payments[id] = [paymentId: id, status: 'RJCT']
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         soon.eventually { assert bank.questions(id).size() == 1 }
 
         when:
@@ -342,7 +342,7 @@ class MessageSpec extends FictionalBankSpecification {
         def open = new CountDownLatch(1)
         sentRequest()
         bank.onStatus(id, after(open, notFound()))
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
         soon.eventually { assert bank.questions(id).size() == 2 }
 
         when:

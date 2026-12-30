@@ -27,25 +27,26 @@ class TransferRepositoryImpl implements TransferRepository {
 
     @Override
     public Transfer findByIdForUpdate(DbTransaction tx, String id) {
-        return findOne(SELECT_BY_ID + " FOR UPDATE", id);
+        return findOne(SELECT_BY_ID + " FOR NO KEY UPDATE OF t", id);
     }
 
     @Override
-    public Optional<Transfer> findByQuoteId(String quoteId) {
+    public Optional<Transfer> findByQuoteId(DbTransaction tx, String quoteId) {
         return findOptional(TransferMapper.SELECT + "WHERE t.quote_id = :id", quoteId);
     }
 
     @Override
-    public void insert(DbTransaction tx, Transfer transfer) {
-        jdbc.sql(
+    public boolean insert(DbTransaction tx, Transfer transfer) {
+        return jdbc.sql(
                         """
                         INSERT INTO transfers (id, quote_id, status, return_received, reason_code, exchange_rate,
                                                received_amount, waiting_for, waiting_since, cancellation)
                         VALUES (:transferId, :quoteId, :status, :returnReceived, :reasonCode, :usedExchangeRate,
                                 :paidAmount, :waitingFor, :waitingSince, :cancellation)
+                        ON CONFLICT (quote_id) DO NOTHING
                         """)
                 .paramSource(TransferRow.from(transfer))
-                .update();
+                .update() == 1;
     }
 
     @Override

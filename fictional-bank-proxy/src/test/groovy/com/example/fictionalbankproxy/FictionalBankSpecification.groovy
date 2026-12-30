@@ -29,7 +29,7 @@ abstract class FictionalBankSpecification extends Specification {
     JdbcClient jdbc = JdbcClient.create(BankDatabase.dataSource())
 
     /** A send can reach the bank for 7 seconds here: 5 until it starts, and the two limits of the call. Then the 3 minutes begin. */
-    static final String TRUSTED_AFTER = '3 minutes 7 seconds'
+    static final String NOT_FOUND_COUNTS_AFTER = '3 minutes 7 seconds'
 
     static final List<String> PRIVATE = ['Alice', 'Main Street', '100001', 'Bob', '0123456789', 'Rent of', FictionalBank.KEY, FictionalBank.WEBHOOK_KEY]
 
@@ -69,12 +69,12 @@ abstract class FictionalBankSpecification extends Specification {
     }
 
     /** One whose send is not due yet, so no instance takes it before the cancellation comes. */
-    void saveUnsent() {
+    void saveUnsent(String paymentId = id) {
         jdbc.sql("""
                 INSERT INTO payments (id, amount, currency, sender_account_id, sender_name, sender_street, sender_postcode, sender_town, sender_country,
                     receiver_name, receiver_bank, receiver_account_number, message, status, next_call, next_call_at)
                 VALUES (?, 10.50, 'USD', 'acc_1', 'Alice Sender', '1 Main Street', '100001', 'Lagos', 'NG', 'Bob Receiver', 'ABCDUS33', '0123456789',
-                    'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(id).update()
+                    'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(paymentId).update()
     }
 
     /** Moves all times of the payment back, as if so much time had passed. */
@@ -102,6 +102,7 @@ abstract class FictionalBankSpecification extends Specification {
     }
 
     List<String> errors() {
+        ProxyApp.awaitIdle()
         new ArrayList<>(log.list).findAll { it.level == Level.ERROR }*.formattedMessage
     }
 }

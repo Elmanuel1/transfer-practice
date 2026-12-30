@@ -97,7 +97,7 @@ class SendLimitSpec extends Specification {
 
         then:
         (refused != null) == (what == 'refused')
-        refused || policy.trustedAfter() == Duration.ofSeconds(42 + trusted)
+        refused || policy.notFoundCountsAfter() == Duration.ofSeconds(42 + trusted)
 
         where:
         claim | trusted | what

@@ -27,7 +27,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, cancel one, and ask the ledger for what a transfer waits for.
     `bank-payment`, `services/bankpayment/BankPaymentServiceImpl.java`: ask the proxy of a bank, and save what follows from its answer.
 11. `ledger-service`, `models/ledger/Bookkeeping.java` and the requests next to it: which money each request moves.
-12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row. A unique constraint accepts an idempotency
+12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row, and can wait for it. `SkipLocked` means that it takes one that nobody has locked, and never waits. A unique constraint accepts an idempotency
     key once.
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.
@@ -58,11 +58,11 @@ To one of our accounts, yes: it moves when the transfer is created. To someone o
 **What if the bank does not answer?**
 It may have the payment or not, so the proxy asks before it does anything else. It saves each send before it makes the call, so this also
 holds after a crash. It asks 3 minutes after the send, and sends again, with the same id, only when the bank does not have the payment. After 3 sends
-it only asks, every 5 minutes. After 30 minutes and after 12 hours, an error in the log tells a person. `InstanceSpec` kills an
-instance during a call, and `SendToBankSpec` has every kind of answer.
+it asks the bank to cancel the payment, and goes on asking for the status. After 30 minutes and after 12 hours,
+an error in the log tells a person. `InstanceSpec` kills an instance during a call, and `SendToBankSpec` has every kind of answer.
 
 **What if two instances of the proxy take the same payment?**
-They cannot. Each takes a payment for 60 seconds, in its row, and a second one skips that row. A call can run for 42 seconds at most after its send is saved, so it is over before
+They cannot. Each takes a payment for 60 seconds, in its row, and a second one skips that row. A call can run for 17 seconds at most after its send is saved, so it is over before
 another instance may take the payment. The app does not start with settings that break this. An answer that comes later still changes nothing.
 
 **What happens with a payment date next week?**
@@ -194,6 +194,10 @@ The compiler. Every such method takes a `DbTransaction`, and only `Database` can
 architecture test makes sure that a new repository method that locks or writes takes one too. Java cannot stop code
 from keeping the object after its block ends, as Rust would, so it must not be stored in a field.
 
+**When is a change logged?**
+After the commit. A block gives the log line to `tx.afterCommit`, and it never runs when the work in the block failed. It does run when the commit ends with an error,
+because the change can be saved all the same. A repeat then finds it saved and logs nothing, so an error for a person would be lost.
+
 **Why is each transfer state its own type?**
 An illegal move then does not compile: `Rejected` has no `settle` method. Each method also names where it leads, such
 as `Returned giveBack()` on `Settled`. The state comes from a row and the answer from a call, so `BankPaymentServiceImpl.saveAnswer`
@@ -259,12 +263,12 @@ with `Return`, which takes the money back. So the statement shows the money goin
 confirmed, and the proxy lists it again.
 
 **Can two transactions deadlock?**
-No. A new transfer is saved in a transaction that locks only its quote. What saves an answer of the ledger locks the transfer with its quote, and nothing else. An answer of a proxy also locks only that. A quote only inserts its own row. No balance is locked, and the ledger is never asked while a lock is held.
+No. A new transfer is saved in a transaction that only inserts it. What saves an answer of the ledger locks the transfer, and nothing else. An answer of a proxy also locks only that. A quote only inserts its own row. No balance is locked, and the ledger is never asked while a lock is held.
 
 **What does it cost?**
 A quote is three statements: look up the key, read the account, insert the quote, and one read of the ledger for the currencies. Between our accounts
-it also reads the receiver, once here and once in the ledger. A new transfer is five statements and one call: lock the quote, look for an earlier
-transfer, insert the transfer, ask the ledger, lock the transfer, update it. An answer of a proxy is three and one call: read
+it also reads the receiver, once here and once in the ledger. A new transfer is four statements and one call: read the quote,
+insert the transfer, ask the ledger, lock the transfer, update it. An answer of a proxy is three and one call: read
 the transfer, ask the proxy, lock the transfer, update it. For its money, `transfer-consumer` reads the transfer, asks the ledger, locks the transfer and updates it. None of these grows with the data. A statement is O(entries of
 the account), 500 in each call to the ledger.
 
@@ -336,8 +340,8 @@ before quotes stop. `NOTES.md` lists the alarms to set.
 or more. Each quote stores its own fee, so a new share never changes an old transfer.
 
 **Why has `POST /transfers` no idempotency key?**
-The id of the quote does that work. `create` locks the quote: the first request inserts the transfer, and each later
-one waits, finds it and returns it. `quote_id` is also unique in the table. Two quotes by mistake move no money.
+The id of the quote does that work, because `quote_id` is unique in the table. The first request inserts the transfer. The insert of each later
+one waits for the first, saves nothing, and the first transfer is returned. Two quotes by mistake move no money.
 
 **What are the entries of 100 USD to EUR at 0.92?**
 Our account `exchange` stands in the middle.

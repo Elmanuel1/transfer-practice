@@ -36,11 +36,34 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses(TRUSTED_AFTER, it) }
+        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
         ids.every { paymentId -> bank.taken.count { it == paymentId } == 1 }
+
+        cleanup:
+        apps*.close()
+    }
+
+    def "two instances share the questions, and the bank gets each once"() {
+        given:
+        def ids = (1..300).collect { UUID.randomUUID().toString() }
+        ids.each {
+            saveUnsent(it)
+            bank.payments[it] = [paymentId: it, status: 'ACSC']
+        }
+        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+
+        when: "all are due at the same moment"
+        jdbc.sql("""
+                UPDATE payments SET status = 'IN_PROGRESS', sends = 1, first_sent_at = now() - INTERVAL '1 hour', last_sent_at = now() - INTERVAL '1 hour',
+                    next_call = 'FIND_STATUS', next_call_at = now() WHERE id = ANY (?)""").param(ids as String[]).update()
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+        ProxyApp.awaitIdle()
+        ids.countBy { bank.questions(it).size() } == [1: 300]
 
         cleanup:
         apps*.close()
@@ -87,7 +110,7 @@ class InstanceSpec extends FictionalBankSpecification {
         row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
 
         when:
-        timePasses(TRUSTED_AFTER)
+        timePasses(NOT_FOUND_COUNTS_AFTER)
 
         then:
         settled(sends, 1)
@@ -115,7 +138,7 @@ class InstanceSpec extends FictionalBankSpecification {
         when:
         def worker = app.worker()
         def stop = CompletableFuture.runAsync { app.close() }
-        soon.eventually { assert worker.sends.threads.shutdown && worker.questions.threads.shutdown }
+        soon.eventually { assert worker.sends.executor.shutdown && worker.questions.executor.shutdown }
 
         then:
         !stop.done

@@ -5,10 +5,12 @@ import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
 import com.example.bankproxy.models.payment.Decision
+import com.example.bankproxy.models.payment.NextCall
 import com.example.bankproxy.models.payment.Payment
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.RetryPolicy
+import com.example.bankproxy.models.payment.SendCount
 import com.example.bankproxy.models.payment.StatusCheck
 import com.example.bankproxy.models.payment.StatusReply
 import com.example.transfers.models.currency.Currency
@@ -122,7 +124,9 @@ class PaymentRulesSpec extends Specification {
     }
 
     private static Payment.InProgress payment(RetryPolicy policy = POLICY) {
-        new Payment.Pending(new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)).send(SENT, policy)
+        def count = new SendCount(1, SENT, SENT)
+        def order = new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)
+        new Payment.InProgress(order, count, null, NextCall.findStatus(policy.notFoundCountsFrom(count)))
     }
 
     private static StatusCheck check(Payment.InProgress payment, int askedAt, StatusReply reply) {

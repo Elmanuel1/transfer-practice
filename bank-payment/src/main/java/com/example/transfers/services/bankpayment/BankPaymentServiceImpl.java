@@ -109,8 +109,8 @@ class BankPaymentServiceImpl implements BankPaymentService {
                         && waiting.request() == BankRequest.SEND_TO_BANK) {
                     // Debezium sends every row that is saved, also one with the same values.
                     transfers.update(tx, waiting);
-                    log.atInfo().addKeyValue("transfer_id", asked.id()).log(
-                            "The proxy of {} does not have transfer {}, so transfer-consumer sends it again", bankOf(waiting), asked.id());
+                    tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
+                            "The proxy of {} does not have transfer {}, so transfer-consumer sends it again", bankOf(waiting), asked.id()));
                 }
             });
             case PaymentAnswer.InProgress(boolean cancellationRejected) ->
@@ -145,8 +145,8 @@ class BankPaymentServiceImpl implements BankPaymentService {
                 return true;
             }
             transfers.update(tx, transfer.returned(returned.reasonCode(), now));
-            log.atInfo().addKeyValue("transfer_id", transfer.id()).log(
-                    "The bank {} sent the money of transfer {} back: {}", bank, transfer.id(), returned.reasonCode());
+            tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", transfer.id()).log(
+                    "The bank {} sent the money of transfer {} back: {}", bank, transfer.id(), returned.reasonCode()));
             return true;
         });
         if (saved) {
@@ -179,12 +179,12 @@ class BankPaymentServiceImpl implements BankPaymentService {
                 return;
             }
             transfers.update(tx, after);
-            log.atInfo().addKeyValue("transfer_id", asked.id()).log(
+            tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
                     "The proxy of {} answered about transfer {}, which waited for {}: next is {}",
                     bankOf(waiting),
                     asked.id(),
                     waiting.request(),
-                    TransferRow.from(after).waitingFor());
+                    TransferRow.from(after).waitingFor()));
         });
     }
 

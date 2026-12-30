@@ -176,11 +176,11 @@ class ArchitecturePredicates {
         DescribedPredicate.describe(description, test as Predicate)
     }
 
-    static ArchCondition<JavaClass> notDependOnServicesOrOtherRepositories() {
-        classCondition('not depend on services or other repositories') { JavaClass repository ->
+    static ArchCondition<JavaClass> notDependOnServicesOrRepositoriesElsewhere() {
+        classCondition('not depend on services or repositories of another folder') { JavaClass repository ->
             repository.directDependenciesFromSelf*.targetClass.unique().findAll { JavaClass target ->
                 SERVICE.test(target) ||
-                        (REPOSITORY.test(target) && target != repository && !repository.isAssignableTo(target.name))
+                        (REPOSITORY.test(target) && target.packageName != repository.packageName)
             }.collect { "${repository.name} depends on ${it.name} in ${repository.sourceCodeLocation}" }
         }
     }
@@ -223,6 +223,12 @@ class ArchitecturePredicates {
             shared || (folders.size() == 2 && folders.first() in LAYERS) ? []
                     : ["${c.name} is not in <layer>.<entity>, with a layer from $LAYERS, in ${c.sourceCodeLocation}"]
         }
+    }
+
+    // Its interface is not public, so only the folder of that entity can use it.
+    static final DescribedPredicate<JavaClass> PART_OF_ANOTHER_ENTITY = javaClass('repositories that are part of another entity') {
+        def contract = it.interface ? it : it.rawInterfaces.find { REPOSITORY.test(it) }
+        contract && !contract.modifiers.contains(JavaModifier.PUBLIC)
     }
 
     // LedgerService lives in services.ledger.
