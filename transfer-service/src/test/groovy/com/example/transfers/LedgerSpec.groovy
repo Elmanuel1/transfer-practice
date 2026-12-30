@@ -10,7 +10,7 @@ class LedgerSpec extends ApiSpecification {
         def transfer = pendingTransfer(account, 300)
 
         when:
-        events.each { assert bankEvent(transfer, it).status == 200 }
+        events.each { bankReports(transfer, it) }
 
         then:
         def statement = get("/accounts/$account/ledger").body
@@ -19,25 +19,43 @@ class LedgerSpec extends ApiSpecification {
         1000 + statement*.amount.sum() == balances(account)[1]
 
         where:
-        events                  | descriptions
-        []                      | ['Fee', 'Sent']
-        ['SETTLED']             | ['Fee', 'Sent']
-        ['REJECTED']            | ['Fee returned', 'Returned', 'Fee', 'Sent']
-        ['SETTLED', 'RETURNED'] | ['Returned', 'Fee', 'Sent']
-        ['RETURNED', 'SETTLED'] | ['Returned', 'Fee', 'Sent']
+        events               | descriptions
+        []                   | ['Fee', 'Sent']
+        ['PAID']             | ['Fee', 'Sent']
+        ['NOT_PAID']         | ['Fee returned', 'Returned', 'Fee', 'Sent']
+        ['PAID', 'RETURNED'] | ['Returned', 'Fee', 'Sent']
     }
 
-    def "a refused transfer and a refused event write nothing to the ledger"() {
+    def "a refused transfer writes nothing to the ledger"() {
         given:
         def account = newAccount(1000)
-        def transfer = pendingTransfer(account, 300)
-        bankEvent(transfer, 'REJECTED')
+        sendOut(account, 300)
         def before = get("/accounts/$account/ledger").body
 
         expect:
         sendOut(account, 1001).status == 422
-        bankEvent(transfer, 'SETTLED').status == 409
         get("/accounts/$account/ledger").body == before
+    }
+
+    def "several transfers are listed newest first, and explain the available balance"() {
+        given:
+        def account = newAccount(1000)
+        def (first, second) = [pendingTransfer(account, 100), pendingTransfer(account, 200)]
+        [second, first].each { bankReports(it, 'PAID') }
+        bankReports(second, 'RETURNED')
+
+        when:
+        def statement = get("/accounts/$account/ledger").body
+
+        then:
+        statement.collect { [it.transferId, it.description, it.amount] } ==
+                [[second, 'Returned', 200], [second, 'Fee', -2], [second, 'Sent', -200], [first, 'Fee', -1], [first, 'Sent', -100]]
+        1000 + statement*.amount.sum() == balances(account)[1]
+    }
+
+    def "the statement of an unknown account is 404"() {
+        expect:
+        get('/accounts/acc_unknown/ledger').status == 404
     }
 
     def "a statement of 501 entries has all of them, newest first"() {

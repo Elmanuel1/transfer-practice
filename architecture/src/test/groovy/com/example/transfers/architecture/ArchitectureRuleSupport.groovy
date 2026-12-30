@@ -2,11 +2,14 @@ package com.example.transfers.architecture
 
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.JavaConstructorCall
 import com.tngtech.archunit.core.domain.JavaMethod
 import com.tngtech.archunit.core.domain.JavaMethodCall
 import com.tngtech.archunit.core.domain.JavaModifier
 import com.tngtech.archunit.core.domain.properties.CanBeAnnotated
+import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.ArchCondition
 import com.tngtech.archunit.lang.ConditionEvents
 import com.tngtech.archunit.lang.SimpleConditionEvent
@@ -18,6 +21,17 @@ class ArchitectureRuleSupport {
     static final String BASE_PACKAGE = System.getProperty('architecture.basePackage')
     // Every app uses this one, whatever its base package.
     static final String DATABASE_PACKAGE = 'com.example.transfers.database'
+    // The library that the proxy of every bank uses, and the shared modules it may use itself.
+    static final String BANK_PROXY = 'com.example.bankproxy'
+    static final List<String> SHARED_WITH_BANK_PROXY = [BANK_PROXY, 'com.example.bank.generated', DATABASE_PACKAGE,
+                                                        'com.example.transfers.exception', 'com.example.transfers.models.currency',
+                                                        'com.example.transfers.apis.request',
+                                                        'com.example.transfers.config.Metrics',
+                                                        'com.example.transfers.clients.ServiceBreaker', 'com.example.transfers.clients.BreakerConfig']
+    // A shared module has callers in the apps with another base package.
+    static final JavaClasses EVERY_APP = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages('com.example')
     static final List<String> LAYERS = ['apis', 'services', 'repositories', 'models']
     static final List<String> SHARED = ['exception', 'config', 'database', 'clients']
     static final String DSL_CONTEXT = 'org.jooq.DSLContext'
@@ -101,10 +115,14 @@ class ArchitectureRuleSupport {
 
     static final List<String> CLIENT_LIBRARIES = ['java.net.http', 'okhttp3', 'retrofit2', 'org.apache.hc', 'software.amazon.awssdk',
                                                   'com.google.cloud', 'com.azure', 'com.stripe', 'io.grpc', 'com.google.protobuf',
-                                                  'com.example.ledger.generated']
+                                                  'com.example.ledger.generated', 'com.example.bank.generated']
 
     static final DescribedPredicate<JavaClass> VENDOR_CLIENT = javaClass('HTTP or vendor client libraries') {
         CLIENT_LIBRARIES.any { library -> it.packageName.startsWith(library) }
+    }
+
+    static final DescribedPredicate<JavaClass> OF_AN_APP = javaClass('classes of an app') {
+        it.packageName.startsWith('com.example.') && !SHARED_WITH_BANK_PROXY.any { shared -> it.baseComponentType.name.startsWith(shared) }
     }
 
     static final DescribedPredicate<JavaClass> WEB = javaClass('controllers or web types') {
@@ -158,11 +176,11 @@ class ArchitectureRuleSupport {
         DescribedPredicate.describe(description, test as Predicate)
     }
 
-    static ArchCondition<JavaClass> notDependOnServicesOrOtherRepositories() {
-        classCondition('not depend on services or other repositories') { JavaClass repository ->
+    static ArchCondition<JavaClass> notDependOnServicesOrRepositoriesElsewhere() {
+        classCondition('not depend on services or repositories of another folder') { JavaClass repository ->
             repository.directDependenciesFromSelf*.targetClass.unique().findAll { JavaClass target ->
                 SERVICE.test(target) ||
-                        (REPOSITORY.test(target) && target != repository && !repository.isAssignableTo(target.name))
+                        (REPOSITORY.test(target) && target.packageName != repository.packageName)
             }.collect { "${repository.name} depends on ${it.name} in ${repository.sourceCodeLocation}" }
         }
     }
@@ -205,6 +223,12 @@ class ArchitectureRuleSupport {
             shared || (folders.size() == 2 && folders.first() in LAYERS) ? []
                     : ["${c.name} is not in <layer>.<entity>, with a layer from $LAYERS, in ${c.sourceCodeLocation}"]
         }
+    }
+
+    // Its interface is not public, so only the folder of that entity can use it.
+    static final DescribedPredicate<JavaClass> PART_OF_ANOTHER_ENTITY = javaClass('repositories that are part of another entity') {
+        def contract = it.interface ? it : it.rawInterfaces.find { REPOSITORY.test(it) }
+        contract && !contract.modifiers.contains(JavaModifier.PUBLIC)
     }
 
     // LedgerService lives in services.ledger.
@@ -301,8 +325,8 @@ class ArchitectureRuleSupport {
         new ArchCondition<JavaMethod>('not be used just once, by their own class') {
             @Override
             void check(JavaMethod method, ConditionEvents events) {
-                def callers = method.accessesToSelf
-                if (callers.size() == 1 && callers.first().originOwner == method.owner
+                def callers = EVERY_APP.get(method.owner.name).methods.find { it.fullName == method.fullName }.accessesToSelf
+                if (callers.size() == 1 && callers.first().originOwner.name == method.owner.name
                         && !writtenByTheCompiler(method) && !overridesAParent(method) && method.annotations.empty) {
                     events.add(SimpleConditionEvent.violated(method,
                             "${method.fullName} is only called from ${callers.first().origin.fullName} in ${method.sourceCodeLocation}"))

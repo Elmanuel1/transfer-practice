@@ -45,6 +45,9 @@ class LedgerRepositoryImpl implements LedgerRepository {
 
     @Override
     public PaymentHistory findByClientIds(Set<ClientId> clientIds) {
+        Map<String, String[]> wanted = Map.of(
+                "products", clientIds.stream().map(id -> id.product().name()).toArray(String[]::new),
+                "clientIds", clientIds.stream().map(ClientId::id).toArray(String[]::new));
         Map<ClientId, RecordedPayment> payments = jdbc
                 .sql(
                         """
@@ -58,8 +61,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         JOIN accounts sender ON sender.id = credit.other_account_id
                         JOIN accounts receiver ON receiver.id = debit.other_account_id
                         """)
-                .param("products", clientIds.stream().map(id -> id.product().name()).toArray(String[]::new))
-                .param("clientIds", clientIds.stream().map(ClientId::id).toArray(String[]::new))
+                .params(wanted)
                 .query(TRANSACTION)
                 .list()
                 .stream()
@@ -73,8 +75,7 @@ class LedgerRepositoryImpl implements LedgerRepository {
                         FROM unnest(:products, :clientIds) AS wanted (product, client_id)
                         JOIN refused_payments r ON r.product = wanted.product AND r.client_id = wanted.client_id
                         """)
-                .param("products", clientIds.stream().map(id -> id.product().name()).toArray(String[]::new))
-                .param("clientIds", clientIds.stream().map(ClientId::id).toArray(String[]::new))
+                .params(wanted)
                 .query(row -> {
                     refusals.put(
                             new ClientId(Product.valueOf(row.getString("product")), row.getString("client_id")),
@@ -135,11 +136,6 @@ class LedgerRepositoryImpl implements LedgerRepository {
                 .param("clientIds", refusals.stream().map(refusal -> refusal.clientId().id()).toArray(String[]::new))
                 .param("reasons", refusals.stream().map(refusal -> refusal.reason().name()).toArray(String[]::new))
                 .update();
-    }
-
-    @Override
-    public void insertMark(DbTransaction tx) {
-        jdbc.sql("SELECT pg_logical_emit_message(true, 'ledger', '')").query(row -> {});
     }
 
     private static LedgerAccount person(ResultSet row, String side) throws SQLException {

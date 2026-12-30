@@ -1,5 +1,6 @@
 package com.example.transfers.config;
 
+import java.util.List;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -9,15 +10,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.EnableKafkaRetryTopic;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaAdmin.NewTopics;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.retrytopic.RetryTopicConfiguration;
-import org.springframework.kafka.retrytopic.RetryTopicConfigurationBuilder;
 import org.springframework.kafka.retrytopic.RetryTopicSchedulerWrapper;
-import org.springframework.kafka.retrytopic.SameIntervalTopicReuseStrategy;
 import org.springframework.kafka.support.converter.JacksonJsonMessageConverter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
-/** Listens only in an app that has a RequestHandler. */
+/** Listens only in an app that has a RequestHandler, once for each of them. */
 @AutoConfiguration
 @ConditionalOnBean(RequestHandler.class)
 @EnableKafkaRetryTopic
@@ -25,38 +22,20 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 class RetriesConfig {
 
     @Bean
-    RetryTopicChain requestTopics(RequestHandler handler) {
-        return new RetryTopicChain(handler.topic(), handler.delays());
+    static RequestListenerRegistrar requestListenerRegistrar() {
+        return new RequestListenerRegistrar();
     }
 
     @Bean
-    RequestListener requestListener(RequestHandler handler, RetryTopicChain requestTopics, Metrics metrics) {
-        return new RequestListener(handler, requestTopics.names(), metrics);
-    }
-
-    @Bean
-    NewTopics newRequestTopics(RetryTopicChain requestTopics, TopicProperties properties) {
-        return new NewTopics(requestTopics.names().stream()
+    NewTopics newRequestTopics(List<RequestHandler> handlers, TopicProperties properties) {
+        return new NewTopics(handlers.stream()
+                .flatMap(handler -> RetryTopicChain.of(handler).names().stream())
                 .map(name -> TopicBuilder.name(name)
                         .partitions(properties.partitions())
                         .replicas(properties.copies())
                         .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, String.valueOf(properties.minCopiesInSync()))
                         .build())
                 .toArray(NewTopic[]::new));
-    }
-
-    // No topic for failed messages: the row still waits, so the job that asks finds it.
-    @Bean
-    RetryTopicConfiguration requestRetries(RetryTopicChain requestTopics, KafkaTemplate<?, ?> kafka) {
-        return RetryTopicConfigurationBuilder.newInstance()
-                .includeTopic(requestTopics.main())
-                .maxAttempts(requestTopics.names().size())
-                .customBackoff(requestTopics.backOff())
-                .suffixTopicsWithIndexValues()
-                .sameIntervalTopicReuseStrategy(SameIntervalTopicReuseStrategy.MULTIPLE_TOPICS)
-                .doNotAutoCreateRetryTopics()
-                .doNotConfigureDlt()
-                .create(kafka);
     }
 
     @Bean

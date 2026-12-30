@@ -4,12 +4,12 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.*
-import com.example.ledgerclient.config.LedgerClientConfig
 import com.example.ledgerclient.exception.LedgerReadFailedException
 import com.example.ledgerclient.exception.LedgerUnavailableException
 import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.ledgerclient.models.ledger.RequestToConfirm
+import com.example.transfers.clients.ServiceBreaker
 import com.google.common.base.Throwables
 import com.google.protobuf.Timestamp
 import io.grpc.Status
@@ -317,6 +317,6 @@ class CircuitBreakerSpec extends Specification {
     }
 
     private static Logger logger() {
-        LoggerFactory.getLogger(LedgerClientConfig) as Logger
+        LoggerFactory.getLogger(ServiceBreaker) as Logger
     }
 }

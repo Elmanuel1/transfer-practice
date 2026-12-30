@@ -9,6 +9,7 @@ import com.example.ledger.LedgerDatabase
 import com.example.ledger.generated.FindBalancesRequest
 import com.example.ledger.generated.LedgerReaderGrpc
 import com.example.ledgerreader.exception.DatabaseSettingsException
+import com.example.transfers.exception.DatabaseUrlException
 import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
@@ -119,7 +120,7 @@ class DatabaseDownSpec extends Specification {
         then:
         def refused = thrown(Exception)
         def cause = NestedExceptionUtils.getRootCause(refused)
-        cause instanceof DatabaseSettingsException
+        cause.class in [DatabaseUrlException, DatabaseSettingsException]
         cause.message.contains(problem)
         !refused.message.contains('not-for-the-log')
 
@@ -134,9 +135,9 @@ class DatabaseDownSpec extends Specification {
         '//127.0.0.1:1/ledger?PGHOST=x:not-for-the-log@host' | 2           || 'cannot read the URL'
         '//127.0.0.1:1/ledger:not-for-the-log?@ledger'       | 2           || 'cannot read the URL'
         '//127.0.0.1:54x2/ledger'                            | 2           || 'cannot read the URL'
-        '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || 'changes settings'
-        '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || 'changes settings'
-        '//127.0.0.1:1/ledger?options=-c%20work_mem=64MB'    | 2           || 'changes settings'
+        '//127.0.0.1:1/ledger?socketTimeout=0'               | 2           || '[socketTimeout]'
+        '//127.0.0.1:1/ledger?logServerErrorDetail=true'     | 2           || '[logServerErrorDetail]'
+        '//127.0.0.1:1/ledger?options=-c%20work_mem=64MB'    | 2           || '[options]'
         '//127.0.0.1:1/ledger'                               | 5           || 'posted-reads must be lower'
     }
 }

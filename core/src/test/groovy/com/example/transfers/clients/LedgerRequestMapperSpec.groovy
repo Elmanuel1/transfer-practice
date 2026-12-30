@@ -46,7 +46,7 @@ class LedgerRequestMapperSpec extends Specification {
         new Deliver(IN_PROGRESS.returnEarly('AC04'), NOW)                  | new LedgerRequest.Deliver(90.00, EUR, Bank.NORTH)
         new Return(new ScheduledTransfer('tr', INSIDE), null, NOW)     | new LedgerRequest.Return(false)
         new Return(IN_PROGRESS, 'AC04', NOW)                               | new LedgerRequest.Return(false)
-        new Return(new BankTransfer.Settled('tr', OUTSIDE, OF_THE_DAY), 'AC04', NOW) | new LedgerRequest.Return(true)
+        new Return(new BankTransfer.Settled('tr', OUTSIDE, OF_THE_DAY, null), 'AC04', NOW) | new LedgerRequest.Return(true)
     }
 
     private static LedgerRequest toAda(String bank, String accountNumber) {

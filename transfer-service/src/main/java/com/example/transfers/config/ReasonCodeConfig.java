@@ -1,6 +1,6 @@
 package com.example.transfers.config;
 
-import com.example.transfers.models.bankevent.ReasonCodeCatalog;
+import com.example.transfers.models.reasoncode.ReasonCodeCatalog;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;

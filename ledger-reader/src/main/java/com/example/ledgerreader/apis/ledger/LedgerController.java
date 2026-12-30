@@ -15,19 +15,22 @@ import org.springframework.stereotype.Controller;
 @RequiredArgsConstructor
 class LedgerController extends LedgerReaderGrpc.LedgerReaderImplBase {
 
+    // An id after every entry.
+    private static final long NEWEST = Long.MAX_VALUE;
+
     private final AccountBalanceService balances;
     private final LedgerService ledger;
 
     @Override
     public void findBalances(FindBalancesRequest request, StreamObserver<FindBalancesResponse> response) {
-        response.onNext(ResponseMapper.toBalances(balances.findAll(Require.accountId(request.getAccountId()), request.getWithPostedAmount())));
+        response.onNext(ResponseMapper.toBalances(balances.findAll(request.getAccountId(), request.getWithPostedAmount())));
         response.onCompleted();
     }
 
     @Override
     public void findEntries(FindEntriesRequest request, StreamObserver<FindEntriesResponse> response) {
         response.onNext(ResponseMapper.toEntries(
-                ledger.findEntriesBefore(Require.accountId(request.getAccountId()), Require.beforeId(request.getBeforeId()))));
+                ledger.findEntriesBefore(request.getAccountId(), request.getBeforeId() == 0 ? NEWEST : request.getBeforeId())));
         response.onCompleted();
     }
 }

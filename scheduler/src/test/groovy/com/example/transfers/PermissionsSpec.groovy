@@ -23,9 +23,7 @@ class PermissionsSpec extends Specification {
     static void database(DynamicPropertyRegistry settings) {
         PostgresDatabase.useAs('scheduler', settings, [
                 'SELECT ON quotes, transfers, exchange_rates',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired
@@ -49,7 +47,7 @@ class PermissionsSpec extends Specification {
         expect:
         new PollingConditions(timeout: 20).eventually {
             assert state('inside') == [status: 'SCHEDULED', waiting_for: 'DELIVER', received_amount: 9.2]
-            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: null, received_amount: 9.2]
+            assert state('bank') == [status: 'IN_PROGRESS', waiting_for: 'SEND_TO_BANK', received_amount: 9.2]
         }
     }
 

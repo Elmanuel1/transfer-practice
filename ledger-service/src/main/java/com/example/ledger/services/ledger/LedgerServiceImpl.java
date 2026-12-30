@@ -13,6 +13,7 @@ import com.example.ledger.models.ledger.PaymentHistory;
 import com.example.ledger.repositories.ledger.LedgerRepository;
 import com.example.ledger.services.account.AccountService;
 import com.example.ledger.services.accountbalance.AccountBalanceService;
+import com.example.transfers.database.StandbyWait;
 import com.example.transfers.models.accountbalance.AccountBalanceId;
 import java.util.List;
 import java.util.Set;
@@ -27,6 +28,7 @@ class LedgerServiceImpl implements LedgerService {
     private final LedgerRepository ledger;
     private final AccountBalanceService balances;
     private final AccountService accounts;
+    private final StandbyWait standby;
 
     @Override
     public List<LedgerAnswer> answerAll(WriterLock lock, List<LedgerQuestion> questions) {
@@ -70,7 +72,7 @@ class LedgerServiceImpl implements LedgerService {
 
                 balances.requireUnchanged(batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
-                    ledger.insertMark(tx);
+                    standby.waitAtCommit(tx);
                 }
                 return batch;
             });

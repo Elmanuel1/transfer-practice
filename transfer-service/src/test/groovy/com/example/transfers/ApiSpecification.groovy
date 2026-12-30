@@ -1,6 +1,8 @@
 package com.example.transfers
 
 import com.example.ledger.LedgerAppRunner
+import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
 import com.example.transfers.services.transfer.TransferService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -21,6 +23,7 @@ import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.function.Consumer
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 abstract class ApiSpecification extends Specification {
@@ -43,6 +46,9 @@ abstract class ApiSpecification extends Specification {
 
     @Autowired
     TransferService transfers
+
+    @Autowired
+    Database database
 
     def setup() {
         jdbc = testDataJdbc()
@@ -115,17 +121,26 @@ abstract class ApiSpecification extends Specification {
         createTransfer(quote(from, to, amount).body.id)
     }
 
-    // The bank reports, and transfer-consumer moves the money. It is another app, so its work is done here.
-    Reply bankEvent(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
-        def reply = bankEventOnly(transferId, type, eventId, reasonCode)
-        if (reply.status == 200) {
-            carryOut(transferId)
-        }
-        reply
+    // The proxy of the bank answers, and transfer-consumer saves it and moves the money. They are other apps, so their work is done here.
+    void bankReports(String transferId, String answer, String reasonCode = null) {
+        saveBankReport(transferId, answer, reasonCode)
+        carryOut(transferId)
     }
 
-    Reply bankEventOnly(String transferId, String type, String eventId = UUID.randomUUID(), String reasonCode = null) {
-        post('/bank-events', [eventId: eventId, transferId: transferId, type: type, reasonCode: reasonCode])
+    void saveBankReport(String transferId, String answer, String reasonCode = null) {
+        inTransaction { tx ->
+            def transfer = transfers.findForUpdate(tx, transferId)
+            transfers.update(tx, switch (answer) {
+                case 'PAID' -> transfer.paid(Instant.now())
+                case 'NOT_PAID' -> transfer.notPaid(reasonCode, Instant.now())
+                case 'CANCELLED' -> transfer.cancelledByCustomer(Instant.now())
+                case 'RETURNED' -> transfer.returned(reasonCode, Instant.now())
+            })
+        }
+    }
+
+    void inTransaction(Closure<?> work) {
+        database.inTransaction(work as Consumer<DbTransaction>)
     }
 
     // An early return waits for two requests, one after the other.

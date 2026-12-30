@@ -7,12 +7,13 @@ plugins {
 
 dependencies {
     implementation project(':core')
+    implementation project(':bank-payment')
+    implementation project(':jobs')
     implementation project(':metrics')
     implementation project(':retries')
     implementation libs.spring.boot.starter
 
     testImplementation testFixtures(project(':core'))
-    testImplementation project(':jobs')
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.jdbc.test
 }

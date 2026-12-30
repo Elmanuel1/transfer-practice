@@ -1,7 +1,7 @@
 package com.example.ledgerreader.apis.ledger;
 
+import com.example.transfers.exception.InvalidRequestException;
 import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
 import java.sql.SQLException;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -39,10 +39,9 @@ public class LedgerExceptionHandler {
         return Status.UNAVAILABLE.withDescription("The database did not answer");
     }
 
-    // A wrong request already has its status.
     @GrpcExceptionHandler
-    public Status hasStatus(StatusRuntimeException known) {
-        return known.getStatus();
+    public Status invalid(InvalidRequestException wrong) {
+        return Status.INVALID_ARGUMENT.withDescription(wrong.getMessage());
     }
 
     @GrpcExceptionHandler

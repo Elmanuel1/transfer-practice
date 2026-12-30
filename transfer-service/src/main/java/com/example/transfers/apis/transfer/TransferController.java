@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer;
 
-import com.example.transfers.models.bankevent.ReasonCodeCatalog;
+import com.example.transfers.models.reasoncode.ReasonCodeCatalog;
 import com.example.transfers.services.transfer.TransferService;
 import jakarta.validation.Valid;
 import java.time.InstantSource;

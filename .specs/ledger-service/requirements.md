@@ -74,46 +74,7 @@ was not scheduled. *Manual confirm* is the state of a transfer whose request has
 
 ## For the bank connection
 
-Not built by this plan. The reasons are in [decisions.md](decisions.md#sending-to-a-bank).
-
-| Id | Requirement |
-|---|---|
-| B1 | While the money of a transfer is not in transit, the consumer shall not give it to the proxy. |
-| B2 | When the proxy sends a payment, it shall save `IN_PROGRESS` and the time before it sends the payment to the bank, under the lock of the row, and only while the payment has no final result and no cancellation request. |
-| B3 | While one instance of the proxy has the claim on a payment, another instance shall not call the bank for it. |
-| B4 | The proxy shall send a payment at most 3 times, always with the same id. |
-| B5 | The proxy shall send a payment again only when the bank says that it does not have it, and the time in which that is not trusted has passed since the last send. |
-| B24 | The time in which "not found" is not trusted shall be a setting of each bank, with a default of 3 minutes. After each send the proxy shall wait that long before it checks. Within it, the proxy shall treat "not found" as in progress. |
-| B6 | If the bank does not have the payment after the last send, then the proxy shall send it a cancellation request, and report `NOT_PAID` only once the bank answers `CNCL`. Any other answer, or none, is handled as in B7. |
-| B25 | If the setting of a bank says that it does not cancel a payment that it does not know, then the proxy shall send nothing more, go on polling, and call a person. |
-| B26 | When the transfer service asks to cancel a payment that was not sent yet, the proxy shall save the cancellation, answer `CNCL`, and refuse a payment with that id from then on. |
-| B27 | If the transfer service asks to cancel a payment that was sent already, then the proxy shall answer `RJCR`, and change nothing. |
-| B7 | If the bank gives no final answer, then the proxy shall ask for the status every 5 minutes until there is one, and shall call a person 30 minutes after the first send. |
-| B8 | If a payment has no result 12 hours after sending, then the proxy shall call a person again. |
-| B9 | When the bank answers after a person was called, the proxy shall accept the answer. |
-| B10 | While the transfer waits for the result of the proxy, the scheduler shall ask the proxy for it every 5 minutes. |
-| B11 | If a result arrives while the transfer still waits for `SEND_TO_BANK`, then the consumer shall accept it. |
-| B12 | If a payment was never sent because the circuit breaker of its bank was open for all 3 tries, then the proxy shall report `NOT_PAID`. |
-| B13 | If a payment was not sent 10 minutes after `SEND_TO_BANK` began to wait, then the scheduler shall ask the proxy to cancel it, and the money shall be returned only on `CNCL`. |
-| B14 | If the proxy does not answer within those 10 minutes, then the scheduler shall call a person. |
-| B15 | When a bank reports a result to its webhook, the proxy shall check the signature, and handle the result as it handles a reply to a call. |
-| B16 | When a bank says that a payment failed, the proxy shall ask it for the status, and report `NOT_PAID` only when that says so too. If the payment was sent more than once, then the proxy shall treat "failed" as in progress until the time of B24 has passed since the last send. |
-| B17 | If an answer disagrees with the final result that is saved, then the proxy shall keep that result, save the answer, and call a person. |
-| B18 | While a bank says that a payment is in progress, the proxy shall not send it again. |
-| B19 | When the transfer service repeats a payment, the proxy shall send nothing new, and answer with what it has. |
-| B20 | If a payment comes again with the same id and another amount or receiver, then the proxy shall answer with an error, and send nothing. |
-| B21 | When a bank repeats a webhook message, the proxy shall change nothing, and give the same reply. |
-| B22 | The `bank-proxy` library shall have no code of a certain bank. The project of a bank shall add only its `BankTranslator` and its settings. |
-| B23 | If a bank answers with a code that the translator does not know, then the proxy shall treat the payment as in progress, and report the code in an `ERROR` log. |
-| B28 | When a bank sends money back, the proxy shall give the return to the transfer service, and repeat it with the retry rule until the transfer service has saved it. |
-| B29 | While the proxy has a payment and never tried the bank, its status shall be `PENDING`. From the first send until the final result, it shall be `IN_PROGRESS`. |
-| B30 | When the proxy says that a payment is `IN_PROGRESS`, the transfer service shall let the transfer wait for `RESULT`, unless a result was saved before. While the proxy says `PENDING`, the transfer shall keep waiting for `SEND_TO_BANK`. |
-| B31 | If a result arrives while the transfer waits for `SEND_TO_BANK`, then the transfer service shall save what the transfer waits for next, as after `RESULT`. |
-| B32 | If a payment was never sent, then the transfer service shall take the transfer from `IN_PROGRESS` to `REJECTED` once the ledger has given the money back. |
-| B33 | If a status check is about another payment, or about an earlier send than the last one that is saved, then the proxy shall not send the payment again and not report `NOT_PAID` because of it. |
-| B34 | If a bank sends money back before it has said "paid", then the proxy shall save `PAID` and the return in one transaction. |
-| B35 | If the transfer service cancels an id that the proxy does not know, then the proxy shall save it as `CANCELLED`, and refuse a payment that comes later with that id. |
-| B36 | If more time than a setting has passed since a send was saved, then the proxy shall not call the bank for that send, and shall ask for the status. The setting shall be shorter than the claim, and than the time of B24. |
+See [the requirements of the bank proxy](../bank-proxy/requirements.md).
 
 ## Service levels
 

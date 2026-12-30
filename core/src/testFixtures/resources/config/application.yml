@@ -4,3 +4,7 @@ spring:
   flyway:
     locations: classpath:db/migration,classpath:db/testdata
 management.otlp.metrics.export.enabled: false
+# Nothing listens there either. A test that needs the proxies puts a mock in their place.
+bank-client:
+  partner-target: static://127.0.0.1:1
+  north-target: static://127.0.0.1:1

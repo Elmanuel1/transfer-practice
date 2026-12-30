@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [transfers, ledger]
+        database: [transfers, ledger, bank]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:

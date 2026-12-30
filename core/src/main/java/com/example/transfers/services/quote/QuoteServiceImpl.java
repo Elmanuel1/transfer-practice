@@ -1,6 +1,5 @@
 package com.example.transfers.services.quote;
 
-import com.example.transfers.database.DbTransaction;
 import com.example.transfers.models.account.Account;
 import com.example.transfers.models.bank.Bank;
 import com.example.transfers.models.currency.Currency;
@@ -62,11 +61,6 @@ class QuoteServiceImpl implements QuoteService {
     @Override
     public Quote find(String id) {
         return quotes.findById(id);
-    }
-
-    @Override
-    public Quote findForUpdate(DbTransaction tx, String id) {
-        return quotes.findByIdForUpdate(tx, id);
     }
 
     @Override

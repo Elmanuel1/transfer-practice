@@ -1,1 +1,12 @@
-// The currencies with their decimals, the banks, and the id of a balance. It has no tables. Every module has what it needs.
+// The currencies with their decimals, the banks, the id of a balance, and the checks of what one app gets from another. It has no tables. Every module has what it needs.
+
+dependencies {
+    // For the checks.
+    implementation libs.grpc.stub
+    implementation libs.protovalidate
+    constraints {
+        implementation(libs.guava) {
+            because 'gRPC brings 33.6.0, which has CVE-2026-102554'
+        }
+    }
+}

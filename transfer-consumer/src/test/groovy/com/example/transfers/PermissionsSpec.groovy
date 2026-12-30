@@ -3,6 +3,7 @@ package com.example.transfers
 import com.example.ledger.LedgerAppRunner
 import com.example.transfers.config.RequestHandler
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -20,13 +21,12 @@ class PermissionsSpec extends Specification {
     static void database(DynamicPropertyRegistry settings) {
         LedgerAppRunner.useIn(settings)
         PostgresDatabase.useAs('transfer_consumer', settings, [
-                'SELECT ON quotes, transfers',
-                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since) ON transfers',
-                // PostgreSQL asks for this to lock a quote. The app never changes one.
-                'UPDATE (id) ON quotes'])
+                'SELECT ON quotes, transfers, users, accounts',
+                'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
     }
 
     @Autowired
+    @Qualifier('waitingTransferHandler')
     RequestHandler handler
 
     @Autowired
@@ -42,7 +42,7 @@ class PermissionsSpec extends Specification {
                 VALUES ('waits', 'waits', 'PENDING', FALSE, 1, 10, 'PAY', now() - INTERVAL '1 minute')''').update()
 
         when:
-        handler.handle('waits')
+        handler.handle('waits', 'PAY')
 
         then:
         jdbc.sql("SELECT status FROM transfers WHERE id = 'waits'").query(String).single() == 'COMPLETED'
@@ -59,7 +59,7 @@ class PermissionsSpec extends Specification {
 
         where:
         statement << ['CREATE TABLE copies (id INT)', 'DROP TABLE transfers', 'DELETE FROM transfers', 'UPDATE quotes SET amount = 1',
-                      'TABLE users', 'TABLE exchange_rates',
+                      'UPDATE users SET name = name', 'UPDATE accounts SET bank = bank', 'TABLE exchange_rates',
                       "INSERT INTO transfers (id) VALUES ('new')"]
     }
 }

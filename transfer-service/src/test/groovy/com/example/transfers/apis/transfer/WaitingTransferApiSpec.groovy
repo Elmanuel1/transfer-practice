@@ -1,31 +1,24 @@
 package com.example.transfers.apis.transfer
 
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.LedgerAppRunner
 import com.example.transfers.ApiSpecification
-import com.example.transfers.database.Database
-import com.example.transfers.database.DbTransaction
-import com.example.transfers.exception.ApiExceptionHandler
 import com.example.transfers.exception.LedgerDidNotAnswerException
+import com.example.transfers.models.transfer.BankRequest
 import com.example.transfers.models.transfer.BankTransfer
 import com.example.transfers.models.transfer.CompletedTransfer
 import com.example.transfers.models.transfer.FirstRequest
 import com.example.transfers.models.transfer.ScheduledTransfer
 import com.example.transfers.models.transfer.Transfer
+import com.example.transfers.models.transfer.WaitingForBank
 import com.example.transfers.models.transfer.WaitingTransfer
 import com.example.transfers.repositories.transfer.TransferRepository
 import com.example.transfers.services.quote.QuoteService
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.function.Consumer
 
 // Most of these tests save a transfer that waits themselves.
 class WaitingTransferApiSpec extends ApiSpecification {
@@ -38,9 +31,6 @@ class WaitingTransferApiSpec extends ApiSpecification {
     @Autowired
     QuoteService quotes
 
-    @Autowired
-    Database database
-
     def "the database accepts #request of a #status transfer #route, and it is read as it was saved"() {
         given:
         def account = newAccount(1000)
@@ -50,7 +40,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         when:
         inTransaction { tx ->
-            def quote = quotes.findForUpdate(tx, quoteId)
+            def quote = quotes.find(quoteId)
             waiting = make(id, quote, quote.price())
             repository.insert(tx, waiting)
         }
@@ -72,10 +62,12 @@ class WaitingTransferApiSpec extends ApiSpecification {
         'SCHEDULED'   | 'DELIVER' | 'inside'                | { transferId, from, cost -> new WaitingTransfer.DeliverInside(new ScheduledTransfer(transferId, from), cost, SINCE) }
         'SCHEDULED'   | 'RETURN'  | 'inside'                | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
         'SCHEDULED'   | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new ScheduledTransfer(transferId, from), null, SINCE) }
+        'IN_PROGRESS' | 'SEND_TO_BANK' | 'through a bank'   | { transferId, from, cost -> new WaitingForBank(new BankTransfer.InProgress(transferId, from, cost), BankRequest.SEND_TO_BANK, SINCE) }
+        'IN_PROGRESS' | 'RESULT'  | 'through a bank'        | { transferId, from, cost -> new WaitingForBank(new BankTransfer.InProgress(transferId, from, cost), BankRequest.RESULT, SINCE) }
         'IN_PROGRESS' | 'DELIVER' | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.InProgress(transferId, from, cost), SINCE) }
-        'IN_PROGRESS' | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04'), SINCE) }
+        'IN_PROGRESS' | 'DELIVER' | 'that came back early'  | { transferId, from, cost -> new WaitingTransfer.Deliver(new BankTransfer.ReturnedEarly(transferId, from, cost, 'AC04', null), SINCE) }
         'IN_PROGRESS' | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.InProgress(transferId, from, cost), 'AC04', SINCE) }
-        'SETTLED'     | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost), 'AC04', SINCE) }
+        'SETTLED'     | 'RETURN'  | 'through a bank'        | { transferId, from, cost -> new WaitingTransfer.Return(new BankTransfer.Settled(transferId, from, cost, null), 'AC04', SINCE) }
     }
 
     def "a transfer that the ledger could not save waits, and its money moves later, once"() {
@@ -111,51 +103,18 @@ class WaitingTransferApiSpec extends ApiSpecification {
         LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
     }
 
-    def "a bank event that comes before the bank was asked is 409 and does not use up its id"() {
-        given:
-        def id = pendingTransfer(newAccount(1000), 100)
-        def pending = transfers.find(id)
-        def waiting = new FirstRequest.Send(pending, SINCE)
-        update(waiting)
-        def log = new ListAppender<ILoggingEvent>()
-        log.start()
-        def logger = LoggerFactory.getLogger(ApiExceptionHandler) as Logger
-        logger.addAppender(log)
-
-        expect:
-        bankEventOnly(id, 'SETTLED', "early-$id").with { [it.status, it.body.detail] } ==
-                [409, "Transfer $id was not sent to the bank yet, so SETTLED cannot apply now".toString()]
-        transfers.find(id) == waiting
-        log.list*.level == [Level.WARN]
-
-        when:
-        update(pending)
-
-        then:
-        bankEvent(id, 'SETTLED', "early-$id").status == 200
-        get("/transfers/$id").body.status == 'SETTLED'
-
-        cleanup:
-        logger?.detachAppender(log)
-    }
-
     def "#event is saved at once, and the money moves when the ledger did it"() {
         given:
         def account = newAccount(1000)
         def id = pendingTransfer(account, 100)
 
         when:
-        def replies = (1..2).collect { bankEventOnly(id, event, "event-$id", 'AC01') }
+        saveBankReport(id, event, 'AC01')
 
         then: 'the customer sees no change yet, and the reason of the bank waits too'
-        replies*.status == [200, 200]
         (transfers.find(id) as WaitingTransfer).request().name() == request
         get("/transfers/$id").body.with { [it.status, it.failure] } == ['IN_PROGRESS', null]
         balances(account) == [1000, 899]
-
-        and: 'no other event can apply now, also when it says the same'
-        bankEventOnly(id, 'REJECTED').with { [it.status, it.body.detail] } ==
-                [409, "Transfer $id is IN_PROGRESS and waits for $request, so REJECTED can never apply".toString()]
 
         when:
         carryOut(id)
@@ -166,18 +125,18 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         where:
         event      | request   | status     | reason | balance
-        'SETTLED'     | 'DELIVER' | 'SETTLED'  | null   | 899
-        'REJECTED' | 'RETURN'  | 'REJECTED' | 'AC01' | 1000
+        'PAID'     | 'DELIVER' | 'SETTLED'  | null   | 899
+        'NOT_PAID' | 'RETURN'  | 'REJECTED' | 'AC01' | 1000
     }
 
     def "a return of a settled payment shows its reason when the money is back"() {
         given:
         def account = newAccount(1000)
         def id = pendingTransfer(account, 100)
-        bankEvent(id, 'SETTLED')
+        bankReports(id, 'PAID')
 
         when:
-        bankEventOnly(id, 'RETURNED', "return-$id", 'AC04')
+        saveBankReport(id, 'RETURNED', 'AC04')
 
         then:
         get("/transfers/$id").body.with { [it.status, it.failure] } == ['SETTLED', null]
@@ -198,10 +157,10 @@ class WaitingTransferApiSpec extends ApiSpecification {
         def held = balances(account)
 
         when:
-        def replies = [bankEventOnly(id, 'SETTLED')] + (1..2).collect { bankEventOnly(id, 'RETURNED', "return-$id", 'AC04') }
+        saveBankReport(id, 'PAID')
+        saveBankReport(id, 'RETURNED', 'AC04')
 
         then:
-        replies*.status == [200, 200, 200]
         transfers.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['IN_PROGRESS', 'DELIVER', true]
         balances(account) == held
 
@@ -238,9 +197,5 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
     private void update(Transfer transfer) {
         inTransaction { tx -> repository.update(tx, transfer) }
-    }
-
-    private void inTransaction(Closure<?> work) {
-        database.inTransaction(work as Consumer<DbTransaction>)
     }
 }

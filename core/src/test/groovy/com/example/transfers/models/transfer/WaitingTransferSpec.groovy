@@ -1,11 +1,7 @@
 package com.example.transfers.models.transfer
 
 import com.example.transfers.SampleData
-import com.example.transfers.exception.BankEventNotApplicableException
-import com.example.transfers.exception.BankEventTooEarlyException
-import com.example.transfers.exception.TransferNotFoundException
 import com.example.transfers.models.bank.Bank
-import com.example.transfers.models.bankevent.BankEventType
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.quote.Quote
@@ -65,19 +61,19 @@ class WaitingTransferSpec extends Specification {
         where:
         name                                         | next
         'PENDING PAY'                                | new CompletedTransfer('tr', INSIDE, QUOTED)
-        'PENDING SEND'                               | inProgress(OUTSIDE, QUOTED)
+        'PENDING SEND'                               | new WaitingForBank(inProgress(OUTSIDE, QUOTED), BankRequest.SEND_TO_BANK, NOW)
         'SCHEDULED SEND inside'                      | new ScheduledTransfer('tr', INSIDE)
         'SCHEDULED SEND inside with a limit'         | new ScheduledTransfer('tr', INSIDE_LIMITED)
         'SCHEDULED SEND through a bank'              | new ScheduledTransfer('tr', OUTSIDE)
         'SCHEDULED SEND through a bank with a limit' | new ScheduledTransfer('tr', OUTSIDE_LIMITED)
         'SCHEDULED DELIVER'                          | new CompletedTransfer('tr', INSIDE, QUOTED)
         'SCHEDULED DELIVER with a limit'             | new CompletedTransfer('tr', INSIDE_LIMITED, OF_THE_DAY)
-        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED)
-        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED)
+        'SCHEDULED RETURN inside'                    | new CancelledTransfer('tr', INSIDE_LIMITED, null)
+        'SCHEDULED RETURN through a bank'            | new CancelledTransfer('tr', OUTSIDE_LIMITED, null)
         'IN_PROGRESS DELIVER'                            | settled(OUTSIDE_LIMITED, OF_THE_DAY)
         'IN_PROGRESS DELIVER after an early return'      | new Return(settled(OUTSIDE_LIMITED, OF_THE_DAY), 'AC04', NOW)
-        'IN_PROGRESS RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
-        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04')
+        'IN_PROGRESS RETURN'                             | new BankTransfer.Rejected('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04', null)
+        'SETTLED RETURN'                             | new BankTransfer.Returned('tr', OUTSIDE_LIMITED, OF_THE_DAY, 'AC04', null)
     }
 
     def "#name that the ledger did too late becomes #next"() {
@@ -91,7 +87,7 @@ class WaitingTransferSpec extends Specification {
 
     def "only a first request can be refused, and then #name is REJECTED"() {
         expect:
-        WAITING[name].refused('AM04') == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04')
+        WAITING[name].refused('AM04') == new BankTransfer.Rejected('tr', WAITING[name].quote(), QUOTED, 'AM04', null)
 
         and:
         WAITING.findAll { it.value instanceof FirstRequest }.keySet() ==
@@ -127,7 +123,7 @@ class WaitingTransferSpec extends Specification {
         given:
         def row = TransferRow.from(next)
         def old = new TransferRow(row.transferId(), row.quoteId(), 'PENDING', row.returnReceived(), row.reasonCode(),
-                row.usedExchangeRate(), row.paidAmount(), row.waitingFor(), row.waitingSince())
+                row.usedExchangeRate(), row.paidAmount(), row.waitingFor(), row.waitingSince(), null)
 
         expect:
         old.toTransfer(QuoteRow.from(next.quote()).toQuote()) == next
@@ -140,42 +136,6 @@ class WaitingTransferSpec extends Specification {
         'RETURN'  | WAITING['IN_PROGRESS RETURN']
     }
 
-    def "a return that arrives while DELIVER waits is kept, and follows"() {
-        when:
-        def after = WAITING['IN_PROGRESS DELIVER'].sentThrough(Bank.PARTNER).apply(BankEventType.RETURNED, 'AC04', NOW)
-
-        then:
-        after == WAITING['IN_PROGRESS DELIVER after an early return']
-    }
-
-    def "a bank that reports #event on #name gets #refusal"() {
-        when:
-        WAITING[name].sentThrough(Bank.PARTNER).apply(event, null, NOW)
-
-        then:
-        thrown(refusal)
-
-        when:
-        WAITING[name].sentThrough(Bank.NORTH)
-
-        then:
-        thrown(TransferNotFoundException)
-
-        where:
-        [name, event] << [WAITING.keySet(), BankEventType.values()].combinations() - [['IN_PROGRESS DELIVER', BankEventType.RETURNED]]
-        refusal = name == 'PENDING PAY' || name.startsWith('SCHEDULED') ? TransferNotFoundException
-                : name == 'PENDING SEND' ? BankEventTooEarlyException : BankEventNotApplicableException
-    }
-
-    def "a refused event says that a return was received already"() {
-        when:
-        WAITING['IN_PROGRESS DELIVER after an early return'].apply(BankEventType.RETURNED, 'AC04', NOW)
-
-        then:
-        def refused = thrown(BankEventNotApplicableException)
-        refused.message == 'Transfer tr is IN_PROGRESS with a return received and waits for DELIVER, so RETURNED can never apply'
-    }
-
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {
         SampleData.quote(SampleData.order('acc', 100, receiver, EUR, LocalDate.of(2026, 1, 4), limit), QUOTED, bank)
     }
@@ -185,10 +145,10 @@ class WaitingTransferSpec extends Specification {
     }
 
     private static BankTransfer.ReturnedEarly returnedEarly(Quote quote, Price price) {
-        new BankTransfer.ReturnedEarly('tr', quote, price, 'AC04')
+        new BankTransfer.ReturnedEarly('tr', quote, price, 'AC04', null)
     }
 
     private static BankTransfer.Settled settled(Quote quote, Price price) {
-        new BankTransfer.Settled('tr', quote, price)
+        new BankTransfer.Settled('tr', quote, price, null)
     }
 }

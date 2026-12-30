@@ -24,7 +24,13 @@ class TransferSpec extends Specification {
         Transfer.start('tr', quote, EXPIRY.minusMillis(1)).with { [it.request(), it.status()] } == [request, TransferStatus.PENDING]
 
         when:
-        Transfer.start('tr', quote, EXPIRY)
+        quote.requireNotExpired(EXPIRY.minusMillis(1))
+
+        then:
+        noExceptionThrown()
+
+        when:
+        quote.requireNotExpired(EXPIRY)
 
         then:
         thrown(QuoteExpiredException)
