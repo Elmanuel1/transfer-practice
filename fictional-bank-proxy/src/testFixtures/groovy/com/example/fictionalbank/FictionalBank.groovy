@@ -5,8 +5,6 @@ import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -159,7 +157,7 @@ class FictionalBank implements AutoCloseable {
             def sent = call.requestMethod == 'POST'
             def content = sent ? new JsonSlurper().parseText(body) as Map : [:]
             def id = sent ? content.paymentId as String : call.requestURI.path.split('/').last()
-            if (call.requestHeaders.getFirst('X-Signature') != signature(call, body)) {
+            if (call.requestHeaders.getFirst('X-Signature') != Signature.of(KEY, call.requestMethod, call.requestURI.path, body)) {
                 text(call, 401, 'wrong signature')
                 return
             }
@@ -203,19 +201,9 @@ class FictionalBank implements AutoCloseable {
 
     static int post(int port, String body, String time = "${Instant.now().epochSecond}", String key = WEBHOOK_KEY) {
         def request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/bank-messages")).timeout(Duration.ofSeconds(10))
-                .header('X-Signature-Time', time).header('X-Signature', hmac(key, "$time\n$body"))
+                .header('X-Signature-Time', time).header('X-Signature', Signature.of(key, time, body))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
-    }
-
-    private static String signature(HttpExchange call, String body) {
-        hmac(KEY, [call.requestMethod, call.requestURI.path, body].join('\n'))
-    }
-
-    private static String hmac(String key, String text) {
-        def mac = Mac.getInstance('HmacSHA256')
-        mac.init(new SecretKeySpec(key.getBytes('UTF-8'), 'HmacSHA256'))
-        mac.doFinal(text.getBytes('UTF-8')).encodeHex().toString()
     }
 
     private static void json(HttpExchange call, int status, Map body) {
