@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed debezium_killed redis_killed database_killed
+FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed kafka_denied debezium_killed redis_killed database_killed
     transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update
     bank_proxy_killed bank_slow bank_down bank_messages_lost)
 
@@ -133,6 +133,10 @@ add_instance() { # <app> <address> <port that the apps use> <port of the instanc
     echo "$2 $1" >> "$HOSTS"
 }
 
+change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 --topic '*' --group '*' "$@"; }
+# Kafka refuses transfer-consumer to read, as after a mistake with its rights. Debezium only writes, so it goes on.
+REFUSE_TO_READ=(--deny-principal User:ANONYMOUS --operation Read)
+
 # The version that this one takes the place of: what the branch below has, which is main without BASE. On main, what it had before.
 build_the_version_before() {
     before=$(git merge-base HEAD "${BASE:-origin/main}")
@@ -170,6 +174,7 @@ break_it() {
         answers_late) delay_answers ;;
         ledger_reader_killed) kill_app 9091 ;;
         kafka_killed) docker kill "$BROKER" ;;
+        kafka_denied) change_the_rights --add "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker kill "$DEBEZIUM" ;;
         redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
         database_killed) docker kill "$SERVER" ;;
@@ -195,6 +200,7 @@ repair_it() {
         answers_late) stop_delaying_answers ;;
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
+        kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
         debezium_killed) docker start "$DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
         database_killed) docker start "$SERVER" ;;
@@ -215,7 +221,7 @@ repair_it() {
 # A fault that changes nothing proves nothing.
 check_that_it_is_noticed() {
     case $FAULT in
-        ledger_killed | answers_late | kafka_killed | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
+        ledger_killed | answers_late | kafka_killed | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
         redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
         ledger_frozen) grep -q 'This instance is the writer' "$OUT/ledger-service-$OTHER_LEDGER_PORT.log" || fail 'the other instance is not the writer' ;;
@@ -224,6 +230,7 @@ check_that_it_is_noticed() {
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
         bank_messages_lost) no_message_arrives || fail 'a message of the bank arrived' ;;
     esac
+    [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
 }
 # Once it runs again, it must not go on as the writer.
 check_the_frozen_one() { [ "$FAULT" != ledger_frozen ] || until_true grep -q 'This instance is not the writer' "$OUT/ledger-service-9090.log"; }
@@ -289,7 +296,13 @@ sql -c 'CREATE DATABASE transfers'
 docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
 transfers < load/faults_setup.sql
 make_the_bank_database
-start_kafka
+if [ "$FAULT" = kafka_denied ]; then
+    start_kafka -e KAFKA_AUTHORIZER_CLASS_NAME=org.apache.kafka.metadata.authorizer.StandardAuthorizer -e KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND=true
+    # With one rule for a topic, Kafka refuses all that no rule allows.
+    change_the_rights --add --allow-principal 'User:*' --operation All > /dev/null
+else
+    start_kafka
+fi
 docker run -d --name "$CACHE" --network host --memory 256m "$REDIS" --port 56379 --bind 127.0.0.1 > /dev/null
 docker run -d --name "$PROXY" --network host --memory 256m "$TOXIPROXY" -host=127.0.0.1 > /dev/null
 toxiproxy POST '' --json "{\"name\": \"database\", \"listen\": \"127.0.0.1:15432\", \"upstream\": \"127.0.0.1:$PORT\"}"

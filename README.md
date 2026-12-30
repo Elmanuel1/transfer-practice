@@ -396,6 +396,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `answers_late` | The ledger moves the money, but its answers come too late |
 | `ledger_reader_killed` | `ledger-reader` dies, so there are no quotes |
 | `kafka_killed`, `debezium_killed`, `redis_killed` | One of them dies |
+| `kafka_denied` | Kafka refuses to let `transfer-consumer` read, and then allows it again |
 | `database_killed` | PostgreSQL dies, with all databases |
 | `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
 | `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |

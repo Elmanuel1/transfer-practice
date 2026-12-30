@@ -18,12 +18,12 @@ KAFKA=apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f6
 
 # A topic can be there although the answer came too late, and it is asked for again.
 make_topic() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:59092 --create --if-not-exists --topic "$1" --partitions 1 > /dev/null; }
-start_kafka() {
+start_kafka() { # [option of docker run...]
     docker run -d --name "$BROKER" --network host --memory 1g -e KAFKA_HEAP_OPTS=-Xmx512m -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
         -e KAFKA_LISTENERS=PLAINTEXT://127.0.0.1:59092,CONTROLLER://127.0.0.1:59093 -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:59092 \
         -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
         -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:59093 -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
-        -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false "$KAFKA" > /dev/null
+        -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false "$@" "$KAFKA" > /dev/null
     until_true make_topic "__debezium-heartbeat.$TOPIC_PREFIX"
 }
 
