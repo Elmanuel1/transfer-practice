@@ -1,8 +1,10 @@
 package com.example.ledger.apis.ledger;
 
+import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.transfers.apis.request.RequestValidator;
 import lombok.extern.slf4j.Slf4j;
 
 /** Writes one line for each answer. */
@@ -32,6 +34,6 @@ final class AnswerLog {
 
     // A wrong one can be anything, such as an email address, so it is not shown.
     static String transferId(RecordRequest request) {
-        return Require.isId(request.getClientId()) ? request.getClientId() : "not shown";
+        return RequestValidator.isId(request.getClientId()) ? request.getClientId() : InvalidLedgerRequestException.NOT_SHOWN;
     }
 }

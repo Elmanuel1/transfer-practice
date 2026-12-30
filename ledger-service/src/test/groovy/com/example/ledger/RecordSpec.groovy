@@ -466,6 +466,14 @@ class RecordSpec extends LedgerSpecification {
         message.size() < 200
     }
 
+    def "the longest name can be all emoji"() {
+        when:
+        def answer = record(send: money(newAccount(USD: 100), BOB_OUTSIDE.toBuilder().setName('\uD83D\uDCB6' * 140).build(), 40))
+
+        then:
+        answer.outcome == OUTCOME_RECORDED
+    }
+
     def "a send with #problem gets an answer, and nothing changes"() {
         given:
         def alice = newAccount(USD: 100, JPY: 100)

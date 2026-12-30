@@ -18,6 +18,8 @@ class BreakerSpec extends FictionalBankSpecification {
         given: "a bank that answers no send, and no question"
         def others = (1..CALLS).collect { UUID.randomUUID().toString() }
         def older = (1..2).collect { UUID.randomUUID().toString() }
+        def atTheBank = UUID.randomUUID().toString()
+        bank.payments[atTheBank] = [paymentId: atTheBank, status: 'PDNG']
         bank.isDown = true
         others.each { app.calls.send(payment(it)) }
         soon.eventually { assert warnings().any { it.startsWith('This app stops calling the bank') } }
@@ -25,13 +27,13 @@ class BreakerSpec extends FictionalBankSpecification {
         when:
         app.calls.send(payment(id))
         timePasses('4 minutes')
-        older.each { stopped ->
-            app.calls.send(payment(stopped))
-            timePasses('5 minutes', stopped)
-            soon.eventually { assert row(stopped).next_call == 'FIND_STATUS' }
+        [[older[0]], [older[1], atTheBank]].each { stopped ->
+            stopped.each { app.calls.send(payment(it)) }
+            stopped.each { timePasses('5 minutes', it) }
+            soon.eventually { assert stopped.every { row(it).next_call == 'FIND_STATUS' } }
         }
 
-        then: "older ones were stopped twice since then, but it still waits, and no send is saved"
+        then: "others were stopped twice since then, but it still waits, and no send is saved"
         row().subMap('status', 'sends', 'next_call') == [status: 'PENDING', sends: 0, next_call: 'SEND']
 
         when:
@@ -47,7 +49,7 @@ class BreakerSpec extends FictionalBankSpecification {
 
         when:
         bank.isDown = false
-        [id, *older, *others].each { timePasses(TRUSTED_AFTER, it) }
+        [id, *older, atTheBank, *others].each { timePasses(TRUSTED_AFTER, it) }
 
         then:
         soon.eventually {
@@ -59,10 +61,22 @@ class BreakerSpec extends FictionalBankSpecification {
         soon.eventually { assert others.every { row(it).status == 'PAID' } }
         bank.taken.countBy { it }.every { it.value == 1 }
 
+        and: "the bank has one that we never sent, so no money goes back, and a person is told"
+        soon.eventually { assert row(atTheBank).subMap('status', 'cancelled_by') == [status: 'IN_PROGRESS', cancelled_by: null] }
+        bank.sends(atTheBank).empty
+        errors() == ["Payment $atTheBank is at the bank, and was never sent".toString()]
+
         and:
         metric('bank.payments.results', 'status', 'CANCELLED', 'cancelled_by', 'BANK_UNAVAILABLE').counter().count() == 3
         metric('bank.payments.results', 'status', 'PAID').counter().count() == CALLS
         metric('bank.sends', 'number', '1').counter().count() + metric('bank.sends', 'number', '2').counter().count() >= CALLS
+
+        when: "the bank pays it"
+        bank.payments[atTheBank] = [paymentId: atTheBank, status: 'ACSC']
+        timePasses('5 minutes', atTheBank)
+
+        then:
+        soon.eventually { assert row(atTheBank).status == 'PAID' }
     }
 
     private RequiredSearch metric(String name, String... tags) {
