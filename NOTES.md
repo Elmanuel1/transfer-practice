@@ -306,7 +306,7 @@ payment that was not sent has no answer yet, as when the ledger does not answer.
 that asks what became of a request has none: it calls seldom, and has to see when the ledger is back. The settings are `ledger.client.breaker.*`.
 
 The proxy of a bank has the same breaker, with a wait of 15 seconds. It asks the breaker before it takes a payment from the database. So while the bank is down, no payment is saved as sent, and none is
-asked about: 300,000 open payments would only make a queue. A payment that has waited for 5 minutes by then is not sent any more. Once the bank is back, the proxy asks for its status, and when the bank
+asked about: 300,000 open payments would only make a queue. A payment that has waited for 10 minutes by then is not sent any more. Once the bank is back, the proxy asks for its status, and when the bank
 does not have it, the payment is `CANCELLED` with `BANK_UNAVAILABLE`. The settings are `bank-proxy.breaker.*` and `bank-proxy.stop-unsent-after`.
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
