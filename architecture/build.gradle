@@ -15,6 +15,8 @@ dependencies {
     testImplementation project(':jobs')
     testImplementation project(':retries')
     testImplementation project(':cache')
+    testImplementation project(':circuit-breaker')
+    testImplementation project(':bank-proxy')
     testImplementation libs.archunit
 }
 
@@ -39,5 +41,6 @@ def checkRules = { String name, String app, String rootPackage, String expectedC
 checkRules('ledgerTest', 'ledger-service', ledgerPackage, 'LedgerServiceApplication,services.ledger.LedgerService,models.ledger.LedgerRequest')
 checkRules('ledgerReaderTest', 'ledger-reader', ledgerReaderPackage, 'LedgerReaderApplication,services.ledger.LedgerService,models.ledger.LedgerEntry')
 checkRules('ledgerClientTest', 'ledger-client', ledgerClientPackage, 'clients.LedgerClient,config.LedgerClientConfig,models.ledger.LedgerRequest')
+checkRules('bankProxyTest', 'bank-proxy', bankProxyPackage, 'config.BankProxyConfig,services.payment.PaymentService,models.payment.Payment')
 
-tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest' }
+tasks.named('test') { dependsOn 'ledgerTest', 'ledgerReaderTest', 'ledgerClientTest', 'bankProxyTest' }
