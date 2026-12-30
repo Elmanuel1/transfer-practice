@@ -33,6 +33,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     private final JdbcClient jdbc;
     private final CancellationRequestRepository cancellations;
+    private final BankMessageRepository messages;
     private final StandbyWait standby;
 
     @Override
@@ -161,19 +162,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code) {
-        int saved = jdbc.sql(
-                        """
-                        INSERT INTO bank_messages (message_id, payment_id, code) VALUES (:messageId, :id, :code)
-                        ON CONFLICT DO NOTHING
-                        """)
-                .param("messageId", messageId)
-                .param("id", id.value())
-                .param("code", code)
-                .update();
-        if (saved == 0) {
-            standby.waitAtCommit(tx);
-        }
-        return saved == 1;
+        return messages.insert(tx, messageId, id, code);
     }
 
     @Override
