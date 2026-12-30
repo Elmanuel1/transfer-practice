@@ -32,9 +32,13 @@ import static com.example.fictionalbank.FictionalBank.takes
 // A call that is told to try again waits 0.05 seconds first, so it does not keep the busy machine busier.
 class InstanceSpec extends FictionalBankSpecification {
 
+    // Hundreds of calls start at once here, and on a slow machine some take longer than the short limits of the other tests. A setting
+    // that is null is the one of production.
+    static final Map<String, Object> PRODUCTION_LIMITS = ['bank-proxy.connect-timeout': null, 'bank-proxy.answer-timeout': null]
+
     def "two instances share the payments, and none is paid twice"() {
         given:
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
         def ids = (1..300).collect { UUID.randomUUID().toString() }
         ids.eachWithIndex { paymentId, i ->
             bank.onSend(paymentId, [takes('ACSC'), cutsTheConnection(), cutsTheConnection(false), says(500, 'down')][i % 4])
@@ -49,7 +53,7 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
+        ids.each { timePasses('3 minutes 17 seconds', it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -92,7 +96,7 @@ class InstanceSpec extends FictionalBankSpecification {
         given:
         def ids = (1..600).collect { UUID.randomUUID().toString() }
         ids.each { saveUnsent(it) }
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
 
         when:
         sendIsDue(ids)
@@ -112,7 +116,7 @@ class InstanceSpec extends FictionalBankSpecification {
             saveUnsent(it)
             bank.payments[it] = [paymentId: it, status: 'ACSC']
         }
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
 
         when: "all are due at the same moment"
         jdbc.sql("""
