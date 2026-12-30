@@ -48,7 +48,8 @@ class SendSpec extends ProxySpecification {
         row.next_call_at == row.created_at
 
         and: "the log has one line about it, without a name or an account number"
-        log.list.findAll { it.level.isGreaterOrEqual(Level.INFO) }*.formattedMessage == ["Payment $id of 10.50 USD is saved".toString()]
+        // The connection pool writes lines too, when this is the first test that needs the database.
+        log.list.findAll { it.level.isGreaterOrEqual(Level.INFO) && it.loggerName.startsWith('com.example.') }*.formattedMessage == ["Payment $id of 10.50 USD is saved".toString()]
         !log.list.any { event -> ['Alice', 'Main Street', 'Bob', '0123456789', 'Rent'].any { event.formattedMessage.contains(it) } }
     }
 
