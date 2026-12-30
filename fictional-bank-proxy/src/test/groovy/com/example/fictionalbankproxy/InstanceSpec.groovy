@@ -11,6 +11,7 @@ import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.BeanCreationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
@@ -268,6 +269,7 @@ class InstanceSpec extends FictionalBankSpecification {
         then:
         row().status == 'PAID'
         jdbc.sql('SELECT count(*) FROM bank_messages WHERE payment_id = ?').param(id).query(Integer).single() == 1
+        app.context.getBean(MeterRegistry).get('bank.answers.rejected').counter().count() == 1
 
         cleanup:
         app?.close()
