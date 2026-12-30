@@ -39,3 +39,5 @@ tasks.register('bank', Sync) {
 bootRun {
     workingDir = rootDir
 }
+
+test { testLogging.showStandardStreams = true }
