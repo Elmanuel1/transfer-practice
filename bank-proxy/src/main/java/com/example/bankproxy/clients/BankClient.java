@@ -2,7 +2,7 @@ package com.example.bankproxy.clients;
 
 import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
-import com.example.bankproxy.models.payment.CancellationAnswer;
+import com.example.bankproxy.models.payment.BankCancellationStatus;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -119,7 +119,7 @@ public class BankClient {
         if (reply instanceof CancellationReply.UnknownCode unknown) {
             BankCode.logUnknown(order.id(), unknown.code());
         }
-        return reply instanceof CancellationReply.Answered(CancellationAnswer(var code, String reason))
+        return reply instanceof CancellationReply.Received(BankCancellationStatus(var code, String reason))
                 ? CancellationReply.of(code, BankCode.knownReason(reason, order.id()))
                 : reply;
     }
@@ -147,7 +147,7 @@ public class BankClient {
                     .exchangeForRequiredValue((sent, received) -> new BankResponse(
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
-            if (!translator.readReference(response).fits(order, message)) {
+            if (!translator.readOriginalTransaction(response).matches(order, message)) {
                 paymentLog.rejectReport(id, "got an answer about another payment or another amount, so it does not count");
                 return noAnswer;
             }

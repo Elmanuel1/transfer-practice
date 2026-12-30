@@ -9,7 +9,7 @@ import com.example.bankproxy.models.message.BankMessage.CancellationReport;
 import com.example.bankproxy.models.message.BankMessage.Content;
 import com.example.bankproxy.models.message.BankMessage.ReturnReport;
 import com.example.bankproxy.models.message.BankMessage.StatusReport;
-import com.example.bankproxy.models.payment.CancellationAnswer;
+import com.example.bankproxy.models.payment.BankCancellationStatus;
 import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.SendReply;
@@ -60,7 +60,7 @@ public class BankMessageReader {
                         BankCode.logUnknown(id, unknown.code());
                         yield message.content();
                     }
-                    case CancellationReport(CancellationReply.Answered(CancellationAnswer(var code, String reason))) ->
+                    case CancellationReport(CancellationReply.Received(BankCancellationStatus(var code, String reason))) ->
                         new CancellationReport(CancellationReply.of(code, BankCode.knownReason(reason, id)));
                     case ReturnReport(String reason) -> new ReturnReport(BankCode.knownReason(reason, id));
                     case StatusReport _, CancellationReport _ -> message.content();

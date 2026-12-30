@@ -10,10 +10,10 @@ import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.BankMessage.CancellationReport;
 import com.example.bankproxy.models.message.BankMessage.ReturnReport;
 import com.example.bankproxy.models.message.BankMessage.StatusReport;
-import com.example.bankproxy.models.payment.AnswerReference;
-import com.example.bankproxy.models.payment.CancellationAnswer.Code;
+import com.example.bankproxy.models.payment.BankCancellationStatus.Code;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
+import com.example.bankproxy.models.payment.OriginalTransactionReference;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.bankproxy.models.payment.PaymentOrder;
@@ -165,12 +165,12 @@ class FictionalBankMapper implements BankTranslator {
     }
 
     @Override
-    public AnswerReference readReference(BankResponse response) {
-        return read(response).map(FictionalBankMapper::toReference).orElse(new AnswerReference(null, null, null, null));
+    public OriginalTransactionReference readOriginalTransaction(BankResponse response) {
+        return read(response).map(FictionalBankMapper::toReference).orElse(new OriginalTransactionReference(null, null, null, null));
     }
 
-    private static AnswerReference toReference(AnswerBody answer) {
-        return new AnswerReference(answer.paymentId(), answer.amount(), answer.currency(), answer.cancellationRequestId());
+    private static OriginalTransactionReference toReference(AnswerBody answer) {
+        return new OriginalTransactionReference(answer.paymentId(), answer.amount(), answer.currency(), answer.cancellationRequestId());
     }
 
     @Override

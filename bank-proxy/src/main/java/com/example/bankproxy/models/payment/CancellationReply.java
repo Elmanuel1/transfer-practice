@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 /** What came back when the bank was asked to cancel a payment. */
 public sealed interface CancellationReply {
 
-    record Answered(CancellationAnswer answer) implements CancellationReply {}
+    record Received(BankCancellationStatus bankStatus) implements CancellationReply {}
 
     /** A code that the translator does not know. It is never taken as cancelled or refused. */
     record UnknownCode(String code) implements CancellationReply {}
@@ -15,12 +15,12 @@ public sealed interface CancellationReply {
 
     /** The code, when the message got another answer before. Otherwise null. */
     default @Nullable String contradiction(@Nullable CancellationRequest request, CancellationMessage message) {
-        return request != null && this instanceof Answered(CancellationAnswer answer) && request.contradicts(message, answer)
-                ? answer.code().name()
+        return request != null && this instanceof Received(BankCancellationStatus bankStatus) && request.contradicts(message, bankStatus)
+                ? bankStatus.code().name()
                 : null;
     }
 
-    static CancellationReply of(CancellationAnswer.Code code, @Nullable String reasonCode) {
-        return new Answered(new CancellationAnswer(code, reasonCode));
+    static CancellationReply of(BankCancellationStatus.Code code, @Nullable String reasonCode) {
+        return new Received(new BankCancellationStatus(code, reasonCode));
     }
 }

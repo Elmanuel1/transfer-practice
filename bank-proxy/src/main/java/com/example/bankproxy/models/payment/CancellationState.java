@@ -11,16 +11,16 @@ public sealed interface CancellationState {
     /** The last one that was saved to go to the bank, or null when the bank only gets asked for the status. */
     @Nullable CancellationMessage message();
 
-    @Nullable CancellationAnswer answer();
+    @Nullable BankCancellationStatus bankStatus();
 
-    static CancellationState pending(@Nullable CancellationMessage message, @Nullable CancellationAnswer answer) {
+    static CancellationState pending(@Nullable CancellationMessage message, @Nullable BankCancellationStatus bankStatus) {
         if (message == null) {
             return new Unsent();
         }
-        if (answer == null) {
+        if (bankStatus == null) {
             return new Sent(message);
         }
-        return answer.neverHadThePayment() ? new NeverArrived(message, answer) : new Undecided(message, answer);
+        return bankStatus.neverHadThePayment() ? new NeverArrived(message, bankStatus) : new Undecided(message, bankStatus);
     }
 
     /** For a payment that was never sent. */
@@ -37,7 +37,7 @@ public sealed interface CancellationState {
         }
 
         @Override
-        public @Nullable CancellationAnswer answer() {
+        public @Nullable BankCancellationStatus bankStatus() {
             return null;
         }
     }
@@ -51,13 +51,13 @@ public sealed interface CancellationState {
         }
 
         @Override
-        public @Nullable CancellationAnswer answer() {
+        public @Nullable BankCancellationStatus bankStatus() {
             return null;
         }
     }
 
     /** The bank has the request, and has not decided. */
-    record Undecided(CancellationMessage message, CancellationAnswer answer) implements CancellationState {
+    record Undecided(CancellationMessage message, BankCancellationStatus bankStatus) implements CancellationState {
 
         @Override
         public CancellationStatus status() {
@@ -66,7 +66,7 @@ public sealed interface CancellationState {
     }
 
     /** The bank says that it never had the payment. It can still arrive. */
-    record NeverArrived(CancellationMessage message, CancellationAnswer answer) implements CancellationState {
+    record NeverArrived(CancellationMessage message, BankCancellationStatus bankStatus) implements CancellationState {
 
         @Override
         public CancellationStatus status() {
@@ -75,7 +75,7 @@ public sealed interface CancellationState {
     }
 
     record Accepted(
-            @Nullable CancellationMessage message, @Nullable CancellationAnswer answer, Instant decidedAt)
+            @Nullable CancellationMessage message, @Nullable BankCancellationStatus bankStatus, Instant decidedAt)
             implements CancellationState {
 
         @Override
@@ -85,7 +85,7 @@ public sealed interface CancellationState {
     }
 
     record Rejected(
-            @Nullable CancellationMessage message, @Nullable CancellationAnswer answer, Instant decidedAt)
+            @Nullable CancellationMessage message, @Nullable BankCancellationStatus bankStatus, Instant decidedAt)
             implements CancellationState {
 
         @Override

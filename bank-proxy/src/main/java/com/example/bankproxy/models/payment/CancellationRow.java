@@ -36,7 +36,7 @@ public record CancellationRow(
     public static CancellationRow from(PaymentId id, CancellationRequest request) {
         CancellationState state = request.state();
         CancellationMessage message = state.message();
-        CancellationAnswer answer = state.answer();
+        BankCancellationStatus bankStatus = state.bankStatus();
         Instant decidedAt =
                 switch (state) {
                     case Accepted accepted -> accepted.decidedAt();
@@ -48,8 +48,8 @@ public record CancellationRow(
                 request.requestedBy().name(),
                 state.status().name(),
                 message == null ? request.requestedBy().reasonCode() : message.reasonCode(),
-                answer == null ? null : answer.code().name(),
-                answer == null ? null : answer.reasonCode(),
+                bankStatus == null ? null : bankStatus.code().name(),
+                bankStatus == null ? null : bankStatus.reasonCode(),
                 message == null ? 0 : message.number(),
                 message == null ? null : message.id().value(),
                 request.requestedAt().atOffset(ZoneOffset.UTC),
@@ -68,13 +68,13 @@ public record CancellationRow(
                         messages,
                         Objects.requireNonNull(cancellationReasonCode),
                         Objects.requireNonNull(sentAt).toInstant());
-        CancellationAnswer said =
-                answer == null ? null : new CancellationAnswer(CancellationAnswer.Code.valueOf(answer), answerReasonCode);
+        BankCancellationStatus bankStatus =
+                answer == null ? null : new BankCancellationStatus(BankCancellationStatus.Code.valueOf(answer), answerReasonCode);
         CancellationState state =
                 switch (CancellationStatus.valueOf(Objects.requireNonNull(cancellationStatus))) {
-                    case PENDING -> CancellationState.pending(message, said);
-                    case ACCEPTED -> new Accepted(message, said, Objects.requireNonNull(decidedAt).toInstant());
-                    case REJECTED -> new Rejected(message, said, Objects.requireNonNull(decidedAt).toInstant());
+                    case PENDING -> CancellationState.pending(message, bankStatus);
+                    case ACCEPTED -> new Accepted(message, bankStatus, Objects.requireNonNull(decidedAt).toInstant());
+                    case REJECTED -> new Rejected(message, bankStatus, Objects.requireNonNull(decidedAt).toInstant());
                 };
         return new CancellationRequest(
                 CancelledBy.valueOf(requestedBy), Objects.requireNonNull(requestedAt).toInstant(), state);

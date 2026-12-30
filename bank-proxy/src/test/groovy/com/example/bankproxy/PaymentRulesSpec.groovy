@@ -1,6 +1,6 @@
 package com.example.bankproxy
 
-import com.example.bankproxy.models.payment.CancellationAnswer
+import com.example.bankproxy.models.payment.BankCancellationStatus
 import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
@@ -115,7 +115,7 @@ class PaymentRulesSpec extends Specification {
 
     private static CancellationReply reply(String text) {
         def (code, reason) = [*text.split(' '), null]
-        CancellationReply.of(CancellationAnswer.Code.valueOf(code), reason)
+        CancellationReply.of(BankCancellationStatus.Code.valueOf(code), reason)
     }
 
     private static RetryPolicy policy(int trusted, int statusEvery) {

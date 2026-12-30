@@ -1,12 +1,12 @@
 package com.example.bankproxy.models.message;
 
-import com.example.bankproxy.models.payment.AnswerReference;
-import com.example.bankproxy.models.payment.CancellationAnswer;
+import com.example.bankproxy.models.payment.BankCancellationStatus;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.Decision;
+import com.example.bankproxy.models.payment.OriginalTransactionReference;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.RetryPolicy;
@@ -22,25 +22,25 @@ import org.jspecify.annotations.Nullable;
  * @param id the same when the bank repeats the message
  * @param code what the message says, as the bank wrote it
  */
-public record BankMessage(String id, PaymentId paymentId, String code, AnswerReference reference, Content content) {
+public record BankMessage(String id, PaymentId paymentId, String code, OriginalTransactionReference reference, Content content) {
 
     /** What the message changes. One that comes too late or about something else changes nothing. */
     public Reaction decide(Payment payment, Instant now, RetryPolicy policy) {
-        return reference.fits(payment.order(), null)
+        return reference.matches(payment.order(), null)
                 ? content.decide(payment, reference, now, policy)
                 : new Reaction.CallPerson("has another amount in a message of the bank");
     }
 
     public sealed interface Content {
 
-        Reaction decide(Payment payment, AnswerReference reference, Instant now, RetryPolicy policy);
+        Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy);
     }
 
     /** It counts as much as the reply to a send: "paid" is final, and after "failed" the bank is asked for the status. */
     public record StatusReport(SendReply reply) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, AnswerReference reference, Instant now, RetryPolicy policy) {
+        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             return switch (payment) {
                 case Payment.InProgress inProgress -> Reaction.of(inProgress, inProgress.decide(reply, now));
                 case Payment.Final result when result.contradiction(reply.result()) != null ->
@@ -55,17 +55,17 @@ public record BankMessage(String id, PaymentId paymentId, String code, AnswerRef
     public record CancellationReport(CancellationReply reply) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, AnswerReference reference, Instant now, RetryPolicy policy) {
+        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             CancellationRequest request = payment.cancellation();
             CancellationMessage message = request == null ? null : request.state().message();
             if (request == null || message == null) {
                 return new Reaction.CallPerson("has no cancellation request at the bank, and the bank answers one");
             }
-            if (!reference.names(message) || !(reply instanceof CancellationReply.Answered(CancellationAnswer answer))) {
+            if (!reference.refersTo(message) || !(reply instanceof CancellationReply.Received(BankCancellationStatus bankStatus))) {
                 return new Reaction.Nothing();
             }
             if (reply.contradiction(request, message) != null) {
-                return new Reaction.CallPerson("got a second answer to its cancellation request, %s".formatted(answer.code()));
+                return new Reaction.CallPerson("got a second answer to its cancellation request, %s".formatted(bankStatus.code()));
             }
             return payment instanceof Payment.InProgress inProgress
                     ? Reaction.of(inProgress, inProgress.decide(reply, now))
@@ -77,7 +77,7 @@ public record BankMessage(String id, PaymentId paymentId, String code, AnswerRef
     public record ReturnReport(@Nullable String reasonCode) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, AnswerReference reference, Instant now, RetryPolicy policy) {
+        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             return switch (payment) {
                 case Payment.Paid _ -> new Reaction.Return(List.of(), reasonCode);
                 case Payment.InProgress inProgress -> new Reaction.Return(List.of(new Decision.End(inProgress.paid(now))), reasonCode);

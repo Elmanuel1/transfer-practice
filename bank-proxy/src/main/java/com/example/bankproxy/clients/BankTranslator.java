@@ -1,9 +1,9 @@
 package com.example.bankproxy.clients;
 
 import com.example.bankproxy.models.message.BankMessage;
-import com.example.bankproxy.models.payment.AnswerReference;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancellationReply;
+import com.example.bankproxy.models.payment.OriginalTransactionReference;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentInstruction;
 import com.example.bankproxy.models.payment.PaymentOrder;
@@ -31,7 +31,7 @@ public interface BankTranslator {
 
     CancellationReply readCancellationReply(BankResponse response);
 
-    AnswerReference readReference(BankResponse response);
+    OriginalTransactionReference readOriginalTransaction(BankResponse response);
 
     /** Returns when the bank signed the message. Throws InvalidSignatureException when the bank did not sign exactly this. */
     Instant verify(HttpHeaders headers, byte[] body);
