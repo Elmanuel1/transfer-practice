@@ -30,17 +30,15 @@ java_in_client() { # <name> <arguments of java...>
 }
 paid() { sql -d run -c "SELECT extract(epoch FROM clock_timestamp()), count(*) FROM payments WHERE status = 'PAID'"; }
 cpu() { awk '/^cpu /{print $5+$6, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
-JAR=$(ls fictional-bank-proxy/build/libs/fictional-bank-proxy-*[0-9].jar); JAR=${JAR#"$PWD"/}
 
-one_run() { # <name> <mode> <open calls of a copy> <copies> <limit of the bank> <who limits> <rate> <burst>
+one_run() { # <name> <before|after> <open calls of a copy> <copies> <most payments of a statement>
     docker rm -f bank one two three four > /dev/null 2>&1 || true
     sql -c 'DROP DATABASE IF EXISTS run WITH (FORCE)' -c 'CREATE DATABASE run TEMPLATE seed' -c CHECKPOINT
     java_in_client bank -Xmx512m -Dsun.net.httpserver.nodelay=true -Dsun.net.httpserver.maxIdleConnections=20000 -Dsun.net.httpserver.idleInterval=300 \
-        bankload/SlowBank.java 9000 "$DELAY" "$5"
-    local names=(one two three four) i batch=50
-    [[ $2 != *:* ]] || batch=${2#*:}
+        bankload/SlowBank.java 9000 "$DELAY" 0
+    local names=(one two three four) i
     for ((i = 0; i < $4; i++)); do
-        java_in_client "${names[i]}" -Xmx768m "-Dtrial.mode=${2%:*}" "-Dtrial.batch=$batch" "-Dtrial.limit=$6" "-Dtrial.rate=$7" "-Dtrial.burst=$8" -jar "$JAR" \
+        java_in_client "${names[i]}" -Xmx768m -jar "bankload/$2.jar" --bank-proxy.batch-size="$5" \
             --management.otlp.metrics.export.enabled=false --spring.datasource.url=jdbc:postgresql://first/run --spring.datasource.username=postgres \
             --bank-proxy.url=http://127.0.0.1:9000 --fictional-bank.key=k --fictional-bank.webhook-key=w \
             --spring.grpc.server.port=$((9100 + i)) --server.port=$((9200 + i)) --bank-proxy.open-calls="$3" --bank-proxy.stop-unsent-after=5h
@@ -71,25 +69,8 @@ echo "### $PART, the bank needs $DELAY ms
 
 | How | Copies | Most open calls of a copy | Paid a second | Most open at the bank | Most in a second at the bank | Refused by the bank | Wait for a question | Processors busy |
 |---|---|---|---|---|---|---|---|---|" > "$OUT/report.md"
-if [ "$PART" = speed ]; then
-    for calls in 200 1000; do
-        one_run 'pick 1, save 1 (today)' one $calls 1 0 none 1 1
-        one_run 'pick up to 50, save 1' pick $calls 1 0 none 1 1
-        one_run 'pick up to 50, save together' both $calls 1 0 none 1 1
-    done
-    one_run 'pick up to 100, save together' both:100 1000 1 0 none 1 1
-    one_run 'pick up to 50, save together' both 4000 1 0 none 1 1
-    one_run 'pick up to 100, save together' both:100 4000 1 0 none 1 1
-elif [ "$PART" = copies ]; then
-    for copies in 1 2 4; do
-        one_run 'pick 1, save 1 (today)' one 200 $copies 0 none 1 1
-        one_run 'pick up to 50, save together' both 200 $copies 0 none 1 1
-    done
-else
-    # The bank takes 500 in any second. We aim at 450, and at most 45 at once.
-    one_run 'no limit on our side' both 200 2 500 none 1 1
-    one_run 'each copy has half' both 200 2 500 local 225 22
-    one_run 'one shared count in the database' both 200 2 500 shared 450 45
-    one_run 'each copy has half, one copy stopped' both 200 1 500 local 225 22
-    one_run 'one shared count, one copy stopped' both 200 1 500 shared 450 45
-fi
+for copies in 1 2; do
+    one_run 'one at a time (main)' before 200 $copies 1
+    one_run 'up to 50 (this change)' after 200 $copies 50
+done
+[ "$PART" = speed ] || one_run 'up to 10 (this change)' after 200 1 10
