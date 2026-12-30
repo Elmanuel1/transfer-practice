@@ -1,0 +1,39 @@
+// The gRPC contract between the transfer apps and the proxy of a bank. Its Java classes are generated from src/main/proto.
+
+plugins {
+    alias(libs.plugins.protobuf)
+}
+
+dependencies {
+    api libs.grpc.protobuf
+    api libs.grpc.stub
+    // The rules in the proto file.
+    api libs.protovalidate
+
+    testImplementation project(':ledger-model')
+    constraints {
+        api(libs.guava) {
+            because 'gRPC brings 33.6.0, which has CVE-2026-102554'
+        }
+    }
+}
+
+protobuf {
+    protoc {
+        artifact = libs.protobuf.compiler.get().toString()
+    }
+    plugins {
+        grpc {
+            artifact = libs.grpc.generator.get().toString()
+        }
+    }
+    generateProtoTasks {
+        all().configureEach { task ->
+            task.plugins {
+                grpc {
+                    option '@generated=omit'
+                }
+            }
+        }
+    }
+}

@@ -16,10 +16,4 @@ public interface LedgerRepository {
     void insertTransactions(DbTransaction tx, List<LedgerTransaction> transactions);
 
     void insertRefusals(DbTransaction tx, List<RefusedPayment> refusals);
-
-    /**
-     * Writes to the log of the database, and to no table. PostgreSQL waits for the standby only at the end of a transaction that
-     * wrote something. So what an earlier transaction saved is on the standby too when this one ends.
-     */
-    void insertMark(DbTransaction tx);
 }

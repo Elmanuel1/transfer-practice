@@ -1,6 +1,5 @@
 package com.example.ledger
 
-import com.example.ledger.exception.CommitNotConfirmedException
 import com.example.ledger.exception.DifferentAmountsException
 import com.example.ledger.exception.InvalidLedgerRequestException
 import com.example.ledger.exception.LedgerChangedException
@@ -10,6 +9,7 @@ import com.example.ledger.exception.WriterLockLostException
 import com.example.ledger.models.ledger.*
 import com.example.transfers.database.Database
 import com.example.transfers.database.PostgresServer
+import com.example.transfers.exception.CommitNotConfirmedException
 import com.example.transfers.exception.OpenTransactionException
 import com.example.transfers.models.accountbalance.AccountBalanceId
 import com.example.transfers.models.bank.Bank

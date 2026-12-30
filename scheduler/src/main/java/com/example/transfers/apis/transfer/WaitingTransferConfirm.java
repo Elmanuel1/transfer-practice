@@ -7,6 +7,7 @@ import com.example.transfers.config.RequestDurations;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import com.example.transfers.services.transfer.TransferService;
+import com.example.transfers.services.waitingtransfer.WaitingTransferService;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -22,10 +23,12 @@ import org.springframework.stereotype.Component;
 @Component
 class WaitingTransferConfirm implements ConfirmHandler {
 
+    private final WaitingTransferService waitingTransfers;
     private final TransferService transfers;
     private final RequestDurations durations;
 
-    WaitingTransferConfirm(TransferService transfers, Metrics metrics) {
+    WaitingTransferConfirm(WaitingTransferService waitingTransfers, TransferService transfers, Metrics metrics) {
+        this.waitingTransfers = waitingTransfers;
         this.transfers = transfers;
         this.durations = new RequestDurations(
                 metrics, Arrays.stream(LedgerRequest.values()).collect(Collectors.toMap(LedgerRequest::name, LedgerRequest::isFirst)));
@@ -38,14 +41,14 @@ class WaitingTransferConfirm implements ConfirmHandler {
 
     @Override
     public int countOverdue(String request, Instant takesMoneyBefore, Instant recordsResultBefore) {
-        return transfers.countWaiting(LedgerRequest.valueOf(request), takesMoneyBefore, recordsResultBefore);
+        return waitingTransfers.countWaiting(LedgerRequest.valueOf(request), takesMoneyBefore, recordsResultBefore);
     }
 
     @Override
     public void confirm(Instant waitingSince, Instant closeBefore, int size) {
-        List<WaitingTransfer> page = transfers.findWaiting(waitingSince, "", size);
+        List<WaitingTransfer> page = waitingTransfers.findWaiting(waitingSince, "", size);
         while (!page.isEmpty()) {
-            Map<String, LedgerAnswer> answers = transfers.confirm(page, closeBefore);
+            Map<String, LedgerAnswer> answers = waitingTransfers.confirm(page, closeBefore);
             for (WaitingTransfer asked : page) {
                 try {
                     transfers
@@ -56,7 +59,7 @@ class WaitingTransferConfirm implements ConfirmHandler {
                             "The answer for transfer {} was not saved, the next run asks again", asked.id());
                 }
             }
-            page = transfers.findWaiting(waitingSince, page.getLast().id(), size);
+            page = waitingTransfers.findWaiting(waitingSince, page.getLast().id(), size);
         }
     }
 }

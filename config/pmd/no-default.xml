@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="no-default"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+    <description>For a module where a forgotten state can move money.</description>
+
+    <rule name="NoDefault" language="java" class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+          message="no default in a switch; name each case, so that a new one does not compile until it is handled">
+        <priority>3</priority>
+        <properties>
+            <property name="xpath">
+                <value><![CDATA[
+//SwitchLabel[@Default = true()]
+]]></value>
+            </property>
+        </properties>
+    </rule>
+</ruleset>

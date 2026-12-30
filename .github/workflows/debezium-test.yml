@@ -21,6 +21,10 @@ jobs:
   debezium:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        reads: [transfers, bank]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -33,4 +37,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Run Debezium, and break what it needs
-        run: debezium/test.sh
+        run: debezium/test.sh ${{ matrix.reads }}

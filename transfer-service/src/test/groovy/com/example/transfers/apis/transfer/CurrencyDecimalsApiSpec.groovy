@@ -9,9 +9,11 @@ class CurrencyDecimalsApiSpec extends ApiSpecification {
         def account = newAccount(100)
         def quoted = createQuote(order(account, 10.01) + [receivedCurrency: currency]).body
 
-        expect:
+        when:
+        bankReports(createTransfer(quoted.id).body.id, 'PAID')
+
+        then:
         "${quoted.receivedAmount}" == received
-        bankEvent(createTransfer(quoted.id).body.id, 'SETTLED').status == 200
         balances(account) == [89.88, 89.88]
 
         where:

@@ -10,6 +10,7 @@ import com.example.ledger.models.ledger.LedgerQuestion
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.services.accountbalance.AccountBalanceService
 import com.example.ledger.services.ledger.LedgerService
+import com.example.transfers.database.StandbyWait
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -33,6 +34,7 @@ class TestWriter implements AutoCloseable {
         connection = new WriterConnection(settings, LIMITS, number)
         lock = connection.waitForLock()
         context.registerBean(JdbcClient, { JdbcClient.create(connection) })
+        context.registerBean(StandbyWait)
         context.registerBean(WriterSizes, { new WriterSizes(500, 10_000, 100_000) })
         context.scan('com.example.ledger.services', 'com.example.ledger.repositories')
         context.refresh()
