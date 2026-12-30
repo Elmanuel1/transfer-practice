@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.database.Database
 import com.example.transfers.database.DbTransaction
 import com.example.transfers.database.PostgresServer
@@ -22,14 +22,14 @@ class RestartSpec extends Specification {
 
     def "a waiting return and the key survive a restart"() {
         given:
-        def order = Samples.order('restarted', 300)
-        // A slow machine gets more time than a customer would, as in LedgerApps.useIn.
+        def order = SampleData.order('restarted', 300)
+        // A slow machine gets more time than a customer would, as in LedgerAppRunner.useIn.
         def slowMachine = ['spring.grpc.client.channel.ledger-writer.default.deadline': '10s']
-        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerApps.addresses() + slowMachine).collect { name, value -> "--$name=$value".toString() }
+        def sameDatabase = (DatabaseOfItsOwn.create('restarted') + LedgerAppRunner.addresses() + slowMachine).collect { name, value -> "--$name=$value".toString() }
         def before = start(sameDatabase)
         JdbcClient.create(PostgresServer.dataSource('restarted'))
                 .sql("INSERT INTO accounts (id, bank, user_id) VALUES ('restarted', 'PARTNER', 'user_1')").update()
-        LedgerApps.openAccount('restarted', [USD: 1000])
+        LedgerAppRunner.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), InstantSource.system())
         def transfers = before.getBean(TransferService)

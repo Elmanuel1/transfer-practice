@@ -8,12 +8,12 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /** Reports how long each request waited for its final answer. */
-public class RequestDurations {
+public class RequestTimer {
 
     private final Map<String, Timer> durations;
 
     /** The names of the requests, each with whether it is the first of its transfer. */
-    public RequestDurations(Metrics metrics, Map<String, Boolean> requests) {
+    public RequestTimer(Metrics metrics, Map<String, Boolean> requests) {
         durations = requests.entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,

@@ -39,7 +39,7 @@ class LedgerDownSpec extends ApiSpecification {
 
     def "a transfer #route is saved as #status, waits, is not refused, and the customer sees #shown"() {
         given:
-        def order = Samples.order('acc_1', 10, receiver, USD, LocalDate.now(ZoneOffset.UTC).plusDays(days))
+        def order = SampleData.order('acc_1', 10, receiver, USD, LocalDate.now(ZoneOffset.UTC).plusDays(days))
         def quote = new Quote("qt_${UUID.randomUUID()}", UUID.randomUUID().toString(), bank, order, order, new Price(0.10, 1.0, 10, USD), Instant.now().plusSeconds(60))
         quotes.insert(quote)
         def calls = registry.get('ledger.calls').tags('call', 'Record', 'result', 'no_answer').counter()
@@ -59,7 +59,7 @@ class LedgerDownSpec extends ApiSpecification {
         where:
         route            | receiver                              | bank         | days | status      | shown         | request
         'inside'         | new Counterparty.OurAccount('acc_2')  | null         | 0    | 'PENDING'   | 'IN_PROGRESS' | 'PAY'
-        'through a bank' | Samples.ADA                           | Bank.PARTNER | 0    | 'PENDING'   | 'IN_PROGRESS' | 'SEND'
-        'for later'      | Samples.ADA                           | Bank.PARTNER | 2    | 'SCHEDULED' | 'SCHEDULED'   | 'SEND'
+        'through a bank' | SampleData.ADA                           | Bank.PARTNER | 0    | 'PENDING'   | 'IN_PROGRESS' | 'SEND'
+        'for later'      | SampleData.ADA                           | Bank.PARTNER | 2    | 'SCHEDULED' | 'SCHEDULED'   | 'SEND'
     }
 }

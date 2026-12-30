@@ -1,6 +1,6 @@
 package com.example.ledger.database;
 
-import com.example.ledger.config.WriterTimeLimits;
+import com.example.ledger.config.WriterTimeoutProperties;
 import com.example.ledger.exception.NoWriterConnectionException;
 import com.example.transfers.database.ConfirmedTransactionManager;
 import com.example.transfers.database.Database;
@@ -49,25 +49,25 @@ public class WriterConnection extends AbstractDataSource {
             """;
 
     private final SimpleDriverDataSource server;
-    private final WriterTimeLimits limits;
+    private final WriterTimeoutProperties timeouts;
     private final long lock;
     private volatile @Nullable SingleConnectionDataSource open;
 
     @Autowired
-    public WriterConnection(DataSourceProperties settings, WriterTimeLimits limits) {
-        this(settings, limits, LOCK);
+    public WriterConnection(DataSourceProperties settings, WriterTimeoutProperties timeouts) {
+        this(settings, timeouts, LOCK);
     }
 
     /** Only a test needs another lock, to have two writers at once. */
-    WriterConnection(DataSourceProperties settings, WriterTimeLimits limits, long lock) {
+    WriterConnection(DataSourceProperties settings, WriterTimeoutProperties timeouts, long lock) {
         Properties properties = new Properties();
         properties.setProperty("ApplicationName", "ledger-writer");
         // These two are in seconds.
-        properties.setProperty("connectTimeout", String.valueOf(limits.connectTimeout().toSeconds()));
-        properties.setProperty("socketTimeout", String.valueOf(limits.answerTimeout().toSeconds()));
+        properties.setProperty("connectTimeout", String.valueOf(timeouts.connectTimeout().toSeconds()));
+        properties.setProperty("socketTimeout", String.valueOf(timeouts.answerTimeout().toSeconds()));
         // In milliseconds. The driver uses these in place of the one above while it asks for encryption.
-        properties.setProperty("sslResponseTimeout", String.valueOf(limits.answerTimeout().toMillis()));
-        properties.setProperty("gssResponseTimeout", String.valueOf(limits.answerTimeout().toMillis()));
+        properties.setProperty("sslResponseTimeout", String.valueOf(timeouts.answerTimeout().toMillis()));
+        properties.setProperty("gssResponseTimeout", String.valueOf(timeouts.answerTimeout().toMillis()));
         // A standby gives out locks too, but cannot save.
         properties.setProperty("targetServerType", "primary");
         properties.setProperty("readOnly", "false");
@@ -78,7 +78,7 @@ public class WriterConnection extends AbstractDataSource {
                 .type(SimpleDriverDataSource.class)
                 .build();
         server.setConnectionProperties(properties);
-        this.limits = limits;
+        this.timeouts = timeouts;
         this.lock = lock;
     }
 
@@ -88,9 +88,9 @@ public class WriterConnection extends AbstractDataSource {
         try {
             open = new SingleConnectionDataSource(DataSourceUtils.getConnection(server), true);
             JdbcTemplate jdbc = new JdbcTemplate(this);
-            long idle = limits.idleTimeout().toMillis();
+            long idle = timeouts.idleTimeout().toMillis();
             jdbc.execute(SETTINGS.formatted(
-                    limits.lockTimeout().toMillis(), limits.statementTimeout().toMillis(), limits.transactionTimeout().toMillis(), idle, idle));
+                    timeouts.lockTimeout().toMillis(), timeouts.statementTimeout().toMillis(), timeouts.transactionTimeout().toMillis(), idle, idle));
             boolean isSpare = false;
             while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_lock(?)", Boolean.class, lock))) {
                 if (!isSpare) {
@@ -100,7 +100,7 @@ public class WriterConnection extends AbstractDataSource {
                 Thread.sleep(ASK_AGAIN_MILLIS);
             }
             taken = true;
-            return new WriterLock(this, jdbc, new Database(new ConfirmedTransactionManager(this)), lock, limits.answerTimeout());
+            return new WriterLock(this, jdbc, new Database(new ConfirmedTransactionManager(this)), lock, timeouts.answerTimeout());
         } finally {
             if (!taken) {
                 close();

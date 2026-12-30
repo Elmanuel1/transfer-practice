@@ -6,8 +6,8 @@ import com.example.transfers.models.currency.Currency;
 import com.example.transfers.models.quote.Counterparty;
 import com.example.transfers.models.quote.Price;
 import com.example.transfers.models.quote.Quote;
+import com.example.transfers.models.quote.QuotePolicy;
 import com.example.transfers.models.quote.TransferOrder;
-import com.example.transfers.models.quote.TransferRules;
 import com.example.transfers.repositories.quote.QuoteRepository;
 import com.example.transfers.services.account.AccountService;
 import com.example.transfers.services.exchangerate.ExchangeRateService;
@@ -27,7 +27,7 @@ class QuoteServiceImpl implements QuoteService {
     private final QuoteRepository quotes;
     private final AccountService accounts;
     private final ExchangeRateService rates;
-    private final TransferRules rules;
+    private final QuotePolicy policy;
 
     @Override
     public Quote create(String idempotencyKey, TransferOrder order, Instant now) {
@@ -44,15 +44,15 @@ class QuoteServiceImpl implements QuoteService {
             routed = routed.receivedBy(accounts.find(receiver));
             bank = null;
         }
-        TransferOrder complete = routed.completed(rules, now);
+        TransferOrder complete = routed.completed(policy, now);
         Quote quote = new Quote(
                 "qt_" + UUID.randomUUID(),
                 idempotencyKey,
                 bank,
                 order,
                 complete,
-                Price.of(complete, findExchangeRate(complete, now), rules.feeRate()),
-                rules.quoteExpiry(now));
+                Price.of(complete, findExchangeRate(complete, now), policy.feeRate()),
+                policy.quoteExpiry(now));
         quotes.insert(quote);
         log.info("Created quote {}", quote.id());
         return quote;

@@ -7,7 +7,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
  * Both apps of the ledger, started once for all the tests of a module. Each runs in a process of its own, as when it is
  * deployed, because all apps have an application.properties. The build file of the module needs gradle/ledger-apps.gradle.
  */
-class LedgerApps {
+class LedgerAppRunner {
 
     /** As a superuser. */
     static final JdbcClient JDBC = JdbcClient.create(LedgerDatabase.dataSource())

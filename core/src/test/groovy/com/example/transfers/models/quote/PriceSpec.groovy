@@ -1,6 +1,6 @@
 package com.example.transfers.models.quote
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.exception.AmountTooSmallException
 import spock.lang.Specification
 
@@ -41,6 +41,6 @@ class PriceSpec extends Specification {
     }
 
     private static Price price(BigDecimal feeRate, BigDecimal rate, BigDecimal amount) {
-        Price.of(Samples.order('a', amount, new Counterparty.OurAccount('acc_b'), EUR), rate, feeRate)
+        Price.of(SampleData.order('a', amount, new Counterparty.OurAccount('acc_b'), EUR), rate, feeRate)
     }
 }

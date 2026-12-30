@@ -5,11 +5,11 @@ import spock.lang.Specification
 
 import java.time.Duration
 
-class RetryTopicsSpec extends Specification {
+class RetryTopicChainSpec extends Specification {
 
     def "with the delays #delays, Spring uses the topics that we make"() {
         given:
-        def topics = new RetryTopics('requests', delays)
+        def topics = new RetryTopicChain('requests', delays)
 
         when:
         def spring = topics.toConfiguration(Stub(KafkaTemplate))

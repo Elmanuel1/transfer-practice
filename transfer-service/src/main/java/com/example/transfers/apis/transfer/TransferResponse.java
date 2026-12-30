@@ -1,7 +1,7 @@
 package com.example.transfers.apis.transfer;
 
 import com.example.transfers.apis.quote.QuoteResponse;
-import com.example.transfers.models.reasoncode.ReasonCodes;
+import com.example.transfers.models.reasoncode.ReasonCodeCatalog;
 import com.example.transfers.models.cancellationrequest.CancellationStatus;
 import com.example.transfers.models.transfer.Transfer;
 import com.example.transfers.models.transfer.TransferStatus;
@@ -14,13 +14,13 @@ import org.jspecify.annotations.Nullable;
 public record TransferResponse(
         String id,
         TransferStatus status,
-        ReasonCodes.@Nullable Failure failure,
+        ReasonCodeCatalog.@Nullable Failure failure,
         @Nullable CancellationStatus cancellation,
         BigDecimal exchangeRate,
         BigDecimal receivedAmount,
         QuoteResponse quote) {
 
-    public static TransferResponse from(Transfer transfer, ReasonCodes reasonCodes) {
+    public static TransferResponse from(Transfer transfer, ReasonCodeCatalog reasonCodes) {
         return new TransferResponse(
                 transfer.id(),
                 // The money may be taken already, although nobody confirmed it. The customer sees that we work on it.

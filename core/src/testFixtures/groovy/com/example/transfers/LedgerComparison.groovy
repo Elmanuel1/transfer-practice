@@ -3,7 +3,7 @@ package com.example.transfers
 import org.springframework.jdbc.core.simple.JdbcClient
 
 // The transfers and the ledger have databases of their own, so no constraint sees both.
-class BothSides {
+class LedgerComparison {
 
     // A transfer that waits is left out: nobody knows yet what the ledger did.
     private static final String TRANSFERS = '''

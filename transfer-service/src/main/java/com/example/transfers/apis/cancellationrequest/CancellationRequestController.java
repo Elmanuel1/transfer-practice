@@ -1,7 +1,7 @@
 package com.example.transfers.apis.cancellationrequest;
 
 import com.example.transfers.apis.transfer.TransferResponse;
-import com.example.transfers.models.reasoncode.ReasonCodes;
+import com.example.transfers.models.reasoncode.ReasonCodeCatalog;
 import com.example.transfers.services.transfer.TransferService;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 class CancellationRequestController {
 
     private final TransferService transfers;
-    private final ReasonCodes reasonCodes;
+    private final ReasonCodeCatalog reasonCodes;
 
     /** Accepted says that the request is saved. The transfer says what became of it. */
     @PostMapping

@@ -22,7 +22,7 @@ import org.springframework.grpc.client.GlobalClientInterceptor
 class TestCaller implements AutoCloseable {
 
     static {
-        NameResolverRegistry.defaultRegistry.register(new Instances())
+        NameResolverRegistry.defaultRegistry.register(new InstanceResolver())
     }
 
     private static final List<String> PATIENT = ['--spring.grpc.client.channel.ledger-writer.default.deadline=10s',
@@ -83,7 +83,7 @@ class TestCaller implements AutoCloseable {
     }
 
     /** Stands in for a DNS name with several addresses: on one machine, the instances differ only in their port. */
-    static class Instances extends NameResolverProvider {
+    static class InstanceResolver extends NameResolverProvider {
 
         @Override
         NameResolver newNameResolver(URI target, NameResolver.Args args) {

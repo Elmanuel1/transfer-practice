@@ -1,8 +1,8 @@
 package com.example.transfers.apis.cancellationrequest
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.ApiSpecification
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 
 import java.time.Duration
 import java.time.Instant
@@ -49,14 +49,14 @@ class CancellationRequestApiSpec extends ApiSpecification {
 
         where:
         route            | receiver
-        'through a bank' | Samples.ADA_JSON
+        'through a bank' | SampleData.ADA_JSON
         'inside'         | OUR_ACCOUNT
     }
 
     def "cancelled many times at the same moment, the money comes back once"() {
         given:
         def account = newAccount(1000)
-        def id = scheduled(account, Samples.ADA_JSON)
+        def id = scheduled(account, SampleData.ADA_JSON)
 
         when:
         def replies = atTheSameMoment(8) { cancel(id) }
@@ -85,7 +85,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
 
         where:
         route            | receiver         | sent          | wish
-        'through a bank' | Samples.ADA_JSON | 'IN_PROGRESS' | 'REQUESTED'
+        'through a bank' | SampleData.ADA_JSON | 'IN_PROGRESS' | 'REQUESTED'
         'inside'         | OUR_ACCOUNT      | 'COMPLETED'   | 'REJECTED'
     }
 
@@ -116,8 +116,8 @@ class CancellationRequestApiSpec extends ApiSpecification {
 
         where:
         route                      | days | receiver
-        'for today'                | 0    | Samples.ADA_JSON
-        'for later through a bank' | 3    | Samples.ADA_JSON
+        'for today'                | 0    | SampleData.ADA_JSON
+        'for later through a bank' | 3    | SampleData.ADA_JSON
         'for later inside'         | 3    | OUR_ACCOUNT
     }
 
@@ -235,10 +235,10 @@ class CancellationRequestApiSpec extends ApiSpecification {
     }
 
     private static void ledgerIsBroken() {
-        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
+        LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions ADD CONSTRAINT broken CHECK (FALSE) NOT VALID').update()
     }
 
     private static void ledgerWorks() {
-        LedgerApps.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
+        LedgerAppRunner.JDBC.sql('ALTER TABLE ledger_transactions DROP CONSTRAINT IF EXISTS broken').update()
     }
 }

@@ -13,4 +13,4 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("ledger.reader")
-public record ReaderLimits(@Min(1) @Max(500) int pageSize, @Min(1) int postedReads) {}
+public record ReaderProperties(@Min(1) @Max(500) int pageSize, @Min(1) int postedReads) {}

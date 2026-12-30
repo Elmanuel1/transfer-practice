@@ -19,7 +19,7 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION
 import static com.tngtech.archunit.library.GeneralCodingRules.OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices
-import static com.example.transfers.architecture.ArchitecturePredicates.*
+import static com.example.transfers.architecture.ArchitectureRuleSupport.*
 
 // The package layout is <base>.<layer>.<entity>. Shared code lives in <base>.exception, config, database or clients.
 class ArchitectureRulesSpec extends Specification {

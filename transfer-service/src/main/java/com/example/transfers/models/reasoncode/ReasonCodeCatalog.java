@@ -1,7 +1,7 @@
 package com.example.transfers.models.reasoncode;
 
-import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.BankTransfer;
+import com.example.transfers.models.transfer.CancelledTransfer;
 import com.example.transfers.models.transfer.CompletedTransfer;
 import com.example.transfers.models.transfer.ScheduledTransfer;
 import com.example.transfers.models.transfer.Transfer;
@@ -12,7 +12,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** The ISO 20022 lists. A rejection and a return have a list each, and one code can mean something else in the other. */
-public record ReasonCodes(Map<String, String> rejections, Map<String, String> returns) {
+public record ReasonCodeCatalog(Map<String, String> rejections, Map<String, String> returns) {
 
     private static final Failure RATE_CHANGED =
             new Failure("RATE_CHANGED", "The exchange rate fell by more than maxRateChangePercent");
@@ -20,7 +20,7 @@ public record ReasonCodes(Map<String, String> rejections, Map<String, String> re
     // ISO 20022: cancellation requested by the debtor.
     private static final String CANCELLED_BY_CUSTOMER = "CUST";
 
-    public ReasonCodes {
+    public ReasonCodeCatalog {
         rejections = Map.copyOf(rejections);
         returns = Map.copyOf(returns);
     }

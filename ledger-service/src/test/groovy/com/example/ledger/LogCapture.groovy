@@ -9,13 +9,13 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** What the ledger writes to its log while a test runs. */
-class LogLines extends AppenderBase<ILoggingEvent> implements AutoCloseable {
+class LogCapture extends AppenderBase<ILoggingEvent> implements AutoCloseable {
 
     private static final Logger LEDGER = LoggerFactory.getLogger('com.example.ledger') as Logger
 
     final List<ILoggingEvent> all = new CopyOnWriteArrayList<>()
 
-    LogLines() {
+    LogCapture() {
         context = LEDGER.loggerContext
         start()
         LEDGER.addAppender(this)

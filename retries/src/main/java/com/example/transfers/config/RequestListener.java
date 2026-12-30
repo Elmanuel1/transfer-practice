@@ -14,12 +14,12 @@ import org.springframework.messaging.handler.annotation.Payload;
 class RequestListener {
 
     private final RequestHandler handler;
-    private final RetryTopics topics;
+    private final RetryTopicChain topics;
     private final Metrics metrics;
 
     RequestListener(RequestHandler handler, Metrics metrics) {
         this.handler = handler;
-        this.topics = RetryTopics.of(handler);
+        this.topics = RetryTopicChain.of(handler);
         this.metrics = metrics;
         handler.requests().forEach(this::exhausted);
     }

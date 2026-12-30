@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.transfers.ApiSpecification
@@ -170,7 +170,7 @@ class InternalTransferApiSpec extends ApiSpecification {
         def from = newAccount(1000)
 
         expect:
-        createTransfer(createQuote(order(from, 100) + [counterparty: receiver == 'our account' ? [accountId: newAccount(0)] : Samples.ADA_JSON + [name: receiver]]).body.id).body.status == status
+        createTransfer(createQuote(order(from, 100) + [counterparty: receiver == 'our account' ? [accountId: newAccount(0)] : SampleData.ADA_JSON + [name: receiver]]).body.id).body.status == status
 
         where:
         receiver          | status

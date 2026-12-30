@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 
 class LedgerSpec extends ApiSpecification {
 
@@ -61,7 +61,7 @@ class LedgerSpec extends ApiSpecification {
     def "a statement of 501 entries has all of them, newest first"() {
         given: "one more than the ledger gives at once"
         def (from, to) = [newAccount(501), newAccount(0)]
-        LedgerApps.JDBC.sql('''
+        LedgerAppRunner.JDBC.sql('''
                 WITH moved AS (
                     INSERT INTO ledger_transactions (product, client_id, from_account_id, to_account_id, amount, currency, receiver_currency)
                     SELECT 'TRANSFER', :from || '_' || number, :from, :to, 1, 'USD', 'USD' FROM generate_series(1, 501) AS number ORDER BY number

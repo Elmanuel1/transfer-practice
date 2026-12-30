@@ -1,6 +1,6 @@
 package com.example.transfers
 
-import com.example.ledger.LedgerApps
+import com.example.ledger.LedgerAppRunner
 import com.example.transfers.config.RequestHandler
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
@@ -19,7 +19,7 @@ class PermissionsSpec extends Specification {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry settings) {
-        LedgerApps.useIn(settings)
+        LedgerAppRunner.useIn(settings)
         PostgresDatabase.useAs('transfer_consumer', settings, [
                 'SELECT ON quotes, transfers, users, accounts',
                 'UPDATE (status, return_received, reason_code, exchange_rate, received_amount, waiting_for, waiting_since, cancellation) ON transfers'])
@@ -46,7 +46,7 @@ class PermissionsSpec extends Specification {
 
         then:
         jdbc.sql("SELECT status FROM transfers WHERE id = 'waits'").query(String).single() == 'COMPLETED'
-        BothSides.agree(jdbc, LedgerApps.JDBC)
+        LedgerComparison.agree(jdbc, LedgerAppRunner.JDBC)
     }
 
     def "it cannot #statement"() {

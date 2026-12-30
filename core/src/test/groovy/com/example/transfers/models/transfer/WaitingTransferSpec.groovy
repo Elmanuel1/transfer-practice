@@ -1,6 +1,6 @@
 package com.example.transfers.models.transfer
 
-import com.example.transfers.Samples
+import com.example.transfers.SampleData
 import com.example.transfers.models.bank.Bank
 import com.example.transfers.models.quote.Counterparty
 import com.example.transfers.models.quote.Price
@@ -30,8 +30,8 @@ class WaitingTransferSpec extends Specification {
     static final Price OF_THE_DAY = new Price(1.00, 0.90, 90, EUR)
     static final Quote INSIDE = quote(new Counterparty.OurAccount('acc_b'), null, null)
     static final Quote INSIDE_LIMITED = quote(new Counterparty.OurAccount('acc_b'), null, 5)
-    static final Quote OUTSIDE = quote(Samples.ADA, Bank.PARTNER, null)
-    static final Quote OUTSIDE_LIMITED = quote(Samples.ADA, Bank.PARTNER, 5)
+    static final Quote OUTSIDE = quote(SampleData.ADA, Bank.PARTNER, null)
+    static final Quote OUTSIDE_LIMITED = quote(SampleData.ADA, Bank.PARTNER, 5)
 
     static final Map<String, WaitingTransfer> WAITING = [
             'PENDING PAY'                             : new Pay(new CompletedTransfer('tr', INSIDE, QUOTED), SINCE),
@@ -137,7 +137,7 @@ class WaitingTransferSpec extends Specification {
     }
 
     private static Quote quote(Counterparty receiver, Bank bank, BigDecimal limit) {
-        Samples.quote(Samples.order('acc', 100, receiver, EUR, LocalDate.of(2026, 1, 4), limit), QUOTED, bank)
+        SampleData.quote(SampleData.order('acc', 100, receiver, EUR, LocalDate.of(2026, 1, 4), limit), QUOTED, bank)
     }
 
     private static BankTransfer.InProgress inProgress(Quote quote, Price price) {

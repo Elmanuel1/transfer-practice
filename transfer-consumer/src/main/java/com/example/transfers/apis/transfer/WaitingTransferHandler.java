@@ -3,8 +3,8 @@ package com.example.transfers.apis.transfer;
 import com.example.transfers.config.BankPaymentProperties;
 import com.example.transfers.config.ConsumerProperties;
 import com.example.transfers.config.Metrics;
-import com.example.transfers.config.RequestDurations;
 import com.example.transfers.config.RequestHandler;
+import com.example.transfers.config.RequestTimer;
 import com.example.transfers.models.transfer.BankRequest;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.services.bankpayment.BankPaymentService;
@@ -26,7 +26,7 @@ class WaitingTransferHandler implements RequestHandler {
     private final BankPaymentService payments;
     private final BankPaymentProperties limits;
     private final ConsumerProperties properties;
-    private final RequestDurations durations;
+    private final RequestTimer timer;
 
     WaitingTransferHandler(
             TransferService transfers, BankPaymentService payments, ConsumerProperties properties, BankPaymentProperties limits, Metrics metrics) {
@@ -34,7 +34,7 @@ class WaitingTransferHandler implements RequestHandler {
         this.payments = payments;
         this.limits = limits;
         this.properties = properties;
-        this.durations = new RequestDurations(
+        this.timer = new RequestTimer(
                 metrics, Arrays.stream(LedgerRequest.values()).collect(Collectors.toMap(LedgerRequest::name, LedgerRequest::isFirst)));
     }
 
@@ -63,6 +63,6 @@ class WaitingTransferHandler implements RequestHandler {
         }
         transfers
                 .carryOut(transferId, properties.firstRequestMinAge(), properties.firstRequestMaxAge(), now)
-                .ifPresent(answered -> durations.answered(answered.request().name(), answered.since()));
+                .ifPresent(answered -> timer.answered(answered.request().name(), answered.since()));
     }
 }
