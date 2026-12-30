@@ -9,6 +9,7 @@ import com.example.ledger.LedgerDatabase
 import com.example.ledger.generated.FindBalancesRequest
 import com.example.ledger.generated.LedgerReaderGrpc
 import com.example.ledgerreader.exception.DatabaseSettingsException
+import com.example.transfers.exception.DatabaseUrlException
 import com.example.transfers.database.PostgresServer
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
@@ -119,7 +120,7 @@ class DatabaseDownSpec extends Specification {
         then:
         def refused = thrown(Exception)
         def cause = NestedExceptionUtils.getRootCause(refused)
-        cause instanceof DatabaseSettingsException
+        cause.class in [DatabaseUrlException, DatabaseSettingsException]
         cause.message.contains(problem)
         !refused.message.contains('not-for-the-log')
 

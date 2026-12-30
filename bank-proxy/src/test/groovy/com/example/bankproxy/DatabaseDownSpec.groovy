@@ -7,12 +7,14 @@ import ch.qos.logback.core.read.ListAppender
 import com.example.bank.generated.BankPaymentsGrpc
 import com.example.bank.generated.FindRequest
 import com.example.testbank.TestBankApplication
+import com.example.transfers.exception.DatabaseUrlException
 import com.zaxxer.hikari.HikariDataSource
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.slf4j.LoggerFactory
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.core.NestedExceptionUtils
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
 import spock.lang.Specification
 
@@ -52,6 +54,23 @@ class DatabaseDownSpec extends Specification {
         channel?.shutdownNow()
         app?.close()
         silent?.close()
+    }
+
+    def "the app does not start when the URL of the database #problem, and does not show the URL"() {
+        when:
+        new SpringApplicationBuilder(TestBankApplication).run("--spring.datasource.url=jdbc:postgresql:$url")
+
+        then:
+        def refused = thrown(Exception)
+        def cause = NestedExceptionUtils.getRootCause(refused)
+        cause instanceof DatabaseUrlException
+        cause.message.contains(problem)
+        !refused.message.contains('not-for-the-log')
+
+        where:
+        url                                        || problem
+        '//proxy:not-for-the-log@127.0.0.1:1/bank' || 'cannot read the URL'
+        '//127.0.0.1:1/bank?socketTimeout=0'       || 'changes settings'
     }
 
     def "a database that refuses the login is a warning in the log, and callers can try again"() {

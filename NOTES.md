@@ -278,6 +278,18 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.calls` | What the app got from the ledger, by `call` and `result`. `Record` has `recorded`, `refused`, `error`, `no_answer` and `breaker_open`. `Confirm` counts for each request that it asks for, and has `recorded`, `refused`, `missing`, `error` and `no_answer`. The reads `FindBalances`, `FindPostedBalances` and `FindEntries` have `answered`, `error`, `no_answer` and `breaker_open`. With `breaker_open` no call was made |
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 
+| Metric of the proxy of a bank, every 10 seconds | What it is | Alarm when |
+|---|---|---|
+| `bank.breaker.open` | 1 while an instance does not call the bank, or only tests it, and 0 when it does. `target` is the host of the bank | it is 1 for 5 minutes. No payment is sent and no status is asked, so the log says nothing about single payments |
+| `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database | the highest is over 30 minutes, or it is no number for 5 minutes |
+| `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result | it grew. The log has an `ERROR` with the payment |
+| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one | it grew. The log has an `ERROR` with the payment |
+| `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` | none. It says how well the bank works |
+| `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3 | none. Many with 2 or 3 mean that the bank loses payments |
+| `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` | none |
+
+A counter of the proxy goes up just before the database confirms the change. When that fails, the change is made again, and is counted twice.
+
 **The real ledger in the tests of another app**: `LedgerApps`, a test fixture of `ledger-service`, starts the writer and the reader from the jars that
 are deployed. Each has a process of its own, and the tables are in the database `ledger` of the PostgreSQL of the tests. A module applies `gradle/ledger-apps.gradle` for it.
 The apps stop when the tests end, also when these are killed. A test opens accounts with `openAccount`, and ends with `booksAreRight`.
@@ -288,6 +300,10 @@ A refusal or an error is an answer, so it does not count. A ledger with too much
 full, or too many reads of the posted balance run at once. The writer, the reader and the reads of the posted balance have a breaker each. A
 payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The job
 that asks what became of a request has none: it calls seldom, and has to see when the ledger is back. The settings are `ledger.client.breaker.*`.
+
+The proxy of a bank has the same breaker, with a wait of 15 seconds. It asks the breaker before it takes a payment from the database. So while the bank is down, no payment is saved as sent, and none is
+asked about: 300,000 open payments would only make a queue. A payment that has waited for 5 minutes by then is not sent any more. Once the bank is back, the proxy asks for its status, and when the bank
+does not have it, the payment is `CANCELLED` with `BANK_UNAVAILABLE`. The settings are `bank-proxy.breaker.*` and `bank-proxy.stop-unsent-after`.
 
 **Waiting requests**: a transfer can wait for the ledger to move its money. `transfer-consumer` gets a message, reads the transfer, and
 asks the ledger for what it waits for at that moment, so an old message or a second one does no harm. Two instances can ask at the same time: the ledger

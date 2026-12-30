@@ -6,6 +6,8 @@ import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
 import com.example.transfers.database.DbTransaction;
+import com.example.transfers.database.StandbyMark;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,14 +29,9 @@ class PaymentRepositoryImpl implements PaymentRepository {
     private static final RowMapper<LockedRow> LOCKED = (row, rowNumber) -> new LockedRow(
             PAYMENT.mapRow(row, rowNumber),
             row.getObject("now", OffsetDateTime.class).toInstant());
-    /** Both tables have a status and a reason. */
-    private static final String CANCELLATION_COLUMNS =
-            """
-            c.payment_id, c.requested_by, c.status AS cancellation_status, c.reason_code AS cancellation_reason_code, c.answer,
-            c.answer_reason_code, COALESCE(c.messages, 0) AS messages, c.message_id, c.requested_at, c.sent_at, c.decided_at
-            """;
 
     private final JdbcClient jdbc;
+    private final StandbyMark mark;
 
     @Override
     public boolean insert(DbTransaction tx, Payment.Pending payment) {
@@ -55,25 +52,34 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<Payment> findAll(List<PaymentId> ids) {
-        return jdbc.sql("SELECT p.*, " + CANCELLATION_COLUMNS
+    public List<Payment> findAll(DbTransaction tx, List<PaymentId> ids) {
+        List<Payment> found = jdbc.sql("SELECT p.*, " + CancellationRow.COLUMNS
                         + "FROM payments p LEFT JOIN cancellation_requests c ON c.payment_id = p.id WHERE p.id = ANY (:ids)")
                 .param("ids", ids.stream().map(PaymentId::value).toArray(String[]::new))
                 .query((row, rowNumber) -> PAYMENT
                         .mapRow(row, rowNumber)
                         .toPayment(CANCELLATION.mapRow(row, rowNumber).toRequest()))
                 .list();
+        mark.insert(tx);
+        return found;
     }
 
     @Override
-    public Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx) {
-        // One with a cancellation request is never due to be sent.
-        return findNext(true).map(row -> row.with(null, Payment.Pending.class));
+    public Optional<Instant> findOldestOpen() {
+        return jdbc.sql("SELECT created_at FROM payments WHERE next_call_at IS NOT NULL ORDER BY created_at LIMIT 1")
+                .query(OffsetDateTime.class)
+                .optional()
+                .map(OffsetDateTime::toInstant);
+    }
+
+    @Override
+    public Optional<LockedPayment<Payment.Pending>> findNextToSendForUpdate(DbTransaction tx, Duration dueFor) {
+        return findNext(true, dueFor).map(row -> row.with(null, Payment.Pending.class));
     }
 
     @Override
     public Optional<LockedPayment<Payment.Open>> findNextToAskForUpdate(DbTransaction tx) {
-        return findNext(false).map(row -> row.with(findCancellation(row.payment().id()), Payment.Open.class));
+        return findNext(false, Duration.ZERO).map(row -> row.with(findCancellation(row.payment().id()), Payment.Open.class));
     }
 
     @Override
@@ -120,21 +126,23 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code) {
-        return jdbc.sql(
-                                """
-                                INSERT INTO bank_messages (message_id, payment_id, code) VALUES (:messageId, :id, :code)
-                                ON CONFLICT DO NOTHING
-                                """)
-                        .param("messageId", messageId)
-                        .param("id", id.value())
-                        .param("code", code)
-                        .update()
-                == 1;
+        int saved = jdbc.sql(
+                        """
+                        INSERT INTO bank_messages (message_id, payment_id, code) VALUES (:messageId, :id, :code)
+                        ON CONFLICT DO NOTHING
+                        """)
+                .param("messageId", messageId)
+                .param("id", id.value())
+                .param("code", code)
+                .update();
+        if (saved == 0) {
+            mark.insert(tx);
+        }
+        return saved == 1;
     }
 
     @Override
     public boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode) {
-        // The change of the payment is what tells the transfer side.
         return jdbc.sql(
                                 """
                                 WITH returned AS (
@@ -150,25 +158,26 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 == 1;
     }
 
-    private Optional<LockedRow> findNext(boolean toSend) {
+    private Optional<LockedRow> findNext(boolean toSend, Duration dueFor) {
         return jdbc.sql(
                         """
                         SELECT *, CURRENT_TIMESTAMP AS now
                         FROM payments
-                        WHERE (next_call = 'SEND') = :toSend AND next_call_at <= CURRENT_TIMESTAMP
+                        WHERE (next_call = 'SEND') = :toSend AND next_call_at <= CURRENT_TIMESTAMP - CAST(:dueFor AS INTERVAL)
                           AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                         ORDER BY next_call_at
                         LIMIT 1
                         FOR UPDATE SKIP LOCKED
                         """)
                 .param("toSend", toSend)
+                .param("dueFor", dueFor.toString())
                 .query(LOCKED)
                 .optional();
     }
 
     // On its own, after the lock: a join would show the request as it was before the wait for the lock.
     private @Nullable CancellationRequest findCancellation(String paymentId) {
-        return jdbc.sql("SELECT " + CANCELLATION_COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = :id")
+        return jdbc.sql("SELECT " + CancellationRow.COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = :id")
                 .param("id", paymentId)
                 .query(CANCELLATION)
                 .optional()
@@ -205,9 +214,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
     private record LockedRow(PaymentRow payment, Instant now) {
 
         <P extends Payment> LockedPayment<P> with(@Nullable CancellationRequest cancellation, Class<P> state) {
-            OffsetDateTime claimedUntil = payment.claimedUntil();
-            return new LockedPayment<>(
-                    state.cast(payment.toPayment(cancellation)), now, claimedUntil == null ? null : claimedUntil.toInstant());
+            return new LockedPayment<>(state.cast(payment.toPayment(cancellation)), now, payment.toClaimedUntil());
         }
     }
 }

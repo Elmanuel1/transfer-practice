@@ -3,6 +3,7 @@ package com.example.fictionalbankproxy
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import ch.qos.logback.core.read.ListAppender
 import com.example.bank.generated.Money
 import com.example.bank.generated.Receiver
@@ -30,18 +31,28 @@ abstract class FictionalBankSpecification extends Specification {
     /** A send can reach the bank for 7 seconds here: 5 until it starts, and the two limits of the call. Then the 3 minutes begin. */
     static final String TRUSTED_AFTER = '3 minutes 7 seconds'
 
+    static final List<String> PRIVATE = ['Alice', 'Main Street', '100001', 'Bob', '0123456789', 'Rent of', FictionalBank.KEY, FictionalBank.WEBHOOK_KEY]
+
     PollingConditions soon = new PollingConditions(timeout: 5, delay: 0.02)
     ListAppender<ILoggingEvent> log = new ListAppender<>()
+    ListAppender<ILoggingEvent> everyLog = new ListAppender<>()
+    Logger root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
     Logger proxyLog = LoggerFactory.getLogger('com.example') as Logger
     String id = UUID.randomUUID()
 
     def setup() {
         log.start()
         proxyLog.addAppender(log)
+        everyLog.start()
+        root.addAppender(everyLog)
     }
 
     def cleanup() {
         proxyLog.detachAppender(log)
+        root.detachAppender(everyLog)
+        // Holds for every test, and for the libraries too: what a bank and a person say about a payment never reaches the log.
+        def lines = new ArrayList<>(everyLog.list).collect { "$it.formattedMessage $it.keyValuePairs ${it.throwableProxy ? ThrowableProxyUtil.asString(it.throwableProxy) : ''}" }
+        assert !lines.any { line -> PRIVATE.any { line.contains(it) } }
     }
 
     static SendRequest payment(String id) {

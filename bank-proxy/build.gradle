@@ -15,6 +15,9 @@ dependencies {
     implementation libs.spring.boot.starter.validation
     // For the messages of the bank.
     implementation libs.spring.boot.starter.webmvc
+    implementation project(':circuit-breaker')
+    implementation libs.resilience4j.circuitbreaker
+    implementation project(':metrics')
     // The HTTP client for the bank.
     implementation libs.spring.web
     runtimeOnly libs.postgresql

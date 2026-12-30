@@ -22,11 +22,18 @@ dependencies {
 
     testImplementation project(':bank-api')
     testImplementation project(':database')
+    testImplementation project(':metrics')
     testImplementation testFixtures(project(':bank-proxy'))
     testImplementation testFixtures(project(':database'))
     testImplementation libs.spock.spring
     testImplementation libs.spring.boot.starter.grpc.server.test
     testImplementation libs.spring.boot.starter.jdbc.test
+}
+
+tasks.register('bank', Sync) {
+    description = 'Puts the fictional bank and its libraries in build/bank, so the fault test can run it.'
+    from tasks.named('testFixturesJar'), configurations.testFixturesRuntimeClasspath
+    into layout.buildDirectory.dir('bank')
 }
 
 bootRun {

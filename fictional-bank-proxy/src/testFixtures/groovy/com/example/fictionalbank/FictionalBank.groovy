@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  */
 class FictionalBank implements AutoCloseable {
 
-    static final String KEY = 'the key of the tests'
+    static final String KEY = System.getenv('BANK_KEY') ?: 'the key of the tests'
     static final String WEBHOOK_KEY = 'the key for the messages'
 
     private static final HttpClient HTTP = HttpClient.newHttpClient()
@@ -35,13 +35,25 @@ class FictionalBank implements AutoCloseable {
     final Map<String, Map> payments = new ConcurrentHashMap<>()
     /** The id of each payment that the bank took. One that it took twice is in here twice. */
     final Queue<String> taken = new ConcurrentLinkedQueue<>()
+    /** While it is, every call ends without an answer. */
+    volatile boolean isDown
 
     private final Map<String, Queue<Closure>> sendAnswers = new ConcurrentHashMap<>()
     private final Map<String, Queue<Closure>> cancellationAnswers = new ConcurrentHashMap<>()
     private final Map<String, Queue<Closure>> statusAnswers = new ConcurrentHashMap<>()
-    private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+    private final HttpServer server
 
-    FictionalBank() {
+    /** Runs as an app of its own on this port, and writes the id of each payment that it takes. */
+    static void main(String[] args) {
+        def bank = new FictionalBank(args[0] as int)
+        while (true) {
+            def id = bank.taken.poll()
+            id ? println(id) : sleep(100)
+        }
+    }
+
+    FictionalBank(int port = 0) {
+        server = HttpServer.create(new InetSocketAddress('127.0.0.1', port), 0)
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
         ['/payments', '/api/payments', '/cancellation-requests'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
@@ -148,6 +160,9 @@ class FictionalBank implements AutoCloseable {
                 return
             }
             requests << [method: call.requestMethod, paymentId: id, body: content, at: System.nanoTime()]
+            if (isDown) {
+                return
+            }
             def cancels = content.cancellationRequestId
             def next = (cancels ? cancellationAnswers : sent ? sendAnswers : statusAnswers)[id]?.poll()
             (next ?: (cancels ? decides() : sent ? takes('ACSC') : truth()))(this, call, id)

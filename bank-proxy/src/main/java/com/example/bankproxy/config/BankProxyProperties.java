@@ -2,6 +2,7 @@ package com.example.bankproxy.config;
 
 import com.example.bankproxy.exception.TimeLimitException;
 import com.example.bankproxy.models.payment.RetryPolicy;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -33,6 +34,7 @@ import org.springframework.validation.annotation.Validated;
  * @param cancellationStatusEvery the time between two questions right after a cancellation request
  * @param cancellationStatusFor how long after a cancellation request the questions come that often
  * @param messageValidFor how far the time of a signed message can be from now, so nobody can use an old one again
+ * @param stopUnsentAfter a payment that waited this long, and whose bank is not called now, is not sent any more
  */
 @Validated
 @ConfigurationProperties("bank-proxy")
@@ -51,7 +53,16 @@ public record BankProxyProperties(
         @NotNull Boolean takesCancellationRequests,
         @NotNull @DurationMin(millis = 1) Duration cancellationStatusEvery,
         @NotNull Duration cancellationStatusFor,
-        @NotNull @DurationMin(millis = 1) Duration messageValidFor) {
+        @NotNull @DurationMin(millis = 1) Duration messageValidFor,
+        @NotNull @DurationMin(millis = 1) Duration stopUnsentAfter,
+        @NotNull @Valid Breaker breaker) {
+
+    /** When the proxy stops calling a bank that does not answer. See BreakerConfig. */
+    public record Breaker(
+            @Min(1) int calls,
+            @Min(1) @Max(100) int failurePercent,
+            @Min(1) int testCalls,
+            @NotNull @DurationMin(millis = 1) Duration openFor) {}
 
     @AssertTrue(message = "bank-proxy.url must begin with https, unless the bank is on this machine")
     boolean isEncryptedOrLocal() {
