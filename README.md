@@ -337,8 +337,28 @@ After a takeover:
 
 - `synchronized_standby_slots` on the new main server is empty, or names a slot that this server has. With any other name Debezium gets nothing, and only the log of
   PostgreSQL says so.
-- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, Debezium makes
-  a new one and gives no error.
+- If nobody ran the query before it, do steps 2 and 3 of a lost slot on the new main server. When the slot is missing there, a Debezium that
+  runs stops with "Last recorded offset is no longer available on the server". One that starts makes a new slot and gives no error.
+
+### When Kafka is lost
+
+When Kafka comes back without its topics, every transfer that waits is still in the database. Do these steps in this order:
+
+1. Make the topic for the heartbeat of each Debezium, such as `__debezium-heartbeat.transfers`. Debezium stops when it is missing.
+2. Restart every `transfer-consumer`. It makes its topics when it starts, and only then.
+3. Start each Debezium again.
+
+The jobs of `scheduler` send again what waited in the topics, and ask each bank proxy for the results. A new transfer that is older than 15 minutes, and that the ledger does not have, is rejected.
+
+### When the publication changes
+
+The publication `waiting_transfers`, or `payment_status` for a bank, says which table Debezium reads. A Debezium that runs goes on running when it is wrong:
+
+- **The table is not in it:** Debezium leaves the changes out. Add the table again, then do step 3 of a lost slot.
+- **It was removed and made again:** Debezium tries again for ever and sends nothing. The log of PostgreSQL has the error. Stop Debezium, because
+  a slot in use cannot be removed, and do all steps of a lost slot.
+
+A Debezium that starts without the publication ends, with "Publication autocreation is disabled".
 
 ### The database of a bank
 
@@ -362,8 +382,11 @@ UPDATE payments SET status = status WHERE next_call_at IS NULL;
 
 It takes every payment with a result, because money can come back long after a payment was made. When there are many, do it in parts, by `created_at`.
 
-`debezium/test.sh` runs all of this with a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot is lost, and a standby takes over. At the end
-`transfer-consumer` and a real `ledger-service` carry out every transfer that waits. `debezium/test.sh bank` runs the same cases with the database of a bank, without that end. It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
+### The Debezium test
+
+`debezium/test.sh` uses a real PostgreSQL, Kafka and Debezium: each of them crashes or stops, the slot or the publication is lost, the disk
+is full, and a standby takes over. At the end `transfer-consumer` and a real `ledger-service` carry out every transfer that waits. `debezium/test.sh bank`
+runs the same cases with the database of a bank, without the full disk and that end. A Kafka that comes back empty is a case of [the fault test](#the-fault-test). It needs Linux, Docker and Java 25. On GitHub it runs when `debezium` or the migrations
 change, and by hand: Actions, Debezium test, Run workflow.
 
 ## The load test of the ledger
@@ -388,6 +411,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 - a customer got no answer, or was told something that is not true;
 - a customer had to ask again, although the fault does not touch the answers;
 - the bank got a payment twice, Kafka was not told of its result, the money of a payment that the bank made went back, or a customer paid for one that it did not make.
+- an alert of [ALERTS.md](ALERTS.md) that belongs to the fault does not go off, or one goes off when nothing is broken.
 
 | Fault | What happens |
 |---|---|
@@ -396,6 +420,8 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `answers_late` | The ledger moves the money, but its answers come too late |
 | `ledger_reader_killed` | `ledger-reader` dies, so there are no quotes |
 | `kafka_killed`, `debezium_killed`, `redis_killed` | One of them dies |
+| `kafka_lost` | Kafka comes back empty: no topics, and nothing about what was read |
+| `kafka_denied` | Kafka refuses to let `transfer-consumer` read, and then allows it again |
 | `database_killed` | PostgreSQL dies, with all databases |
 | `transfer_service_killed`, `transfer_consumer_killed` | The app dies |
 | `confirmed_late` | Nobody asks for more than 5 minutes whether the money was taken. Money for a bank comes back |
@@ -409,6 +435,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `bank_messages_lost` | The bank cannot connect to the proxy. It says only once that it paid, so the proxy has to ask |
 
 A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or of the branch in `BASE`, and on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
+They send their metrics every 5 seconds to an OpenTelemetry collector. The limits of the alerts are shorter here too, see `load/alerts.sql`.
 
 ```bash
 load/faults.sh ledger_killed
@@ -432,7 +459,8 @@ PostgreSQL refuses a row that has them.
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.
 
-The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look.
+The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look. [ALERTS.md](ALERTS.md) says when to call somebody, and
+how to repair what broke.
 
 | Level | Means |
 |---|---|

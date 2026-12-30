@@ -39,7 +39,7 @@ start_the_proxy() {
     local log=$OUT/fictional-bank-proxy-$proxy_starts.log
     BANK_NAME=PARTNER BANK_URL=http://127.0.0.1:$TO_THE_BANK BANK_KEY=$BANK_KEY BANK_WEBHOOK_KEY=$BANK_WEBHOOK_KEY \
         SPRING_DATASOURCE_URL="jdbc:postgresql://$TRANSFERS_SERVER/bank" SPRING_DATASOURCE_USERNAME=postgres \
-        java -Xmx384m -jar "$(ls "$JARS"/fictional-bank-proxy/build/libs/fictional-bank-proxy-*[0-9].jar)" --management.otlp.metrics.export.enabled=false \
+        java -Xmx384m -jar "$(ls "$JARS"/fictional-bank-proxy/build/libs/fictional-bank-proxy-*[0-9].jar)" "${METRICS[@]}" \
         --bank-proxy.connect-timeout=1s --bank-proxy.answer-timeout=2s --bank-proxy.send-valid-for=1s --bank-proxy.claim-for=5s \
         --bank-proxy.not-found-counts-after=10s --bank-proxy.not-found-trusted-after=10s --bank-proxy.status-every=5s --bank-proxy.cancellation-status-every=2s \
         --bank-proxy.cancellation-status-for=4s > "$log" 2>&1 &
@@ -86,6 +86,7 @@ check_the_payments_at_the_bank() {
     until_true every_payment_has_a_result
     bank_has_none_twice || fail 'the bank got a payment twice'
     until_true bank_paid_what_the_customers_paid
-    until_true every_result_is_in_kafka
+    # A Kafka that was lost does not have the results from before.
+    [ "$FAULT" = kafka_lost ] || until_true every_result_is_in_kafka
     is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE status = 'CANCELLED'" || fail 'too few customers cancelled in time'
 }

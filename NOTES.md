@@ -243,21 +243,21 @@ PostgreSQL 17 found the newest rate in about 0.1 ms, after reading 5 pages. The 
 history does not slow a lookup down. That is why there is no second table for current rates and no partial index. For many
 currencies, store each one against the dollar and calculate the others: 150 currencies are then 149 pairs, not 22,350.
 
-**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does.
+**Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does. When to call somebody, and what to do then, is in [ALERTS.md](ALERTS.md).
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
-each instance has an id of its own, `service.instance.id`.
+each instance has an id of its own, `service.instance.id`. The proxy of a bank also sends the `bank`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
 What else `transfer-service`, `scheduler` and `transfer-consumer` send every minute is in the last two tables.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
 distribution, a value or an age. The settings of the app give the limits of the histograms.
 
-| Metric | What it is | Alarm when |
-|---|---|---|
-| `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` | `redis-down` grew in the last 5 minutes |
-| `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` | it grew in the last 5 minutes |
-| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate | over all copies, it grew by 3 or more in the last 5 minutes, or in the last 20 for `manual-confirm`, which runs every 5 |
-| `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted | it grew in the last 5 minutes |
-| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on | the lowest value of all copies is over 5 minutes, or missing for 2 minutes: at 10 minutes quotes between currencies stop |
+| Metric | What it is |
+|---|---|
+| `job.turns` | Times a copy wanted to run a job. The tag `job` has its name, `result` is `taken`, `held-by-another-copy` or `redis-down` |
+| `job.lease.renewal.failures` | Times a running job could not keep its lease, with the tag `job` |
+| `job.failures` | Runs that failed, with the tag `job`. For the rates: also when the provider sent no usable rate |
+| `exchange.rates.invalidation.failures` | Fetches after which the copies in Redis could not be deleted |
+| `exchange.rates.age` | Time since the provider published the oldest rate of the last save, in seconds. A copy sends it from its first save on |
 
 | Metric of the ledger | What it is |
 |---|---|
@@ -274,6 +274,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `transfer.requests.oldest.age` | How long the oldest request waits, by `request`, or 0. Every `scheduler` reads it from the database, so it is there when the consumer is down |
 | `transfer.requests.duration` | Only for the ledger: how long a request waited for its answer, by `request`, and `first` when it was the first of its transfer |
 | `transfer.requests.exhausted` | Messages whose last try got no answer, by `request`. The job of `scheduler` takes these over |
+| `transfers.oldest.age` | The oldest transfer that waits for no request, by `state`: `due` is how long ago its payment date began, for a scheduled one that is not sent |
 | `transfer.requests.overdue` | Requests that wait for longer than their limit, by `request`. Every `scheduler` reads it from the database. Above 0, a person has to look |
 
 | Metric of an app that calls the ledger | What it is |
@@ -282,15 +283,15 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 | `proxy.breaker.open` | 1 while an app with `bank-client` does not call the proxy of a bank, or only tests it, and 0 when it does. `target` is the bank |
 
-| Metric of the proxy of a bank, every 10 seconds | What it is | Alarm when |
-|---|---|---|
-| `bank.breaker.open` | 1 while an instance does not call the bank, or only tests it, and 0 when it does. `target` is the host of the bank | it is 1 for 5 minutes. No payment is sent and no status is asked, so the log says nothing about single payments |
-| `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database | the highest is over 30 minutes, or it is no number for 5 minutes |
-| `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result | it grew. The log has an `ERROR` with the payment |
-| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one | it grew. The log has an `ERROR` with the payment |
-| `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` | none. It says how well the bank works |
-| `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3 | none. Many with 2 or 3 mean that the bank loses payments |
-| `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` | none |
+| Metric of the proxy of a bank, every 10 seconds | What it is |
+|---|---|
+| `bank.breaker.open` | 1 while an instance does not call the bank, or only tests it, and 0 when it does. `target` is the host of the bank. While it is 1, no payment is sent and no status is asked, so the log says nothing about single payments |
+| `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database. It is no number without the database |
+| `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result. The log has an `ERROR` with the payment |
+| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one. The log has an `ERROR` with the payment |
+| `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` |
+| `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3. Many with 2 or 3 mean that the bank loses payments |
+| `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` |
 
 A counter of the proxy goes up just before the database confirms the change. When that fails, the change is made again, and is counted twice.
 

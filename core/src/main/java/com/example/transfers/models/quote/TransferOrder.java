@@ -38,6 +38,10 @@ public record TransferOrder(
         return LocalDate.ofInstant(now, ZoneOffset.UTC);
     }
 
+    public static Instant startOf(LocalDate day) {
+        return day.atStartOfDay(ZoneOffset.UTC).toInstant();
+    }
+
     /** Known once {@link #completed} filled it in. For one of our accounts, {@link #receivedBy} comes first. */
     public Currency payoutCurrency() {
         return Objects.requireNonNull(receivedCurrency, "The received currency is not filled in yet");
