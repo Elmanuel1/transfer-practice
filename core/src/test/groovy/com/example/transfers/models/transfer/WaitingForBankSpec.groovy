@@ -50,7 +50,42 @@ class WaitingForBankSpec extends Specification {
         event << BankEventType.values()
     }
 
+    def "once the proxy sent it, it waits for the result: from #request, with #wish, a refused cancellation: #refused"() {
+        expect:
+        waiting(request, wish).sent(refused, NOW) == new WaitingForBank(payment(after), BankRequest.RESULT, since)
+
+        where:
+        request                  | wish      | refused || after     | since
+        BankRequest.SEND_TO_BANK | null      | false   || null      | NOW
+        BankRequest.SEND_TO_BANK | REQUESTED | false   || REQUESTED | NOW
+        BankRequest.SEND_TO_BANK | REQUESTED | true    || REJECTED  | NOW
+        BankRequest.RESULT       | REQUESTED | false   || REQUESTED | SINCE
+        BankRequest.RESULT       | REQUESTED | true    || REJECTED  | SINCE
+        BankRequest.RESULT       | null      | true    || null      | SINCE
+        BankRequest.RESULT       | REJECTED  | true    || REJECTED  | SINCE
+    }
+
+    def "a result with the wish #wish ends as #paid, #failed or #cancelled, once the ledger moved the money"() {
+        given:
+        def waiting = waiting(request, wish)
+
+        expect:
+        [waiting.paid(NOW), waiting.notPaid('AC04', NOW), waiting.cancelledByCustomer(NOW)]*.recorded(NOW)
+                .collect { [it.status().name(), it.cancellation()] } == [paid, failed, cancelled]
+        (waiting.notPaid('AC04', NOW).recorded(NOW) as BankTransfer.Rejected).reasonCode() == 'AC04'
+
+        where:
+        request                  | wish      || paid                  | failed                 | cancelled
+        BankRequest.SEND_TO_BANK | null      || ['SETTLED', null]     | ['REJECTED', null]     | ['CANCELLED', REQUESTED]
+        BankRequest.RESULT       | REQUESTED || ['SETTLED', REJECTED] | ['REJECTED', REJECTED] | ['CANCELLED', REQUESTED]
+        BankRequest.RESULT       | REJECTED  || ['SETTLED', REJECTED] | ['REJECTED', REJECTED] | ['CANCELLED', REQUESTED]
+    }
+
+    private static BankTransfer.InProgress payment(Cancellation cancellation) {
+        new BankTransfer.InProgress('tr', OUTSIDE_LIMITED, OF_THE_DAY, cancellation)
+    }
+
     private static WaitingForBank waiting(BankRequest request, Cancellation cancellation) {
-        new WaitingForBank(new BankTransfer.InProgress('tr', OUTSIDE_LIMITED, OF_THE_DAY, cancellation), request, SINCE)
+        new WaitingForBank(payment(cancellation), request, SINCE)
     }
 }

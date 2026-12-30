@@ -18,7 +18,19 @@ public sealed interface PaymentAnswer {
     record NotPaid(@Nullable String reasonCode) implements PaymentAnswer {}
 
     /** It never reached the bank, or the bank stopped it. Null when only a newer proxy knows where that came from. */
-    record Cancelled(@Nullable CancelledBy cancelledBy) implements PaymentAnswer {}
+    record Cancelled(@Nullable CancelledBy cancelledBy) implements PaymentAnswer {
+
+        /** ISO 20022: no answer in time, no bank to be reached, or an unknown end. A customer who cancels needs no reason. */
+        public @Nullable String reasonCode() {
+            return switch (cancelledBy) {
+                case TIME_LIMIT -> "AB03";
+                case BANK_UNAVAILABLE -> "AB07";
+                case NOT_FOUND -> "AB06";
+                case CUSTOMER -> null;
+                case null -> null;
+            };
+        }
+    }
 
     /** Only when the proxy is asked to find it: it does not have the payment. */
     record Missing() implements PaymentAnswer {}

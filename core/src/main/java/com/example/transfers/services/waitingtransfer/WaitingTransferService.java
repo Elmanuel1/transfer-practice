@@ -26,6 +26,6 @@ public interface WaitingTransferService {
     /** How many wait for this request since before the moment that counts for it. */
     int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore);
 
-    /** Since when the transfer that waits longest for this request does so. */
-    Optional<Instant> findOldestWaitingSince(LedgerRequest request);
+    /** Since when the transfer that waits longest for this request to the ledger or to a bank does so. */
+    Optional<Instant> findOldestWaitingSince(String request);
 }

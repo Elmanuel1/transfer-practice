@@ -9,7 +9,8 @@ import java.util.Optional;
 /** Finds the transfers that wait for an answer of the ledger. They are rows of the same table as every transfer. */
 public interface WaitingTransferRepository {
 
-    Optional<Instant> findOldestWaitingSince(LedgerRequest request);
+    /** The request is one to the ledger or to a bank. */
+    Optional<Instant> findOldestWaitingSince(String request);
 
     /** The transfers that have waited since before this moment, in the order of their ids, from the one after this id. */
     List<WaitingTransfer> findWaiting(Instant since, String afterId, int size);

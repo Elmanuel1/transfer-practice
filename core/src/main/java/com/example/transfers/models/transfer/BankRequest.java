@@ -9,7 +9,7 @@ public enum BankRequest {
     /** The bank has to say what became of it. */
     RESULT;
 
-    static boolean has(String name) {
+    public static boolean has(String name) {
         return Arrays.stream(values()).anyMatch(request -> request.name().equals(name));
     }
 }

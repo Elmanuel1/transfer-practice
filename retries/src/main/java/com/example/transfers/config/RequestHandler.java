@@ -22,6 +22,8 @@ public interface RequestHandler {
     /**
      * Carries out what the transfer waits for now. The message can be old or arrive twice, so the transfer has to be read
      * first. Throw to try again after the next delay: there is no answer yet, or it is too early to ask.
+     *
+     * @param request what the message says that it waited for then
      */
-    void handle(String transferId);
+    void handle(String transferId, String request);
 }

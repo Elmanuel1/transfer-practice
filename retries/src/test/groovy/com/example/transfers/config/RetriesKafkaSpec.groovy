@@ -295,7 +295,7 @@ class RetriesKafkaSpec extends Specification {
 
         List<Duration> delays() { delays }
 
-        void handle(String id) {
+        void handle(String id, String request) {
             def tries = TRIES.computeIfAbsent(id) { new CopyOnWriteArrayList<Instant>() }
             tries << Instant.now()
             if (tries.size() <= FAILURES.getOrDefault(id, 0)) {

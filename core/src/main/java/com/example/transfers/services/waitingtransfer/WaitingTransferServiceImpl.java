@@ -43,7 +43,7 @@ class WaitingTransferServiceImpl implements WaitingTransferService {
     }
 
     @Override
-    public Optional<Instant> findOldestWaitingSince(LedgerRequest request) {
+    public Optional<Instant> findOldestWaitingSince(String request) {
         return waitingTransfers.findOldestWaitingSince(request);
     }
 }
