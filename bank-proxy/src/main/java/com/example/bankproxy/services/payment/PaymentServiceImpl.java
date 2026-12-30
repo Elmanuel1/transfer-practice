@@ -88,7 +88,7 @@ class PaymentServiceImpl implements PaymentService {
     public Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy) {
         return database.inTransaction((DbTransaction tx) -> {
             payments.insert(tx, new Payment.Pending(order));
-            LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, order.id());
+            LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, order.id()).orElseThrow();
             locked.payment().order().requireSameMoney(order);
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
@@ -101,8 +101,7 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public Optional<SavedSend> saveNextSend() {
-        return bank.takeWork(() -> database.commit(tx -> payments.findNextToSendSkipLocked(tx, Duration.ZERO)
-                        .map(locked -> claim(tx, locked, locked.payment().toInProgress(locked.now(), policy))))
+        return bank.takeWork(() -> database.commit(tx -> payments.updateNextToSendSkipLocked(tx, policy.notFoundCountsAfter(), claimFor))
                 .map(SavedSend::new));
     }
 
@@ -155,18 +154,11 @@ class PaymentServiceImpl implements PaymentService {
         return (Payment.InProgress) payment;
     }
 
-    // The table keeps microseconds, and the claim is compared with what it has.
-    private <P extends Payment.Open> ClaimedPayment<P> claim(DbTransaction tx, LockedPayment<?> locked, P payment) {
-        Instant claimedUntil = locked.now().plus(claimFor).truncatedTo(ChronoUnit.MICROS);
-        payments.updateOpen(tx, locked, payment, claimedUntil);
-        return new ClaimedPayment<>(payment, locked.now(), claimedUntil);
-    }
-
     /** Returns the payment when it has to be sent again. That send is then saved. */
     private Optional<Committed<ClaimedPayment<Payment.InProgress>>> saveAnswer(
             ClaimedPayment<?> claimed, Function<Payment, @Nullable String> contradiction, BiFunction<Payment.Open, Instant, Decision> decide) {
         return database.commit(tx -> {
-            LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, claimed.id());
+            LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, claimed.id()).orElseThrow();
             String said = contradiction.apply(locked.payment());
             if (said != null) {
                 payments.insertMessage(tx, null, claimed.id(), said);
@@ -180,7 +172,10 @@ class PaymentServiceImpl implements PaymentService {
             Decision decision = decide.apply(open, locked.now());
             if (decision instanceof Decision.SendAgain again) {
                 tx.afterCommit(() -> paymentLog.follow(locked.payment(), again, locked.now(), policy));
-                return Optional.of(claim(tx, locked, again.payment()));
+                // The table keeps microseconds, and the claim is compared with what it has.
+                Instant claimedUntil = locked.now().plus(claimFor).truncatedTo(ChronoUnit.MICROS);
+                payments.updateOpen(tx, locked, again.payment(), claimedUntil);
+                return Optional.of(new ClaimedPayment<>(again.payment(), locked.now(), claimedUntil));
             }
             follow(tx, locked, decision, null);
             return Optional.empty();
@@ -204,7 +199,7 @@ class PaymentServiceImpl implements PaymentService {
             if (!payments.insertMessage(tx, message.id(), id, message.code())) {
                 return;
             }
-            LockedPayment<Payment> locked = payments.findReportedForUpdate(tx, id).orElse(null);
+            LockedPayment<Payment> locked = payments.findByIdForUpdate(tx, id).orElse(null);
             if (locked == null) {
                 tx.afterCommit(() -> paymentLog.rejectAnswer(id, "is not here, and the bank reports about it"));
                 return;

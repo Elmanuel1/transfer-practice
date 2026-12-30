@@ -95,6 +95,34 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     // MATERIALIZED: the row is picked once, before the update.
     @Override
+    public Optional<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(
+            DbTransaction tx, Duration notFoundCountsAfter, Duration claimFor) {
+        return jdbc.sql(
+                        """
+                        WITH next AS MATERIALIZED (
+                            SELECT id
+                            FROM payments
+                            WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
+                              AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
+                            ORDER BY next_call_at
+                            LIMIT 1
+                            FOR NO KEY UPDATE SKIP LOCKED)
+                        UPDATE payments
+                        SET status = 'IN_PROGRESS', sends = 1, first_sent_at = CURRENT_TIMESTAMP, last_sent_at = CURRENT_TIMESTAMP,
+                            next_call = 'FIND_STATUS', next_call_at = CURRENT_TIMESTAMP + CAST(:notFoundCountsAfter AS INTERVAL),
+                            claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
+                        FROM next
+                        WHERE payments.id = next.id
+                        RETURNING payments.*, CURRENT_TIMESTAMP AS now
+                        """)
+                .param("notFoundCountsAfter", notFoundCountsAfter.toString())
+                .param("claimFor", claimFor.toString())
+                .query(LOCKED)
+                .optional()
+                .map(row -> row.toClaimed(null, Payment.InProgress.class));
+    }
+
+    @Override
     public Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor) {
         return jdbc.sql(
                         """
@@ -114,17 +142,11 @@ class PaymentRepositoryImpl implements PaymentRepository {
                 .param("claimFor", claimFor.toString())
                 .query(LOCKED)
                 .optional()
-                .map(row -> row.with(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class))
-                .map(locked -> new ClaimedPayment<>(locked.payment(), locked.now(), Objects.requireNonNull(locked.claimedUntil())));
+                .map(row -> row.toClaimed(cancellations.findByPaymentId(row.payment().id()).orElse(null), Payment.Open.class));
     }
 
     @Override
-    public LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id) {
-        return findReportedForUpdate(tx, id).orElseThrow();
-    }
-
-    @Override
-    public Optional<LockedPayment<Payment>> findReportedForUpdate(DbTransaction tx, PaymentId id) {
+    public Optional<LockedPayment<Payment>> findByIdForUpdate(DbTransaction tx, PaymentId id) {
         return jdbc.sql("SELECT *, CURRENT_TIMESTAMP AS now FROM payments WHERE id = :id FOR NO KEY UPDATE")
                 .param("id", id.value())
                 .query(LOCKED)
@@ -186,6 +208,11 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
         <P extends Payment> LockedPayment<P> with(@Nullable CancellationRequest cancellation, Class<P> state) {
             return new LockedPayment<>(state.cast(payment.toPayment(cancellation)), now, payment.toClaimedUntil());
+        }
+
+        <P extends Payment.Open> ClaimedPayment<P> toClaimed(@Nullable CancellationRequest cancellation, Class<P> state) {
+            return new ClaimedPayment<>(
+                    state.cast(payment.toPayment(cancellation)), now, Objects.requireNonNull(payment.toClaimedUntil()));
         }
     }
 }

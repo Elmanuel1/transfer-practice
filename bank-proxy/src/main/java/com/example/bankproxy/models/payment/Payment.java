@@ -33,10 +33,6 @@ public sealed interface Payment {
             return null;
         }
 
-        public InProgress toInProgress(Instant now, RetryPolicy policy) {
-            return InProgress.sent(order, new SendCount(1, now, now), null, policy);
-        }
-
         @Override
         public StoppedPayment requestCancellation(CancelledBy requestedBy, Instant now, RetryPolicy policy) {
             return new StoppedPayment(order, CancellationRequest.unsent(requestedBy, now), NextCall.findStatus(now));
@@ -59,11 +55,6 @@ public sealed interface Payment {
     /** The bank may have it. So the only way on is to ask. */
     record InProgress(PaymentOrder order, SendCount count, @Nullable CancellationRequest cancellation, NextCall nextCall)
             implements Open {
-
-        private static InProgress sent(
-                PaymentOrder order, SendCount count, @Nullable CancellationRequest cancellation, RetryPolicy policy) {
-            return new InProgress(order, count, cancellation, NextCall.findStatus(policy.notFoundCountsFrom(count)));
-        }
 
         static InProgress withRequest(PaymentOrder order, SendCount count, CancellationRequest request, Instant now) {
             NextCall next = request.isOpen() ? NextCall.requestCancellation(now) : NextCall.findStatus(now);
@@ -120,8 +111,11 @@ public sealed interface Payment {
                 case StatusCheck.Failed failed -> new Decision.End(new NotPaid(order, failed.reasonCode(), rejected(now)));
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.endsWhenNotFound() -> cancelled(cancellation, now);
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.isOpen() -> askAgain(now, policy);
-                case StatusCheck.NotFound _ when count.sends() < policy.maxSends() ->
-                    new Decision.SendAgain(sent(order, count.next(now), cancellation, policy));
+                case StatusCheck.NotFound _ when count.sends() < policy.maxSends() -> {
+                    SendCount next = count.next(now);
+                    yield new Decision.SendAgain(
+                            new InProgress(order, next, cancellation, NextCall.findStatus(policy.notFoundCountsFrom(next))));
+                }
                 case StatusCheck.NotFound _ when cancellation == null && policy.takesCancellationRequests() ->
                     new Decision.AskAgain(withRequest(order, count, CancellationRequest.toBank(CancelledBy.NOT_FOUND, now, policy), now));
                 case StatusCheck.NotFound _ ->

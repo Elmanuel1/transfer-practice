@@ -24,16 +24,20 @@ public interface PaymentRepository {
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
+    /**
+     * Picks one that is due to be sent, and saves it as sent and claimed, in one statement. It is one that no other instance has
+     * locked or claimed.
+     */
+    Optional<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(DbTransaction tx, Duration notFoundCountsAfter, Duration claimFor);
+
     /** One that is due to be sent for at least this long, and that nobody else has locked. It never has a cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
     /** Picks and claims, in one statement, one that the bank is due to be asked about and that no other instance has locked or claimed. */
     Optional<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, Duration claimFor);
 
-    LockedPayment<Payment> findByIdForUpdate(DbTransaction tx, PaymentId id);
-
     /** Empty for a payment that we do not have, because a bank can name any. */
-    Optional<LockedPayment<Payment>> findReportedForUpdate(DbTransaction tx, PaymentId id);
+    Optional<LockedPayment<Payment>> findByIdForUpdate(DbTransaction tx, PaymentId id);
 
     /** With its cancellation request. Without a claim, another instance can take the payment when its next call is due. */
     void updateOpen(DbTransaction tx, LockedPayment<?> locked, Payment.Open payment, @Nullable Instant claimedUntil);
