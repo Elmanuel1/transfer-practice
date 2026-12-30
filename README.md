@@ -49,7 +49,7 @@ Run `git config core.hooksPath .githooks` once after cloning.
 | Module | What it is |
 |---|---|
 | `ledger-model` | The currencies with their decimals, the banks, the id of a balance: an account and a currency, and the checks of what one app gets from another |
-| `database` | The block that opens a database transaction, the proof that one is open, and `ConfirmedTransactionManager`, which counts a commit only once the standby has it. `DatabaseUrlCheck` stops the start of an app whose URL has a password in the wrong place or changes a time limit |
+| `database` | The block that opens a database transaction, the proof that one is open, and `ConfirmedTransactionManager`, which counts a commit only once the standby has it. `DatabaseUrl` refuses a URL that has a password in the wrong place or changes a time limit, so the app does not start |
 | `ledger-api` | The gRPC contract of the ledger, for writing and for reading, in `ledger.proto` |
 | `ledger-service` | The app that records money: the ledger entries and the balances, in a database of its own. Only one instance writes, and a second one waits to take over. It speaks gRPC, and `transfer-service`, `transfer-consumer` and `scheduler` call it |
 | `ledger-reader` | The app that reads the ledger: the balances of a customer, and the entries for a statement. Any number of instances can run. It speaks gRPC, and `transfer-service` calls it |
@@ -456,6 +456,7 @@ the deployment deletes them after a set time.
 | A `default` in a `switch` of the library for the proxies, so a new state cannot be forgotten | `config/pmd/no-default.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |
+| 60 tokens or more of production code that are written twice, in one module or in two | `RepeatedCodeSpec` |
 | Line coverage of all modules together under 80% | `gradle/coverage.gradle` |
 | Unused imports, trailing whitespace | `gradle/spotless.gradle` |
 

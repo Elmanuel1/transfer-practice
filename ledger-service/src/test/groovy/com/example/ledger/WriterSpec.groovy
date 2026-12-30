@@ -2,7 +2,7 @@ package com.example.ledger
 
 import ch.qos.logback.classic.Level
 import com.example.ledger.database.WriterConnection
-import com.example.ledger.exception.DatabaseUrlException
+import com.example.transfers.exception.DatabaseUrlException
 import com.example.ledger.generated.*
 import com.example.ledger.models.ledger.ClientId
 import com.example.ledger.models.ledger.LedgerRequest

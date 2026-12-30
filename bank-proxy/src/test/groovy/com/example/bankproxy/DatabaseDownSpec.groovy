@@ -69,7 +69,7 @@ class DatabaseDownSpec extends Specification {
         where:
         url                                        || problem
         '//proxy:not-for-the-log@127.0.0.1:1/bank' || 'cannot read the URL'
-        '//127.0.0.1:1/bank?socketTimeout=0'       || 'changes settings'
+        '//127.0.0.1:1/bank?socketTimeout=0'       || '[socketTimeout]'
     }
 
     def "a database that refuses the login is a warning in the log, and callers can try again"() {

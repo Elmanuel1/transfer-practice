@@ -7,7 +7,7 @@ plugins {
 dependencies {
     implementation libs.spring.boot.starter
     implementation libs.spring.tx
-    // Only for ConfirmedTransactionManager, StandbyWait and DatabaseUrlCheck. An app that uses them has JDBC and the driver itself.
+    // Only for ConfirmedTransactionManager, StandbyWait, DatabaseUrl and DatabaseUrlCheck. An app that uses them has JDBC and the driver itself.
     compileOnly libs.spring.boot.starter.jdbc
     compileOnly libs.postgresql
 
