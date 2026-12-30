@@ -51,3 +51,6 @@ VALUES ('inside', 'SENDER', 'RECEIVER', 10.00, 'USD'),
        ('later_settled', 'SENDER', 'in_transit', 10.00, 'USD'),
        ('later_settled', 'SENDER', 'fee_income', 0.10, 'USD'),
        ('later_settled', 'in_transit', 'bank_clearing_PARTNER', 10.00, 'USD');
+
+-- What the apps sent to the collector. See samples.jq.
+CREATE TABLE samples (at BIGINT, app TEXT, instance TEXT, name TEXT, tags JSONB, value DOUBLE PRECISION);

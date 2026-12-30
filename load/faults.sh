@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed debezium_killed redis_killed database_killed
+FAULTS=(none ledger_killed answers_late ledger_reader_killed kafka_killed kafka_lost kafka_denied debezium_killed redis_killed database_killed
     transfer_service_killed transfer_consumer_killed confirmed_late ledger_frozen network_cut payment_day update
     bank_proxy_killed bank_slow bank_down bank_messages_lost)
 
@@ -27,12 +27,14 @@ source load/common.sh
 [[ " ${FAULTS[*]} " = *" $FAULT "* ]] || fail "there is no fault $FAULT"
 
 REDIS=redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
-TOXIPROXY=ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
 BROKER=faults-kafka
 DEBEZIUM=faults-debezium
 CACHE=faults-redis
 PROXY=faults-toxiproxy
-containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY")
+COLLECTOR_IMAGE=otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+COLLECTOR=faults-collector
+METRICS=(--management.otlp.metrics.export.url=http://127.0.0.1:4318/v1/metrics --management.otlp.metrics.export.step=5s)
+containers+=("$BROKER" "$DEBEZIUM" "$CACHE" "$PROXY" "$COLLECTOR")
 # shellcheck source=debezium/common.sh
 source debezium/common.sh
 # shellcheck source=load/bank_proxy.sh
@@ -53,6 +55,8 @@ if [ "$FAULT" = confirmed_late ]; then
 fi
 # PostgreSQL ends the connection of a writer that says nothing for 10 seconds, and only then another instance can be the writer.
 [ "$FAULT" != ledger_frozen ] || { FAULT_SECONDS=40 && DURATION=120s; }
+# Kafka, an app and two Debezium servers start again before the repair is done, and customers still have to pay after that.
+[ "$FAULT" != kafka_lost ] || DURATION=160s
 # Six apps start one after the other before the time of the fault begins.
 [ "$FAULT" != update ] || DURATION=240s
 RATE=${RATE:-$NORMAL_RATE}
@@ -76,7 +80,7 @@ is_true_of_transfers() { [ "$(transfers -c "$1")" = t ]; }
 # The same settings as in production, but it waits for less long before it tries again and before it asks what became of a request.
 starts=0
 start_app() { # <app>
-    local settings=(--management.otlp.metrics.export.enabled=false)
+    local settings=("${METRICS[@]}")
     case $1 in
         transfer-service) settings+=("--server.port=$API_PORT") ;;
         transfer-consumer) settings+=(--retries.topics.copies=1 --retries.topics.min-copies-in-sync=1 "--transfer-consumer.retry-delays=2s,5s"
@@ -115,7 +119,6 @@ bring_the_payment_day() {
 
 ledger_has_a_writer() { is_true "SELECT count(*) = 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"; }
 
-toxiproxy() { curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 -X "$1" "http://127.0.0.1:8474/proxies$2" "${@:3}" > /dev/null; }
 # An app waits 200 ms for the ledger. So the ledger moves the money, and the app does not hear of it.
 delay_answers() { toxiproxy POST /ledger-service-9090/toxics --json '{"name": "late", "type": "latency", "stream": "downstream", "attributes": {"latency": 300}}'; }
 stop_delaying_answers() { toxiproxy DELETE /ledger-service-9090/toxics/late; }
@@ -132,6 +135,10 @@ add_instance() { # <app> <address> <port that the apps use> <port of the instanc
     toxiproxy POST '' --json "{\"name\": \"$1-$4\", \"listen\": \"$2:$3\", \"upstream\": \"127.0.0.1:$4\"}"
     echo "$2 $1" >> "$HOSTS"
 }
+
+change_the_rights() { docker exec "$BROKER" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:59092 --topic '*' --group '*' "$@"; }
+# Kafka refuses transfer-consumer to read, as after a mistake with its rights. Debezium only writes, so it goes on.
+REFUSE_TO_READ=(--deny-principal User:ANONYMOUS --operation Read)
 
 # The version that this one takes the place of: what the branch below has, which is main without BASE. On main, what it had before.
 build_the_version_before() {
@@ -170,7 +177,10 @@ break_it() {
         answers_late) delay_answers ;;
         ledger_reader_killed) kill_app 9091 ;;
         kafka_killed) docker kill "$BROKER" ;;
-        debezium_killed) docker kill "$DEBEZIUM" ;;
+        # With its topics, and how far each app has read them.
+        kafka_lost) docker rm -fv "$BROKER" ;;
+        kafka_denied) change_the_rights --add "${REFUSE_TO_READ[@]}" ;;
+        debezium_killed) docker kill "$DEBEZIUM" "$BANK_DEBEZIUM" ;;
         redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
         database_killed) docker kill "$SERVER" ;;
         transfer_service_killed) kill_app transfer-service ;;
@@ -195,7 +205,10 @@ repair_it() {
         answers_late) stop_delaying_answers ;;
         ledger_reader_killed) start ledger-reader 9091 ledger_reader ;;
         kafka_killed) docker start "$BROKER" ;;
-        debezium_killed) docker start "$DEBEZIUM" ;;
+        # transfer-consumer makes the topics when it starts, and Debezium stops without them.
+        kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium && start_the_debezium_of_the_bank ;;
+        kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
+        debezium_killed) docker start "$DEBEZIUM" "$BANK_DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
         database_killed) docker start "$SERVER" ;;
         transfer_service_killed) start_app transfer-service ;;
@@ -215,7 +228,7 @@ repair_it() {
 # A fault that changes nothing proves nothing.
 check_that_it_is_noticed() {
     case $FAULT in
-        ledger_killed | answers_late | kafka_killed | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
+        ledger_killed | answers_late | kafka_killed | kafka_lost | kafka_denied | debezium_killed | transfer_consumer_killed | confirmed_late | bank_proxy_killed | bank_slow | bank_down)
             is_true_of_transfers "SELECT count(*) > 20 FROM transfers WHERE waiting_since < now() - INTERVAL '5 seconds'" || fail 'no request waits' ;;
         redis_killed) grep -q 'The cache is down' "$OUT"/transfer-service-*.log || fail 'no quote needed Redis' ;;
         ledger_frozen) grep -q 'This instance is the writer' "$OUT/ledger-service-$OTHER_LEDGER_PORT.log" || fail 'the other instance is not the writer' ;;
@@ -224,6 +237,13 @@ check_that_it_is_noticed() {
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
         bank_messages_lost) no_message_arrives || fail 'a message of the bank arrived' ;;
     esac
+    # What nobody but the two databases can say.
+    wrong=$(transfers < debezium/alert.sql && bank_database < debezium/alert.sql) || [ "$FAULT" = database_killed ] || fail 'the check of Debezium did not run'
+    case $FAULT in
+        debezium_killed) [ "$wrong" = $'the slot\nthe slot' ] || fail 'nobody hears that Debezium is down' ;;
+        none | update) [ -z "$wrong" ] || fail "Debezium does not read, because of $wrong" ;;
+    esac
+    [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
 }
 # Once it runs again, it must not go on as the writer.
 check_the_frozen_one() { [ "$FAULT" != ledger_frozen ] || until_true grep -q 'This instance is not the writer' "$OUT/ledger-service-9090.log"; }
@@ -235,6 +255,39 @@ check_who_asked_again() {
         update) [ "$asked_again" -le 20 ] || fail "$asked_again customers had to ask again" ;;
         *) [ "$asked_again" = 0 ] || fail "$asked_again customers had to ask again" ;;
     esac
+}
+
+# The alerts of ALERTS.md that have to go off. Others can too, but none without a fault.
+check_the_alerts() {
+    # The collector still writes, so the last line can be cut off. Without a collector, the apps would write errors.
+    perl -ne 'print if /\n\z/' "$OUT/metrics.json" | jq -r -f load/samples.jq | transfers -c 'COPY samples FROM STDIN'
+    transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
+    { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
+    # The metrics must arrive, or an alert about silence proves nothing.
+    local unheard
+    unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]} fictional-bank-proxy', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
+    [ -z "$unheard" ] || fail "no metrics before the fault from: $unheard"
+    local expected=() can_be_silent=''
+    case $FAULT in
+        none | update) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
+        ledger_killed) expected=('silent: ledger-service' 'nobody writes' 'the ledger does not answer') ;;
+        answers_late | ledger_frozen) expected=('the ledger does not answer') ;;
+        ledger_reader_killed) expected=('silent: ledger-reader' 'customers get errors') ;;
+        kafka_killed | debezium_killed) expected=('money waits') ;;
+        # The repair starts transfer-consumer again.
+        kafka_lost) expected=('money waits') can_be_silent='silent: transfer-consumer' ;;
+        kafka_denied) expected=('money waits' 'an error in a log') ;;
+        redis_killed) expected=('Redis is down') ;;
+        database_killed | network_cut) expected=('customers get errors' 'the scheduler cannot read') ;;
+        transfer_service_killed) expected=('silent: transfer-service') ;;
+        transfer_consumer_killed) expected=('silent: transfer-consumer' 'transfer-consumer does not read' 'money waits') ;;
+        confirmed_late) expected=('silent: transfer-consumer' 'silent: scheduler') ;;
+        payment_day) expected=('silent: scheduler') ;;
+        bank_proxy_killed) expected=('silent: fictional-bank-proxy') ;;
+        bank_slow | bank_down) expected=('a bank does not answer') ;;
+    esac
+    for alert in "${expected[@]}"; do grep -qxF "$alert" "$OUT/alerts.txt" || fail "this alert did not go off: $alert"; done
+    ! grep '^silent: ' "$OUT/alerts.txt" | grep -vxF -e "$can_be_silent" "${expected[@]/#/--regexp=}" || fail 'an app that nobody stopped sent no metrics'
 }
 
 UNFINISHED="(waiting_for IS NOT NULL OR status IN ('PENDING', 'IN_PROGRESS', 'SCHEDULED') OR (status = 'SETTLED' AND message = 'returned'))"
@@ -289,10 +342,17 @@ sql -c 'CREATE DATABASE transfers'
 docker run --rm --network host -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:$PORT/transfers" -e FLYWAY_USER=postgres transfer-migrations > /dev/null
 transfers < load/faults_setup.sql
 make_the_bank_database
-start_kafka
+if [ "$FAULT" = kafka_denied ]; then
+    start_kafka -e KAFKA_AUTHORIZER_CLASS_NAME=org.apache.kafka.metadata.authorizer.StandardAuthorizer -e KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND=true
+    # With one rule for a topic, Kafka refuses all that no rule allows.
+    change_the_rights --add --allow-principal 'User:*' --operation All > /dev/null
+else
+    start_kafka
+fi
 docker run -d --name "$CACHE" --network host --memory 256m "$REDIS" --port 56379 --bind 127.0.0.1 > /dev/null
 docker run -d --name "$PROXY" --network host --memory 256m "$TOXIPROXY" -host=127.0.0.1 > /dev/null
 toxiproxy POST '' --json "{\"name\": \"database\", \"listen\": \"127.0.0.1:15432\", \"upstream\": \"127.0.0.1:$PORT\"}"
+docker run -d --name "$COLLECTOR" --network host --memory 256m --user "$(id -u)" -v "$PWD/load/collector.yaml:/etc/otelcol/config.yaml:ro" -v "$OUT:/out" "$COLLECTOR_IMAGE" > /dev/null
 echo "127.0.0.1 localhost $(hostname)" > "$HOSTS"
 add_instance ledger-service 127.0.0.2 19090 9090
 add_instance ledger-reader 127.0.0.2 19091 9091
@@ -360,6 +420,7 @@ problems=$(wrong_transfers < load/wrong_transfers.sql) || fail 'the check of the
 problems=$(sql < ledger-service/src/testFixtures/resources/wrong_books.sql) || fail 'the check of the books did not run'
 [ -z "$problems" ] || fail "the books are wrong: $(head -n 20 <<< "$problems")"
 check_who_asked_again
+check_the_alerts
 if [ "$FAULT" = confirmed_late ]; then
     is_true_of_transfers "SELECT count(DISTINCT client_id) > 0 FROM transfers JOIN in_ledger ON client_id = transfers.id WHERE reason_code = 'AB03'" \
         || fail 'no money that was taken came back'

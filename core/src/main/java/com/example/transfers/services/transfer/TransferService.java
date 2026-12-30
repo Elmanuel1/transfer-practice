@@ -49,6 +49,9 @@ public interface TransferService {
      */
     Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now);
 
+    /** Returns since when the oldest scheduled transfer that is not sent yet has been due: the start of its payment date. */
+    Optional<Instant> findOldestDueSince(Instant now);
+
     Transfer find(String id);
 
     /** Holds the row lock until the transaction ends. */
