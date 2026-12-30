@@ -165,6 +165,22 @@ class InstanceSpec extends FictionalBankSpecification {
         app?.close()
     }
 
+    def "the metrics say which bank they are about, and which instance sent them"() {
+        given:
+        def app = new ProxyApp(bank.url(), ['bank-proxy.bank': 'NORTH', 'bank-proxy.open-calls': 0])
+
+        expect:
+        sentWithEachMetric(app, 'bank') == 'NORTH'
+        sentWithEachMetric(app, 'service.instance.id') ==~ /[0-9a-f-]{36}/
+
+        cleanup:
+        app?.close()
+    }
+
+    private static String sentWithEachMetric(ProxyApp app, String attribute) {
+        app.context.environment.getProperty("management.opentelemetry.resource-attributes[$attribute]", String)
+    }
+
     def "the app does not start with the address '#url' of a bank"() {
         when:
         new ProxyApp(url)

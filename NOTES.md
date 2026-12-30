@@ -245,7 +245,7 @@ currencies, store each one against the dollar and calculate the others: 150 curr
 
 **Metrics**: `exchange-rates` sends these over OpenTelemetry (OTLP) every minute, and `scheduler` sends the three about jobs for `manual-confirm`. The app sets no alarm; the monitoring does. When to call somebody, and what to do then, is in [ALERTS.md](ALERTS.md).
 `ledger-service` sends every 10 seconds how many calls it gets over gRPC and how long they take, as `grpc.server`. Times are in seconds, and
-each instance has an id of its own, `service.instance.id`.
+each instance has an id of its own, `service.instance.id`. The proxy of a bank also sends the `bank`.
 The metrics of its own are in the second table. `ledger-reader` sends `grpc.server` too, and its connections in use as `hikaricp.connections.active`.
 What else `transfer-service`, `scheduler` and `transfer-consumer` send every minute is in the last two tables.
 An app that needs metrics adds the `metrics` module and imports its `metrics.properties`. A class then asks `Metrics` for a counter, a timer, a
@@ -283,15 +283,15 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `ledger.breaker.open` | 1 while the app does not call the ledger, or only tests it, and 0 when it does. `target` is `writer`, `reader` or `posted_balance` |
 | `proxy.breaker.open` | 1 while an app with `bank-client` does not call the proxy of a bank, or only tests it, and 0 when it does. `target` is the bank |
 
-| Metric of the proxy of a bank, every 10 seconds | What it is | Alarm when |
-|---|---|---|
-| `bank.breaker.open` | 1 while an instance does not call the bank, or only tests it, and 0 when it does. `target` is the host of the bank | it is 1 for 5 minutes. No payment is sent and no status is asked, so the log says nothing about single payments |
-| `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database | the highest is over 30 minutes, or it is no number for 5 minutes |
-| `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result | it grew. The log has an `ERROR` with the payment |
-| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one | it grew. The log has an `ERROR` with the payment |
-| `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` | none. It says how well the bank works |
-| `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3 | none. Many with 2 or 3 mean that the bank loses payments |
-| `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` | none |
+| Metric of the proxy of a bank, every 10 seconds | What it is |
+|---|---|
+| `bank.breaker.open` | 1 while an instance does not call the bank, or only tests it, and 0 when it does. `target` is the host of the bank. While it is 1, no payment is sent and no status is asked, so the log says nothing about single payments |
+| `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database. It is no number without the database |
+| `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result. The log has an `ERROR` with the payment |
+| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one. The log has an `ERROR` with the payment |
+| `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` |
+| `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3. Many with 2 or 3 mean that the bank loses payments |
+| `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` |
 
 A counter of the proxy goes up just before the database confirms the change. When that fails, the change is made again, and is counted twice.
 

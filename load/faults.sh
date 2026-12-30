@@ -180,7 +180,7 @@ break_it() {
         # With its topics, and how far each app has read them.
         kafka_lost) docker rm -fv "$BROKER" ;;
         kafka_denied) change_the_rights --add "${REFUSE_TO_READ[@]}" ;;
-        debezium_killed) docker kill "$DEBEZIUM" ;;
+        debezium_killed) docker kill "$DEBEZIUM" "$BANK_DEBEZIUM" ;;
         redis_killed) until_true redis_has_a_rate && docker kill "$CACHE" ;;
         database_killed) docker kill "$SERVER" ;;
         transfer_service_killed) kill_app transfer-service ;;
@@ -208,7 +208,7 @@ repair_it() {
         # transfer-consumer makes the topics when it starts, and Debezium stops without them.
         kafka_lost) start_kafka && stop_app transfer-consumer && start_app transfer-consumer && start_debezium && start_the_debezium_of_the_bank ;;
         kafka_denied) change_the_rights --remove --force "${REFUSE_TO_READ[@]}" ;;
-        debezium_killed) docker start "$DEBEZIUM" ;;
+        debezium_killed) docker start "$DEBEZIUM" "$BANK_DEBEZIUM" ;;
         redis_killed) docker start "$CACHE" ;;
         database_killed) docker start "$SERVER" ;;
         transfer_service_killed) start_app transfer-service ;;
@@ -237,10 +237,10 @@ check_that_it_is_noticed() {
         update) for log in "$OUT"/transfer-service-*.log; do grep -q 'Created transfer' "$log" || fail "nobody paid with $log"; done ;;
         bank_messages_lost) no_message_arrives || fail 'a message of the bank arrived' ;;
     esac
-    # What nobody but the database can say.
+    # What nobody but the two databases can say.
     wrong=$(transfers < debezium/alert.sql && bank_database < debezium/alert.sql) || [ "$FAULT" = database_killed ] || fail 'the check of Debezium did not run'
     case $FAULT in
-        debezium_killed) [ "$wrong" = 'the slot' ] || fail 'nobody hears that Debezium is down' ;;
+        debezium_killed) [ "$wrong" = $'the slot\nthe slot' ] || fail 'nobody hears that Debezium is down' ;;
         none | update) [ -z "$wrong" ] || fail "Debezium does not read, because of $wrong" ;;
     esac
     [ "$FAULT" != kafka_denied ] || grep -q 'TopicAuthorizationException' "$OUT"/transfer-consumer-*.log || fail 'Kafka did not refuse it'
