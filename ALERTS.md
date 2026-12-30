@@ -61,7 +61,7 @@ For the same reason, `bank.breaker.open` counts only while a payment waits.
 
 ## What PostgreSQL has to be asked
 
-No app can say this, so the monitoring of the database asks. Each query but the first gives a row only when something is wrong. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that alerts 1 to 5, 9, 12, "Redis is down", "An error in a log" and the slot of 8 go off, and that none of the metrics sets one off when nothing is broken. It does not check the others.
+No app can say this, so the monitoring of the database asks. The first query also gives rows when all is well. For the others, the tables above say how long a row has to stay. The user of the monitoring needs the role `pg_read_all_stats`: without it, PostgreSQL hides what other users wait for, and the first query gives no row. The [fault test](README.md#the-fault-test) breaks one thing at a time, and checks that alerts 1 to 5, 9, 12, "Redis is down", "An error in a log" and the slot of 8 go off, and that none of the metrics sets one off when nothing is broken. It does not check the others.
 
 Alert 7, in the database server of each app: commits that wait for the standby. A short wait is normal, and PostgreSQL does not say when one began.
 So the alert goes off when a row with the same `pid` and `query_start` comes back for 30 seconds.
