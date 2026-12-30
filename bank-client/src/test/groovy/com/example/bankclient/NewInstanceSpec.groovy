@@ -23,7 +23,7 @@ class NewInstanceSpec extends Specification {
     FakeProxy old = new FakeProxy(Duration.ofSeconds(1))
     @AutoCleanup
     FakeProxy added = new FakeProxy()
-    def names = new Names()
+    def names = new InstanceResolver()
     TestCaller caller
     def soon = new PollingConditions(timeout: 5, delay: 0.05)
 
@@ -84,7 +84,7 @@ class NewInstanceSpec extends Specification {
     }
 
     /** Answers as DNS does: with the addresses of now, and only when somebody asks. */
-    static class Names extends NameResolverProvider {
+    static class InstanceResolver extends NameResolverProvider {
 
         volatile List<Integer> ports
 
