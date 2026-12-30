@@ -312,6 +312,7 @@ class InstanceSpec extends FictionalBankSpecification {
         def never = new CountDownLatch(1)
         ids.each { bank.onSend(it, after(never, takes('ACSC'))) }
         def first = new ProxyProcess(bank.url())
+        first.awaitStart()
         sendIsDue(ids)
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } }
 
