@@ -9,7 +9,7 @@ import com.example.bankproxy.models.payment.StatusReply;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 
-/** What the fictional bank says about a payment, in a response and in a message. It can leave out each part. Its codes are those of ISO 20022, and NOT_FOUND. */
+/** Holds what the fictional bank says about a payment, with the codes of ISO 20022 and NOT_FOUND. */
 record StatusBody(
         @Nullable String paymentId,
         @Nullable BigDecimal amount,

@@ -3,7 +3,7 @@ package com.example.bankproxy.models.payment;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 
-/** The payment, and its cancellation request, that a message of the bank is about, as the bank names them. It can leave out each part. */
+/** Names what a message of the bank is about, as far as the bank says it. */
 public record OriginalTransactionReference(
         @Nullable String paymentId,
         @Nullable BigDecimal amount,

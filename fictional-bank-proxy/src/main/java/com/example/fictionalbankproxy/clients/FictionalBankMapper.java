@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** What all requests to the fictional bank share: JSON, and a signature on each request. */
+/** Writes and reads the JSON of the fictional bank, and signs each request. */
 @Slf4j
 @Component
 @RequiredArgsConstructor

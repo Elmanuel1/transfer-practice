@@ -7,7 +7,7 @@ import com.example.bankproxy.models.payment.PaymentOrder;
 /** Asks one bank to cancel a payment, and reads what that bank replies. */
 public interface CancellationTranslator {
 
-    /** The bank gets the same message again when it did not answer, so its id has to be in there. */
+    /** Writes the id of the message too, because the bank gets the same message again when it did not answer. */
     BankRequest toRequest(PaymentOrder order, CancellationMessage message);
 
     ReferencedReply<CancellationReply> readReply(BankResponse response);
