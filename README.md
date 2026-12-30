@@ -411,6 +411,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 - a customer got no answer, or was told something that is not true;
 - a customer had to ask again, although the fault does not touch the answers;
 - the bank got a payment twice, Kafka was not told of its result, the money of a payment that the bank made went back, or a customer paid for one that it did not make.
+- an alert of [ALERTS.md](ALERTS.md) that belongs to the fault does not go off, or one goes off when nothing is broken.
 
 | Fault | What happens |
 |---|---|
@@ -434,6 +435,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `bank_messages_lost` | The bank cannot connect to the proxy. It says only once that it paid, so the proxy has to ask |
 
 A fault lasts 20 seconds, apart from `confirmed_late` and `ledger_frozen`. The version before is the one of `origin/main`, or of the branch in `BASE`, and on `main` the commit before. The apps have their normal settings, but wait for less long before they try again.
+They send their metrics every 5 seconds to an OpenTelemetry collector. The limits of the alerts are shorter here too, see `load/alerts.sql`.
 
 ```bash
 load/faults.sh ledger_killed
@@ -457,7 +459,8 @@ PostgreSQL refuses a row that has them.
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.
 
-The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look.
+The [plan](.specs/ledger-service/decisions.md#the-dashboard) says what to show on a dashboard, and when to look. [ALERTS.md](ALERTS.md) says when to call somebody, and
+how to repair what broke.
 
 | Level | Means |
 |---|---|

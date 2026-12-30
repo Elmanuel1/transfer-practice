@@ -42,7 +42,7 @@ class PayoutApiSpec extends ApiSpecification {
         given:
         def account = newAccount(1000)
         def quoted = createQuote(order(account, 100)).body.id
-        jdbc.sql('UPDATE quotes SET expires_at = CURRENT_TIMESTAMP WHERE id = ?').params(quoted).update()
+        jdbc.sql("UPDATE quotes SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = ?").params(quoted).update()
 
         expect:
         createTransfer(quoted).status == 409

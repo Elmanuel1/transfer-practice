@@ -23,4 +23,7 @@ public interface TransferRepository {
 
     /** The scheduled transfers with this payment date or an earlier one that wait for nothing, the oldest first. */
     List<String> findDueIds(LocalDate day);
+
+    /** Returns the earliest payment date of the transfers that {@link #findDueIds} finds. */
+    Optional<LocalDate> findOldestDueDate(LocalDate day);
 }

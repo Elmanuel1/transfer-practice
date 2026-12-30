@@ -18,6 +18,9 @@ class TransferRepositoryImpl implements TransferRepository {
 
     private static final String SELECT_BY_ID = TransferMapper.SELECT + "WHERE t.id = :id";
 
+    // Scheduled, not sent, and its payment date has come.
+    private static final String DUE = TransferMapper.TABLES + "WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day ";
+
     private final JdbcClient jdbc;
 
     @Override
@@ -65,16 +68,18 @@ class TransferRepositoryImpl implements TransferRepository {
 
     @Override
     public List<String> findDueIds(LocalDate day) {
-        return jdbc.sql(
-                        """
-                        SELECT t.id FROM transfers t
-                        JOIN quotes q ON q.id = t.quote_id
-                        WHERE t.status = 'SCHEDULED' AND t.waiting_for IS NULL AND q.payment_date <= :day
-                        ORDER BY q.payment_date, t.id
-                        """)
+        return jdbc.sql("SELECT t.id " + DUE + "ORDER BY q.payment_date, t.id")
                 .param("day", day)
                 .query((row, rowNumber) -> row.getString("id"))
                 .list();
+    }
+
+    @Override
+    public Optional<LocalDate> findOldestDueDate(LocalDate day) {
+        return jdbc.sql("SELECT q.payment_date " + DUE + "ORDER BY q.payment_date LIMIT 1")
+                .param("day", day)
+                .query((row, rowNumber) -> row.getObject("payment_date", LocalDate.class))
+                .optional();
     }
 
     private Transfer findOne(String sql, String id) {
