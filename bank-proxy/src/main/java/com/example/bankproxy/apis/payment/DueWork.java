@@ -24,7 +24,7 @@ class DueWork<T> implements Runnable {
     private final IntFunction<List<T>> pick;
     private final Consumer<T> work;
     private final Semaphore freeCalls;
-    // One thread picks, so a busy moment leaves the other database connections to the callers and the answers. One more start can
+    // One thread picks, so a busy moment leaves the other database connections to the callers and the replies. One more start can
     // wait: it sees all work that was saved until then, so further ones are not needed.
     private final ExecutorService picker = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());

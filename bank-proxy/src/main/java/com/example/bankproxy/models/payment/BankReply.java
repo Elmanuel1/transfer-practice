@@ -3,8 +3,8 @@ package com.example.bankproxy.models.payment;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
-/** What the bank reports after a request, for a payment that was claimed for it. */
-public sealed interface BankReport {
+/** What came back from a request to the bank, for a payment that was claimed for it. It can also be that no answer came. */
+public sealed interface BankReply {
 
     ClaimedPayment<?> claimed();
 
@@ -13,7 +13,7 @@ public sealed interface BankReport {
 
     Decision decide(Payment.Open saved, Instant now, RetryPolicy policy);
 
-    record AfterCreditTransfer(ClaimedPayment<Payment.InProgress> claimed, SendReply reply) implements BankReport {
+    record ToCreditTransfer(ClaimedPayment<Payment.InProgress> claimed, SendReply reply) implements BankReply {
 
         @Override
         public @Nullable String contradiction(Payment saved) {
@@ -26,7 +26,7 @@ public sealed interface BankReport {
         }
     }
 
-    record AfterStatusRequest(ClaimedPayment<Payment.Open> claimed, StatusReply reply) implements BankReport {
+    record ToStatusRequest(ClaimedPayment<Payment.Open> claimed, StatusReply reply) implements BankReply {
 
         @Override
         public @Nullable String contradiction(Payment saved) {
@@ -39,8 +39,8 @@ public sealed interface BankReport {
         }
     }
 
-    record AfterCancellationRequest(ClaimedPayment<Payment.Open> claimed, CancellationMessage message, CancellationReply reply)
-            implements BankReport {
+    record ToCancellationRequest(ClaimedPayment<Payment.Open> claimed, CancellationMessage message, CancellationReply reply)
+            implements BankReply {
 
         @Override
         public @Nullable String contradiction(Payment saved) {

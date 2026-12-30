@@ -2,7 +2,7 @@ package com.example.bankproxy.apis.payment;
 
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.config.BankProxyProperties;
-import com.example.bankproxy.models.payment.BankReport;
+import com.example.bankproxy.models.payment.BankReply;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.services.payment.PaymentService;
@@ -22,12 +22,12 @@ class PaymentWorker implements DisposableBean {
     private final DueWork<ClaimedPayment<Payment.Open>> followUpRequests;
     private final PaymentService payments;
     private final BankProxyProperties properties;
-    private final GroupCommit<BankReport, Optional<SavedSend>> reports;
+    private final GroupCommit<BankReply, Optional<SavedSend>> replies;
 
     PaymentWorker(PaymentService payments, BankProxyProperties properties) {
         this.payments = payments;
         this.properties = properties;
-        reports = new GroupCommit<>(properties.batchSize(), payments::saveReports);
+        replies = new GroupCommit<>(properties.batchSize(), payments::saveReplies);
         creditTransfers = new DueWork<>("credit transfers", properties.openCalls(), properties.batchSize(), payments::saveNextSends, send -> save(payments.send(send)));
         followUpRequests = new DueWork<>("follow-up requests", properties.openCalls(), properties.batchSize(), payments::claimNextFollowUpRequests, claimed -> save(payments.sendFollowUpRequest(claimed)));
     }
@@ -46,8 +46,8 @@ class PaymentWorker implements DisposableBean {
         }
     }
 
-    private void save(BankReport report) {
-        reports.save(report).ifPresent(again -> reports.save(payments.send(again)));
+    private void save(BankReply reply) {
+        replies.save(reply).ifPresent(again -> replies.save(payments.send(again)));
     }
 
     void startCreditTransfers() {

@@ -181,10 +181,10 @@ class MessageSpec extends FictionalBankSpecification {
 
         where:
         type     | code   | asked | statusRequests | saved         | listed
-        'STATUS' | 'ACSC' | true  | 2         | 'IN_PROGRESS' | 0
-        'STATUS' | 'PDNG' | false | 1         | 'IN_PROGRESS' | 0
-        'RETURN' | 'RTND' | true  | 1         | 'PAID'        | 1
-        'RETURN' | 'RTND' | false | 0         | 'PAID'        | 1
+        'STATUS' | 'ACSC' | true  | 2              | 'IN_PROGRESS' | 0
+        'STATUS' | 'PDNG' | false | 1              | 'IN_PROGRESS' | 0
+        'RETURN' | 'RTND' | true  | 1              | 'PAID'        | 1
+        'RETURN' | 'RTND' | false | 0              | 'PAID'        | 1
         we = asked ? 'we want to cancel' : 'waits to be sent'
     }
 

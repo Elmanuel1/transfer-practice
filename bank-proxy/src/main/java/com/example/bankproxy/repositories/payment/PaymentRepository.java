@@ -1,6 +1,6 @@
 package com.example.bankproxy.repositories.payment;
 
-import com.example.bankproxy.models.payment.BankReport;
+import com.example.bankproxy.models.payment.BankReply;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.Payment;
@@ -53,7 +53,7 @@ public interface PaymentRepository {
     record Change(LockedPayment<?> locked, Decision decision, @Nullable Instant claimedUntil) {
 
         /** Gives the payment free for other instances, except for a send that is made at once. */
-        public static Change afterReport(LockedPayment<?> locked, Decision decision, Duration claimFor) {
+        public static Change afterReply(LockedPayment<?> locked, Decision decision, Duration claimFor) {
             // The table keeps microseconds, and the claim is compared with what it has.
             return new Change(
                     locked, decision, decision instanceof Decision.SendAgain ? locked.now.plus(claimFor).truncatedTo(ChronoUnit.MICROS) : null);
@@ -102,9 +102,9 @@ public interface PaymentRepository {
         }
 
         /** Null once somebody else took the payment after this claim ran out, or gave it a result. */
-        public @Nullable Decision decide(BankReport report, RetryPolicy policy) {
-            return report.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
-                    ? report.decide(open, now, policy)
+        public @Nullable Decision decide(BankReply reply, RetryPolicy policy) {
+            return reply.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
+                    ? reply.decide(open, now, policy)
                     : null;
         }
     }

@@ -6,7 +6,7 @@ import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.Reaction;
-import com.example.bankproxy.models.payment.BankReport;
+import com.example.bankproxy.models.payment.BankReply;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
@@ -130,47 +130,47 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public BankReport send(SavedSend send) {
-        return new BankReport.AfterCreditTransfer(send.claimed(), bank.send(send));
+    public BankReply send(SavedSend send) {
+        return new BankReply.ToCreditTransfer(send.claimed(), bank.send(send));
     }
 
     @Override
-    public BankReport sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed) {
+    public BankReply sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed) {
         Payment.Open payment = claimed.payment();
         CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
             paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
-            return new BankReport.AfterCancellationRequest(claimed, message, bank.requestCancellation(payment.order(), message));
+            return new BankReply.ToCancellationRequest(claimed, message, bank.requestCancellation(payment.order(), message));
         }
-        return new BankReport.AfterStatusRequest(claimed, bank.findStatus(payment.order()));
+        return new BankReply.ToStatusRequest(claimed, bank.findStatus(payment.order()));
     }
 
     @Override
-    public List<Optional<SavedSend>> saveReports(List<BankReport> reports) {
+    public List<Optional<SavedSend>> saveReplies(List<BankReply> replies) {
         List<Optional<Committed<ClaimedPayment<Payment.InProgress>>>> sendAgain = database.commitEach(tx -> {
             Map<PaymentId, LockedPayment<Payment>> payment = payments
-                    .findAllForUpdate(tx, reports.stream().map(report -> report.claimed().id()).toList())
+                    .findAllForUpdate(tx, replies.stream().map(reply -> reply.claimed().id()).toList())
                     .stream()
                     .collect(Collectors.toMap(locked -> locked.payment().order().id(), Function.identity()));
             List<Change> changes = new ArrayList<>();
             List<Optional<ClaimedPayment<Payment.InProgress>>> nextSends = new ArrayList<>();
-            for (BankReport report : reports) {
-                PaymentId id = report.claimed().id();
+            for (BankReply reply : replies) {
+                PaymentId id = reply.claimed().id();
                 LockedPayment<Payment> locked = Objects.requireNonNull(payment.get(id));
-                String said = report.contradiction(locked.payment());
+                String said = reply.contradiction(locked.payment());
                 if (said != null) {
                     payments.insertMessage(tx, null, id, said);
                     tx.afterCommit(() -> paymentLog.rejectReport(id, "is %s, and the bank says %s".formatted(locked.payment().status(), said)));
                 }
-                // As long as the claim is ours, nobody else has saved a report. A customer can have asked for a cancellation.
-                Decision decision = locked.decide(report, policy);
+                // As long as the claim is ours, nobody else has saved a reply. A customer can have asked for a cancellation.
+                Decision decision = locked.decide(reply, policy);
                 if (decision == null) {
                     nextSends.add(Optional.empty());
                     continue;
                 }
-                Change change = Change.afterReport(locked, decision, claimFor);
+                Change change = Change.afterReply(locked, decision, claimFor);
                 changes.add(change);
-                // The next report about the same payment is compared with what this one changed.
+                // The next reply about the same payment is compared with what this one changed.
                 payment.put(id, change.after());
                 nextSends.add(change.nextSend());
             }

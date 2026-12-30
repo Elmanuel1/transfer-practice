@@ -416,8 +416,8 @@ class CancelSpec extends FictionalBankSpecification {
 
         where:
         result | saved       | statusRequests | requests | cancellation
-        'PDNG' | 'CANCELLED' | 1         | 1        | 'ACCEPTED'
-        'ACSC' | 'PAID'      | 0         | 0        | 'REJECTED'
+        'PDNG' | 'CANCELLED' | 1              | 1        | 'ACCEPTED'
+        'ACSC' | 'PAID'      | 0              | 0        | 'REJECTED'
     }
 
     def "a request that comes while an instance saves its send waits for that, and keeps the send"() {

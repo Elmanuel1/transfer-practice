@@ -1,7 +1,7 @@
 package com.example.fictionalbankproxy
 
 import com.example.bankproxy.BankDatabase
-import com.example.bankproxy.models.payment.BankReport
+import com.example.bankproxy.models.payment.BankReply
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusReply
@@ -149,7 +149,8 @@ class InstanceSpec extends FictionalBankSpecification {
                 takes('ACSC')(slow, call, paymentId)
             }
         }
-        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS)
+        // In batches, all sends are over before the first cancellation comes.
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['bank-proxy.batch-size': 1])
 
         when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
         jdbc.sql("""
@@ -169,7 +170,7 @@ class InstanceSpec extends FictionalBankSpecification {
 
         and: "each side came first for some, so they met in between"
         saved[ids.first()] == 'PAID'
-        saved[ids.last()] == 'CANCELLED'
+        ids.take(180).any { saved[it] == 'CANCELLED' }
 
         cleanup:
         app?.close()
@@ -275,11 +276,11 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def claimed = payments.claimNextFollowUpRequests(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
-        def old = new BankReport.AfterCreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
-        def last = new BankReport.AfterStatusRequest(claimed, new StatusReply.NotFound())
+        def old = new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
+        def last = new BankReply.ToStatusRequest(claimed, new StatusReply.NotFound())
 
         when:
-        def sendAgain = payments.saveReports(oldFirst ? [old, last] : [last, old])
+        def sendAgain = payments.saveReplies(oldFirst ? [old, last] : [last, old])
 
         then:
         sendAgain*.present == (oldFirst ? [false, true] : [true, false])
@@ -308,9 +309,9 @@ class InstanceSpec extends FictionalBankSpecification {
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
 
         when:
-        payments.saveReports([
-                new BankReport.AfterStatusRequest(claimed, new StatusReply.Paid()),
-                new BankReport.AfterCreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
+        payments.saveReplies([
+                new BankReply.ToStatusRequest(claimed, new StatusReply.Paid()),
+                new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
         ])
 
         then:
