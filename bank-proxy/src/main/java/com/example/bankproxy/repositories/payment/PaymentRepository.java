@@ -37,10 +37,10 @@ public interface PaymentRepository {
     /** Picks and claims those that the bank is due to be asked about and that no other instance has locked or claimed. */
     List<ClaimedPayment<Payment.Open>> updateNextToAskSkipLocked(DbTransaction tx, int limit, Duration claimFor);
 
-    /** The ones that exist. A bank can name any. */
+    /** Returns the ones that exist, because a bank can name any. */
     List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids);
 
-    /** With their cancellation requests. */
+    /** Saves the payments and their cancellation requests. */
     void updateAll(DbTransaction tx, List<Change> changes);
 
     /** False for a message that is saved already, and then the end of the transaction waits until the standby has it. An answer to a call has no message id. */
@@ -52,14 +52,19 @@ public interface PaymentRepository {
     /** Without a claim, another instance can take the payment when its next call is due. */
     record Change(LockedPayment<?> locked, Decision decision, @Nullable Instant claimedUntil) {
 
-        /** After an answer of the bank, nobody has the payment any more, except for a send that is made at once. */
+        /** Gives the payment free for other instances, except for a send that is made at once. */
         public static Change afterAnswer(LockedPayment<?> locked, Decision decision, Duration claimFor) {
             // The table keeps microseconds, and the claim is compared with what it has.
             return new Change(
                     locked, decision, decision instanceof Decision.SendAgain ? locked.now.plus(claimFor).truncatedTo(ChronoUnit.MICROS) : null);
         }
 
-        /** The send that has to be made as soon as this is saved. */
+        /** Returns the payment as it is once this is saved, still locked. */
+        public LockedPayment<Payment> after() {
+            return new LockedPayment<>(decision.payment(), locked.now, claimedUntil);
+        }
+
+        /** Returns the send that has to be made as soon as this is saved. */
         public Optional<ClaimedPayment<Payment.InProgress>> nextSend() {
             return decision instanceof Decision.SendAgain(var payment) && claimedUntil != null
                     ? Optional.of(new ClaimedPayment<>(payment, locked.now, claimedUntil))

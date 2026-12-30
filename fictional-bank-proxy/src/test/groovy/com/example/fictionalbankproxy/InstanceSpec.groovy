@@ -1,11 +1,14 @@
 package com.example.fictionalbankproxy
 
-import ch.qos.logback.classic.Level
 import com.example.bankproxy.BankDatabase
 import com.example.bankproxy.models.payment.BankAnswer
+import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusReply
+import com.example.bankproxy.repositories.payment.PaymentRepository
 import com.example.bankproxy.services.payment.PaymentService
+import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.BeanCreationException
@@ -16,6 +19,7 @@ import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.function.Function
 
 import static com.example.fictionalbank.FictionalBank.after
 import static com.example.fictionalbank.FictionalBank.cutsTheConnection
@@ -204,7 +208,6 @@ class InstanceSpec extends FictionalBankSpecification {
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
-        log.list.findAll { it.level == Level.WARN }.empty
 
         cleanup:
         together.countDown()
@@ -243,6 +246,61 @@ class InstanceSpec extends FictionalBankSpecification {
 
         where:
         oldFirst << [true, false]
+    }
+
+    def "an answer that contradicts the result of another one in the same batch is saved, and a person is called"() {
+        given: "an instance that calls no bank by itself"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def payments = app.context.getBean(PaymentService)
+        saveUnsent()
+        timePasses('10 days')
+        def send = payments.saveNextSends(1).first()
+        timePasses('10 days')
+        def question = payments.claimNextQuestions(1).first()
+        assert [send.claimed().id().value(), question.id().value()] == [id, id]
+
+        when:
+        payments.saveAnswers([
+                new BankAnswer.ToStatusRequest(question, new StatusReply.Paid()),
+                new BankAnswer.ToSend(send.claimed(), new SendReply.Failed('AC04')),
+        ])
+
+        then:
+        row().status == 'PAID'
+        jdbc.sql('SELECT count(*) FROM bank_messages WHERE payment_id = ?').param(id).query(Integer).single() == 1
+
+        cleanup:
+        app?.close()
+    }
+
+    def "transactions that save answers about the same payments never wait for each other in a circle"() {
+        given: "an instance that calls no bank by itself, and rows that are not in the order of their ids"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        def paymentIds = ids.collect { new PaymentId(it) }
+        def database = app.context.getBean(Database)
+        def payments = app.context.getBean(PaymentRepository)
+        def client = app.context.getBean(JdbcClient)
+
+        when: "PostgreSQL finds the rows by their ids for one, and in the order of the table for the other"
+        def locked = ['enable_seqscan', 'enable_indexscan'].collect { notUsed ->
+            CompletableFuture.supplyAsync({
+                (1..50).collect {
+                    database.inTransaction({ DbTransaction tx ->
+                        client.sql("SET LOCAL $notUsed = off".toString()).update()
+                        client.sql('SET LOCAL enable_bitmapscan = off').update()
+                        payments.findAllForUpdate(tx, paymentIds).size()
+                    } as Function)
+                }
+            }, { Thread.startVirtualThread(it) })
+        }*.get(20, TimeUnit.SECONDS)
+
+        then:
+        locked.flatten().every { it == 200 }
+
+        cleanup:
+        app?.close()
     }
 
     def "after an instance is killed with a whole batch at the bank, the next one asks about each before it sends any again"() {

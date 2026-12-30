@@ -170,6 +170,8 @@ class PaymentServiceImpl implements PaymentService {
                 }
                 Change change = Change.afterAnswer(locked, decision, claimFor);
                 changes.add(change);
+                // The next answer about the same payment is compared with what this one changed.
+                payment.put(id, change.after());
                 nextSends.add(change.nextSend());
             }
             follow(tx, changes);

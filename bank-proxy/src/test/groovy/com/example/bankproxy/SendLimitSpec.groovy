@@ -95,16 +95,15 @@ class SendLimitSpec extends Specification {
         20.times { bank.send(savedBefore(Duration.ZERO)) }
         def picked = []
 
-        when: "only one payment is due"
-        new PollingConditions(timeout: 5).eventually { assert bank.takeWork(50) { picked << it; ['payment'] }.size() == 1 }
+        when: "the look for payments finds none, and the look for questions is made at the same moment"
+        new PollingConditions(timeout: 5).eventually { assert questionsFoundWhileNoPaymentIsDue(bank) == ['question'] }
 
-        and: "many are"
-        bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }
-        def none = bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }
+        and: "many payments are due"
+        def looks = (1..3).collect { bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }.size() }
 
-        then: "the first look had all 3, and the next one the 2 that were left"
-        picked == [3, 2]
-        none.empty
+        then: "each look has one test call, until all 3 are taken"
+        picked == [1, 1]
+        looks == [1, 1, 0]
     }
 
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
@@ -128,6 +127,15 @@ class SendLimitSpec extends Specification {
         42    | 180     | 'refused'
         60    | 60      | 'refused'
         200   | 180     | 'refused'
+    }
+
+    private static List<String> questionsFoundWhileNoPaymentIsDue(BankClient bank) {
+        def questions = []
+        bank.takeWork(50) {
+            questions.addAll(bank.takeWork(50) { ['question'] })
+            []
+        }
+        questions
     }
 
     private static SavedSend savedBefore(Duration age) {

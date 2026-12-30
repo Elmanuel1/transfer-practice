@@ -69,7 +69,7 @@ class DueWork<T> implements Runnable {
         }
     }
 
-    /** A thread that is just picking work still does what it finds. */
+    /** Stops the search for work, and what was just found is still done. */
     void pickNoMore() {
         picker.shutdown();
     }

@@ -70,12 +70,14 @@ public class ServiceBreaker {
     }
 
     /**
-     * Takes work that needs a call for each piece, up to the limit and to the number of calls that are permitted now. The calls
-     * are made with callPermitted.
+     * Takes work that needs a call for each piece, up to the limit and to the number of calls that are permitted now, for
+     * callPermitted.
      */
     public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
+        // While the service is tested, one look for work must not hold all test calls: it can find nothing, and others then get none.
+        int most = breaker.getState() == State.CLOSED ? limit : 1;
         int permitted = 0;
-        while (permitted < limit && breaker.tryAcquirePermission()) {
+        while (permitted < most && breaker.tryAcquirePermission()) {
             permitted++;
         }
         List<T> work = List.of();

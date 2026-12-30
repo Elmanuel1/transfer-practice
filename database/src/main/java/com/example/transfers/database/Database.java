@@ -42,7 +42,7 @@ public class Database {
         }
     }
 
-    /** For values that must not be used before they are saved. */
+    /** Returns values that must not be used before they are saved. */
     public <T> List<Committed<T>> commitAll(Function<DbTransaction, List<T>> work) {
         long startedAt = System.nanoTime();
         return inTransaction(work).stream().map(saved -> new Committed<>(saved, startedAt)).toList();
