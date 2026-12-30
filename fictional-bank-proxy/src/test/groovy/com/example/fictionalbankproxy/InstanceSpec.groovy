@@ -1,9 +1,16 @@
 package com.example.fictionalbankproxy
 
 import ch.qos.logback.classic.Level
+import com.example.bankproxy.BankDatabase
+import com.example.bankproxy.models.payment.BankAnswer
+import com.example.bankproxy.models.payment.SendReply
+import com.example.bankproxy.models.payment.StatusReply
+import com.example.bankproxy.services.payment.PaymentService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.BeanCreationException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
 
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
@@ -184,8 +191,16 @@ class InstanceSpec extends FictionalBankSpecification {
         def app = new ProxyApp(bank.url(), ['bank-proxy.answer-timeout': '10s', 'spring.datasource.hikari.maximum-pool-size': 3])
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } }
 
+        and: "a database that lets nobody save one for longer than the second that a thread waits for a connection"
+        def other = BankDatabase.dataSource().connection
+        other.autoCommit = false
+        JdbcClient.create(new SingleConnectionDataSource(other, true))
+                .sql('SELECT id FROM payments WHERE id = ANY (?) FOR NO KEY UPDATE').param(ids as String[]).query(String).list()
+
         when:
         together.countDown()
+        sleep(1300)
+        other.rollback()
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -193,7 +208,41 @@ class InstanceSpec extends FictionalBankSpecification {
 
         cleanup:
         together.countDown()
+        other?.close()
         app?.close()
+    }
+
+    def "of two answers about one payment that are saved together, only the one of the last claim counts, and it is sent again once"() {
+        given: "an instance that calls no bank by itself"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def payments = app.context.getBean(PaymentService)
+        saveUnsent()
+
+        and: "it is the one that is due longest, also when other tests left some"
+        timePasses('10 days')
+        def send = payments.saveNextSends(1).first()
+        timePasses('10 days')
+        def question = payments.claimNextQuestions(1).first()
+        assert [send.claimed().id().value(), question.id().value()] == [id, id]
+        def old = new BankAnswer.ToSend(send.claimed(), new SendReply.Failed('AC04'))
+        def last = new BankAnswer.ToStatusRequest(question, new StatusReply.NotFound())
+
+        when:
+        def sendAgain = payments.saveAnswers(oldFirst ? [old, last] : [last, old])
+
+        then:
+        sendAgain*.present == (oldFirst ? [false, true] : [true, false])
+        with(row()) {
+            status == 'IN_PROGRESS'
+            sends == 2
+            reason_code == null
+        }
+
+        cleanup:
+        app?.close()
+
+        where:
+        oldFirst << [true, false]
     }
 
     def "after an instance is killed with a whole batch at the bank, the next one asks about each before it sends any again"() {
