@@ -15,7 +15,7 @@ class BreakerSpec extends FictionalBankSpecification {
 
     @Shared
     @AutoCleanup
-    ProxyApp app = new ProxyApp(bank.url(), ['bank-proxy.breaker.calls': CALLS, 'bank-proxy.breaker.open-for': '1s'])
+    ProxyApp app = new ProxyApp(bank.url(), ['bank-proxy.breaker.calls': CALLS, 'bank-proxy.breaker.open-for': '3s'])
 
     def "while the bank is down, a payment is not sent, and after 10 minutes it is cancelled once the bank says that it does not have it"() {
         given: "a bank that answers no send, and no question"
