@@ -14,6 +14,7 @@ import com.example.transfers.clients.ServiceBreaker
 import com.example.transfers.config.Metrics
 import com.google.common.base.Throwables
 import com.google.protobuf.Timestamp
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import io.grpc.ConnectivityState
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
@@ -102,8 +103,8 @@ class CircuitBreakerSpec extends Specification {
         def back = System.nanoTime() + 6_300_000_000
 
         when:
-        while (System.nanoTime() < back) {
-            failure { call(caller) }
+        // Ends with an open breaker. In the middle of its test calls, those that failed would count after the restart.
+        while (!isRefused { call(caller) } || System.nanoTime() < back) {
             sleep(20)
         }
         instance = new FakeLedger(true, port)
@@ -391,6 +392,12 @@ class CircuitBreakerSpec extends Specification {
         } catch (Throwable thrown) {
             thrown
         }
+    }
+
+    private static boolean isRefused(Closure<?> call) {
+        Object result = null
+        def thrown = failure { result = call() }
+        result == NOT_CALLED || thrown?.cause instanceof CallNotPermittedException
     }
 
     private static Logger logger() {

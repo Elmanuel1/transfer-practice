@@ -291,8 +291,8 @@ class BankProxyClientSpec extends Specification {
         def back = System.nanoTime() + 6_300_000_000
 
         when:
-        while (System.nanoTime() < back) {
-            caller.send(PARTNER, ORDER)
+        // Ends with an open breaker. In the middle of its test calls, those that failed would count after the restart.
+        while (caller.send(PARTNER, ORDER) != new PaymentAnswer.NoAnswer('BREAKER_OPEN') || System.nanoTime() < back) {
             sleep(20)
         }
         proxy = new FakeProxy(Duration.ofDays(1), port)
