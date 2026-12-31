@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture;
 /** Holds a command, the caller that waits for its result, and the time since it joined the queue. */
 record PendingRequest(LedgerCommand command, CompletableFuture<LedgerResult> result, Context call, Timer.Sample waited) {
 
-    /** Not when it has its result, and not when the caller has gone or its deadline has passed. */
+    /** Returns false when it has its result, and when the caller has gone or its deadline has passed. */
     boolean isWaiting() {
         return !result.isDone() && !call.isCancelled();
     }
