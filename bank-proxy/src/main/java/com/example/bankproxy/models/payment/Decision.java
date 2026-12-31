@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /** Says what is done about a payment after the bank said something about it. */
 public sealed interface Decision {
 
-    /** Changes nothing, because the message repeats what is saved, comes too late, or is about something else. */
+    /** Changes nothing, because the message repeats what is saved, comes too late, or says nothing that can be used. */
     record NoChange() implements Decision {}
 
     /** Changes nothing and calls a person, because what the bank says does not fit what is saved. */
