@@ -236,6 +236,9 @@ class MessageSpec extends FictionalBankSpecification {
         row(earlier).status == 'PAID'
         returns().size() == 1
 
+        and: "the first try saved nothing: it began at once, and only the next one began after the 2 seconds that it waited for the lock"
+        jdbc.sql("SELECT processed_at - received_at > INTERVAL '1 second' FROM bank_messages WHERE payment_id = ?").param(earlier).query(Boolean).list() == [true] * 2
+
         and: "nobody was told of the first try, which was undone"
         errors() == ["Payment $earlier is PAID, and the bank reported RJCT too".toString(), "Payment $earlier is PAID, and the bank reports RJCT".toString()]
     }
