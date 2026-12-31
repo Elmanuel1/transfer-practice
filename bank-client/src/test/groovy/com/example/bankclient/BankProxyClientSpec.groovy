@@ -278,6 +278,34 @@ class BankProxyClientSpec extends Specification {
         caller?.close()
     }
 
+    // By itself, gRPC would try at about 1, 3 and 5 seconds, and then not before the 7th.
+    def "a proxy that starts again after 6 seconds answers the next test calls"() {
+        given:
+        def proxy = new FakeProxy()
+        proxy.reset()
+        def caller = TestCaller.of(proxy, north, *PATIENT, '--bank-client.breaker.calls=4', '--bank-client.breaker.open-for=1s')
+        assert caller.send(PARTNER, ORDER) == new PaymentAnswer.Pending()
+        def port = proxy.port
+        proxy.close()
+        def back = System.nanoTime() + 6_300_000_000
+
+        when:
+        while (System.nanoTime() < back) {
+            caller.send(PARTNER, ORDER)
+            sleep(20)
+        }
+        proxy = new FakeProxy(Duration.ofDays(1), port)
+        proxy.reset()
+        sleep(1100)
+
+        then:
+        (1..3).every { caller.send(PARTNER, ORDER) == new PaymentAnswer.Pending() }
+
+        cleanup:
+        caller?.close()
+        proxy?.close()
+    }
+
     def "a proxy that refuses calls is up, so it is still called"() {
         given:
         def caller = TestCaller.of(partner, north, *PATIENT, '--bank-client.breaker.calls=4')

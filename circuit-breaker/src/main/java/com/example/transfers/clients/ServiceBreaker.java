@@ -3,7 +3,10 @@ package com.example.transfers.clients;
 import com.example.transfers.config.Metrics;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker.StateTransition;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.grpc.ConnectivityState;
+import io.grpc.ManagedChannel;
 import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -51,6 +54,17 @@ public class ServiceBreaker {
                             service, target, settings.failurePercent(), settings.calls());
                 case HALF_OPEN_TO_CLOSED -> log.info("This app calls the {} again ({})", service, target);
                 default -> log.debug("The breaker of the {} ({}): {}", service, target, change.getStateTransition());
+            }
+        });
+    }
+
+    /** Opens a lost connection again before the test calls, which then wait for it. */
+    public void reconnectBeforeTest(ManagedChannel channel) {
+        breaker.getEventPublisher().onStateTransition(change -> {
+            // By itself, gRPC waits up to 2 minutes between its tries, and calls fail until then.
+            if (change.getStateTransition() == StateTransition.OPEN_TO_HALF_OPEN
+                    && channel.getState(false) == ConnectivityState.TRANSIENT_FAILURE) {
+                channel.enterIdle();
             }
         });
     }

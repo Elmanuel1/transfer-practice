@@ -82,6 +82,37 @@ class CircuitBreakerSpec extends Specification {
         calls('Record') == [recorded: 40, refused: 0, error: 0, no_answer: 13, breaker_open: 6]
     }
 
+    // By itself, gRPC would try at about 1, 3 and 5 seconds, and then not before the 7th.
+    def "a #target that starts again after 6 seconds answers the next test calls"() {
+        given:
+        instance.answer = answer
+        def caller = TestCaller.patient(instance.port, "--ledger.client.breaker.$target-wait=2s")
+        assert call(caller) == expected
+        def port = instance.port
+        instance.close()
+        def back = System.nanoTime() + 6_300_000_000
+
+        when:
+        while (System.nanoTime() < back) {
+            failure { call(caller) }
+            sleep(20)
+        }
+        instance = new FakeLedger(true, port)
+        instance.answer = answer
+        sleep(WAIT)
+
+        then:
+        (1..3).every { call(caller) == expected }
+
+        cleanup:
+        caller.close()
+
+        where:
+        target   | answer                               | expected | call
+        'writer' | recorded()                           | RECORDED | { TestCaller it -> it.record('tr_1', BACK) }
+        'reader' | FindBalancesResponse.defaultInstance | []       | { TestCaller it -> it.findBalances('acc_a') }
+    }
+
     def "a call to confirm is made while payments are not, and counts for each request in it"() {
         given:
         def asked = ['tr_1', 'tr_2'].collect { new RequestToConfirm(it, BACK, false) }
@@ -293,6 +324,10 @@ class CircuitBreakerSpec extends Specification {
 
         where:
         status << [Status.INVALID_ARGUMENT, Status.INTERNAL]
+    }
+
+    private static RecordResponse recorded() {
+        RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(Outcome.OUTCOME_RECORDED)).build()
     }
 
     private LedgerResult record() {

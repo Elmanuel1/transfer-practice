@@ -25,8 +25,8 @@ class FakeProxy implements AutoCloseable {
 
     private final Server server
 
-    FakeProxy(Duration connectionAge = Duration.ofDays(1)) {
-        server = NettyServerBuilder.forAddress(new InetSocketAddress('127.0.0.1', 0))
+    FakeProxy(Duration connectionAge = Duration.ofDays(1), int port = 0) {
+        server = NettyServerBuilder.forAddress(new InetSocketAddress('127.0.0.1', port))
                 .permitKeepAliveTime(5, TimeUnit.SECONDS)
                 .permitKeepAliveWithoutCalls(true)
                 .maxConnectionAge(connectionAge.toMillis(), TimeUnit.MILLISECONDS)
@@ -100,6 +100,6 @@ class FakeProxy implements AutoCloseable {
 
     @Override
     void close() {
-        server.shutdownNow()
+        server.shutdownNow().awaitTermination()
     }
 }
