@@ -64,3 +64,5 @@ SELECT 'Redis is down' WHERE EXISTS (SELECT FROM growth WHERE name = 'job.turns'
 UNION ALL
 SELECT 'an error in a log' WHERE EXISTS (SELECT FROM growth WHERE name = 'logback.events' AND tags ->> 'level' = 'error' AND grew > 0)
 ORDER BY 1;
+
+SELECT format('longest silence: %s, %s ms', who, ms) FROM silence ORDER BY ms DESC;

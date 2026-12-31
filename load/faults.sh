@@ -261,15 +261,19 @@ check_who_asked_again() {
 check_the_alerts() {
     # The collector still writes, so the last line can be cut off. Without a collector, the apps would write errors.
     perl -ne 'print if /\n\z/' "$OUT/metrics.json" | jq -r -f load/samples.jq | transfers -c 'COPY samples FROM STDIN'
-    transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/alerts.txt"
-    { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt"; } | tee -a "$OUT/report.md"
+    transfers -v broken="$broken" -v repaired="$repaired" < load/alerts.sql > "$OUT/signals.txt"
+    grep -v '^longest silence: ' "$OUT/signals.txt" > "$OUT/alerts.txt" || true
+    grep '^longest silence: ' "$OUT/signals.txt" > "$OUT/silence.txt"
+    { echo && echo "Alerts:" && sed 's/^/- /' "$OUT/alerts.txt" && echo && cat "$OUT/silence.txt"; } | tee -a "$OUT/report.md"
     # The metrics must arrive, or an alert about silence proves nothing.
     local unheard
     unheard=$(transfers -c "SELECT app FROM unnest(string_to_array('${APPS[*]} fictional-bank-proxy', ' ')) AS app WHERE NOT EXISTS (SELECT FROM samples WHERE samples.app = app.app AND at < $broken)")
     [ -z "$unheard" ] || fail "no metrics before the fault from: $unheard"
     local expected=() can_be_silent=''
     case $FAULT in
-        none | update) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
+        none) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
+        # Its one instance stops before the new one starts. In production nobody hears of that, because the limit is 3 minutes there.
+        update) ! grep -vxF 'silent: fictional-bank-proxy' "$OUT/alerts.txt" || fail 'an alert went off while nothing was broken' ;;
         ledger_killed) expected=('silent: ledger-service' 'nobody writes' 'the ledger does not answer') ;;
         answers_late | ledger_frozen) expected=('the ledger does not answer') ;;
         ledger_reader_killed) expected=('silent: ledger-reader' 'customers get errors') ;;
