@@ -1,6 +1,7 @@
 package com.example.bankproxy.services.message;
 
 import com.example.bankproxy.models.message.BankMessage;
+import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.repositories.message.MessageRepository;
 import com.example.bankproxy.services.payment.PaymentService;
 import com.example.transfers.database.Database;
@@ -30,8 +31,8 @@ class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public List<Long> findUnprocessed(int limit) {
-        return messages.findUnprocessed(limit);
+    public List<UnprocessedMessage> findUnprocessed(long afterId, int limit) {
+        return messages.findUnprocessed(afterId, limit);
     }
 
     @Override

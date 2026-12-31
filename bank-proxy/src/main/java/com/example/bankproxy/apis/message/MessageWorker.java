@@ -1,7 +1,9 @@
 package com.example.bankproxy.apis.message;
 
 import com.example.bankproxy.config.BankProxyProperties;
+import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.services.message.MessageService;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -29,21 +31,15 @@ class MessageWorker implements Runnable, DisposableBean {
         executor.execute(this);
     }
 
-    // A message that keeps failing holds up only the later ones of its payment. So this ends once a whole batch changes nothing.
     @Override
     public void run() {
+        MessageRun run = new MessageRun(messages);
         try {
-            boolean isAnyProcessed;
-            do {
-                isAnyProcessed = false;
-                for (long id : messages.findUnprocessed(properties.batchSize())) {
-                    try {
-                        isAnyProcessed |= messages.process(id);
-                    } catch (RuntimeException failed) {
-                        log.warn("Could not process message {} of the bank. It is tried again", id, failed);
-                    }
-                }
-            } while (isAnyProcessed && !executor.isShutdown());
+            List<UnprocessedMessage> batch = messages.findUnprocessed(0, properties.batchSize());
+            while (!batch.isEmpty() && !executor.isShutdown()) {
+                batch.forEach(run::process);
+                batch = messages.findUnprocessed(batch.getLast().id(), properties.batchSize());
+            }
         } catch (RuntimeException failed) {
             log.warn("Could not look for messages of the bank. It is tried again", failed);
         }

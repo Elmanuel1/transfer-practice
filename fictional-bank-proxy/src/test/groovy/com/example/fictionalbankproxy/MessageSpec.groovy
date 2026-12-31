@@ -11,6 +11,7 @@ import com.example.bankproxy.BankDatabase
 import com.example.bankproxy.services.message.MessageService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
@@ -154,38 +155,87 @@ class MessageSpec extends FictionalBankSpecification {
         soon.eventually { assert row().status == 'PAID' }
     }
 
-    def "messages about one payment are processed in the order they came, and the second waits for the first"() {
+    def "the messages of one payment keep their order, and a later one waits while an earlier one fails"() {
         given:
         inProgress()
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                    VALUES (?, ?, 'ACSC', 'OF_A_NEWER_VERSION', 10.50, 'USD')""").params(id, id).update()
 
-        when: "the bank says that it paid, and then that the money came back"
-        def ready = whileLocked("SELECT 1 FROM payments WHERE id = '$id' FOR UPDATE") {
-            send(status('ACSC'))
-            send(message('RETURN', 'RTND'))
-            app.context.getBean(MessageService).findUnprocessed(100)
-        }
+        when: "the worker has looked at both twice"
+        send(message('RETURN', 'RTND'))
+        def before = failures()
+        soon.eventually { assert failures() >= before + 2 }
 
         then:
-        ready == [messages()[0].id]
+        messages()*.processed_at == [null, null]
+        row().status == 'IN_PROGRESS'
+
+        when:
+        jdbc.sql("UPDATE bank_messages SET type = 'PAYMENT_PAID' WHERE message_id = ?").param(id).update()
+
+        then:
         soon.eventually { assert messages()*.processed_at.every() }
-        messages()*.code == ['ACSC', 'RTND']
         messages()[0].processed_at.time < messages()[1].processed_at.time
         returns().size() == 1
         errors().empty
     }
 
-    def "a message that cannot be processed holds up no other payment, and the log says that it is tried again"() {
+    def "more messages that fail than fit in a batch hold up no other payment, and the log and a metric tell of them"() {
         given:
         inProgress()
-        jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code, type) VALUES (?, ?, 'ACSC', 'OF_A_NEWER_VERSION')").params(id, "other-$id".toString()).update()
+        def size = app.context.environment.getRequiredProperty('bank-proxy.batch-size', Integer) + 1
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type)
+                    SELECT :id || number, :id || number, 'ACSC', 'OF_A_NEWER_VERSION' FROM generate_series(1, :size) number""").param('id', id).param('size', size).update()
 
         expect:
         report(status('ACSC')) == 200
         row().status == 'PAID'
-        soon.eventually { assert new ArrayList<>(log.list)*.formattedMessage.any { it ==~ /Could not process message \d+ of the bank. It is tried again/ } }
+        soon.eventually { assert failures() >= size }
+        app.context.getBean(MeterRegistry).get('bank.messages.oldest.age').meter().measure().first().value > 0
 
         cleanup:
-        jdbc.sql('DELETE FROM bank_messages WHERE message_id = ?').param(id).update()
+        jdbc.sql("DELETE FROM bank_messages WHERE type = 'OF_A_NEWER_VERSION'").update()
+    }
+
+    def "a message counts as processed only together with what it changes"() {
+        given:
+        inProgress()
+
+        when: "the payment can change, and the return cannot be saved"
+        whileLocked('LOCK TABLE returns IN SHARE MODE') {
+            send(message('RETURN', 'RTND'))
+            soon.eventually { assert failures() == 1 }
+        }
+
+        then:
+        soon.eventually { assert messages()*.processed_at.every() }
+        returns().size() == 1
+        errors().empty
+    }
+
+    def "two instances share the messages, and none is processed twice"() {
+        given:
+        def other = new ProxyApp(bank.url())
+        def ids = (1..60).collect { UUID.randomUUID().toString() }
+        ids.each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert ids.every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+
+        when: "the bank says of each that it paid, and then that the money came back"
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                    SELECT type || payment_id, payment_id, 'ACSC', type, 10.50, 'USD'
+                    FROM unnest(:ids) payment_id CROSS JOIN unnest(ARRAY['PAYMENT_PAID', 'MONEY_RETURNED']) WITH ORDINALITY kind (type, position)
+                    ORDER BY position""").param('ids', ids as String[]).update()
+
+        then: "a second return of one payment would be an error in the log"
+        soon.eventually { assert ids.every { row(it).returned_at != null } }
+        ids.every { row(it).status == 'PAID' }
+        errors().empty
+
+        cleanup:
+        other?.close()
     }
 
     def "a message with a reason that no list has is saved without it, and a person is told"() {
@@ -224,7 +274,7 @@ class MessageSpec extends FictionalBankSpecification {
         jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code) VALUES (?, ?, 'ACSC'), (NULL, ?, 'ACSC')").params(id, id, id).update()
 
         then:
-        app.context.getBean(MessageService).findUnprocessed(100).empty
+        app.context.getBean(MessageService).findUnprocessed(0, 100).empty
         row().status == 'IN_PROGRESS'
     }
 
@@ -385,7 +435,7 @@ class MessageSpec extends FictionalBankSpecification {
 
         expect:
         FictionalBank.report(app.messagePort(), status('ACSC'), Instant.now() - Duration.ofMinutes(4)) == 200
-        row().status == 'PAID'
+        soon.eventually { assert row().status == 'PAID' }
     }
 
     def "a signed message #what gets #answer"() {
@@ -615,6 +665,10 @@ class MessageSpec extends FictionalBankSpecification {
 
     private int send(Map message) {
         FictionalBank.report(app.messagePort(), message)
+    }
+
+    private int failures() {
+        new ArrayList<>(log.list)*.formattedMessage.count { it ==~ /Could not process message \d+ of the bank. It is tried again/ }
     }
 
     /** Returns what the bank gets, once a message that was saved is processed too. */

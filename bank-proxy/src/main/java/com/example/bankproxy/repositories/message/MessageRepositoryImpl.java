@@ -2,6 +2,8 @@ package com.example.bankproxy.repositories.message;
 
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.MessageRow;
+import com.example.bankproxy.models.message.UnprocessedMessage;
+import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.database.StandbyWait;
 import java.time.Instant;
@@ -35,22 +37,19 @@ class MessageRepositoryImpl implements MessageRepository {
         return saved == 1;
     }
 
-    // One that another instance is processing now still counts as earlier, because its change is not committed.
+    // One that another instance is processing now is here too, so the later ones of its payment wait for it.
     @Override
-    public List<Long> findUnprocessed(int limit) {
+    public List<UnprocessedMessage> findUnprocessed(long afterId, int limit) {
         return jdbc.sql(
                         """
-                        SELECT next.id
-                        FROM bank_messages next
-                        LEFT JOIN bank_messages earlier
-                          ON earlier.payment_id = next.payment_id AND earlier.id < next.id
-                          AND earlier.type IS NOT NULL AND earlier.processed_at IS NULL
-                        WHERE next.type IS NOT NULL AND next.processed_at IS NULL AND earlier.id IS NULL
-                        ORDER BY next.id
+                        SELECT id, payment_id FROM bank_messages
+                        WHERE type IS NOT NULL AND processed_at IS NULL AND id > :afterId
+                        ORDER BY id
                         LIMIT :limit
                         """)
+                .param("afterId", afterId)
                 .param("limit", limit)
-                .query((row, rowNumber) -> row.getLong("id"))
+                .query((row, rowNumber) -> new UnprocessedMessage(row.getLong("id"), new PaymentId(row.getString("payment_id"))))
                 .list();
     }
 
