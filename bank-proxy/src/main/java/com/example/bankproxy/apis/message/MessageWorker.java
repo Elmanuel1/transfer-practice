@@ -10,7 +10,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Processes the saved messages of the bank, batch after batch, until one is not full. */
+/** Processes the saved messages of the bank, batch after batch, until one is not full, and goes on after one that fails. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -23,16 +23,16 @@ class MessageWorker {
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")
     void processMessages() {
         try {
-            int processed;
+            boolean isMore;
             do {
-                processed = 0;
+                isMore = true;
                 try {
-                    processed = messageService.processNext(properties.batchSize());
+                    isMore = messageService.processNext(properties.batchSize()) == properties.batchSize();
                 } catch (MessageFailedException failed) {
                     log.warn("Could not process the messages of the bank. They are tried again", failed);
                     messageService.setAside(failed.messageId());
                 }
-            } while (processed == properties.batchSize() && !isStopping);
+            } while (isMore && !isStopping);
         } catch (RuntimeException failed) {
             log.warn("Could not process the messages of the bank. They are tried again", failed);
         }

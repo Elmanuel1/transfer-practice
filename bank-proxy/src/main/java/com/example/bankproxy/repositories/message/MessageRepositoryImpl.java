@@ -78,7 +78,11 @@ class MessageRepositoryImpl implements MessageRepository {
 
     @Override
     public void saveNextTry(DbTransaction tx, String messageId, Duration after) {
-        jdbc.sql("UPDATE bank_messages SET try_again_at = CURRENT_TIMESTAMP + CAST(:after AS INTERVAL) WHERE message_id = :messageId")
+        jdbc.sql(
+                        """
+                        UPDATE bank_messages SET try_again_at = CURRENT_TIMESTAMP + CAST(:after AS INTERVAL)
+                        WHERE message_id = :messageId AND processed_at IS NULL
+                        """)
                 .param("after", after.toString())
                 .param("messageId", messageId)
                 .update();
