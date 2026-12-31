@@ -36,7 +36,7 @@ public class PaymentLog {
         rejectedAnswers = metrics.counter(
                 "bank.answers.rejected", "What the bank said that does not fit the payment");
         // The monitoring can tell zero from missing only when they are all there from the start.
-        List.of(PaymentStatus.PAID, PaymentStatus.NOT_PAID).forEach(status -> results(status, NOBODY));
+        List.of(PaymentStatus.PAID, PaymentStatus.FAILED).forEach(status -> results(status, NOBODY));
         List.of(CancelledBy.values()).forEach(origin -> results(PaymentStatus.CANCELLED, origin.name()));
         IntStream.rangeClosed(1, SendCount.MOST).forEach(this::sends);
     }

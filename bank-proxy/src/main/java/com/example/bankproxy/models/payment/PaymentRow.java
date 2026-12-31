@@ -58,7 +58,7 @@ public record PaymentRow(
                 get(receiver, person -> person.accountNumber().value()),
                 get(get(instruction, PaymentInstruction::message), PersonalData::value),
                 payment.status().name(),
-                payment instanceof Payment.NotPaid notPaid ? notPaid.reasonCode() : null,
+                payment instanceof Payment.Failed failed ? failed.reasonCode() : null,
                 payment instanceof Payment.Cancelled cancelled ? cancelled.cancelledBy().name() : null,
                 count == null ? 0 : count.sends(),
                 get(count, sent -> sent.firstAt().atOffset(ZoneOffset.UTC)),
@@ -103,7 +103,7 @@ public record PaymentRow(
                         cancellation,
                         toNextCall());
             case PAID -> new Payment.Paid(order, cancellation);
-            case NOT_PAID, FAILED -> new Payment.NotPaid(order, reasonCode, cancellation);
+            case NOT_PAID, FAILED -> new Payment.Failed(order, reasonCode, cancellation);
             case CANCELLED ->
                 new Payment.Cancelled(order, CancelledBy.valueOf(Objects.requireNonNull(cancelledBy)), cancellation);
         };

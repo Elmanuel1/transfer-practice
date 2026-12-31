@@ -26,7 +26,7 @@ final class ResponseMapper {
                 new PaymentAnswer.InProgress(
                         payment.getCancellation() == CancellationStatus.CANCELLATION_STATUS_REJECTED);
             case PAYMENT_STATUS_PAID -> new PaymentAnswer.Paid();
-            case PAYMENT_STATUS_NOT_PAID -> new PaymentAnswer.NotPaid(textOf(payment.getReasonCode()));
+            case PAYMENT_STATUS_FAILED -> new PaymentAnswer.Failed(textOf(payment.getReasonCode()));
             case PAYMENT_STATUS_CANCELLED ->
                 new PaymentAnswer.Cancelled(
                         switch (payment.getCancelledBy()) {

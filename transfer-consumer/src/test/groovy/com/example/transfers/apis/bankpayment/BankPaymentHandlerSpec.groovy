@@ -158,7 +158,7 @@ class BankPaymentHandlerSpec extends Specification {
         'RESULT'       | new PaymentAnswer.InProgress(false)              || ['IN_PROGRESS', 'RESULT', 'REQUESTED', null]
         'RESULT'       | new PaymentAnswer.InProgress(true)               || ['IN_PROGRESS', 'RESULT', 'REJECTED', null]
         'RESULT'       | new PaymentAnswer.Paid()                         || ['IN_PROGRESS', 'DELIVER', 'REJECTED', null]
-        'RESULT'       | new PaymentAnswer.NotPaid('AC04')                || ['IN_PROGRESS', 'RETURN', 'REJECTED', 'AC04']
+        'RESULT'       | new PaymentAnswer.Failed('AC04')                 || ['IN_PROGRESS', 'RETURN', 'REJECTED', 'AC04']
     }
 
     def "a customer cancels one that was given to the proxy, and it says #answer: nothing is cancelled, and it is #after"() {
@@ -197,8 +197,8 @@ class BankPaymentHandlerSpec extends Specification {
         status        | answer                                                   || after
         'PAID'        | new PaymentAnswer.Paid()                                 || ['IN_PROGRESS', 'DELIVER', null, null]
         'IN_PROGRESS' | new PaymentAnswer.Paid()                                 || ['IN_PROGRESS', 'DELIVER', null, null]
-        'NOT_PAID'    | new PaymentAnswer.NotPaid('AC04')                        || ['IN_PROGRESS', 'RETURN', null, 'AC04']
-        'FAILED'      | new PaymentAnswer.NotPaid('AC04')                        || ['IN_PROGRESS', 'RETURN', null, 'AC04']
+        'NOT_PAID'    | new PaymentAnswer.Failed('AC04')                         || ['IN_PROGRESS', 'RETURN', null, 'AC04']
+        'FAILED'      | new PaymentAnswer.Failed('AC04')                         || ['IN_PROGRESS', 'RETURN', null, 'AC04']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.TIME_LIMIT)       || ['IN_PROGRESS', 'RETURN', null, 'AB03']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.BANK_UNAVAILABLE) || ['IN_PROGRESS', 'RETURN', null, 'AB07']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.NOT_FOUND)        || ['IN_PROGRESS', 'RETURN', null, 'AB06']
@@ -222,7 +222,7 @@ class BankPaymentHandlerSpec extends Specification {
         where:
         status      | answer                                             || after
         'PAID'      | new PaymentAnswer.Paid()                           || ['IN_PROGRESS', 'DELIVER', null, null]
-        'NOT_PAID'  | new PaymentAnswer.NotPaid('AC04')                  || ['IN_PROGRESS', 'RETURN', null, 'AC04']
+        'FAILED'    | new PaymentAnswer.Failed('AC04')                   || ['IN_PROGRESS', 'RETURN', null, 'AC04']
         'CANCELLED' | new PaymentAnswer.Cancelled(CancelledBy.NOT_FOUND) || ['IN_PROGRESS', 'RETURN', null, 'AB06']
     }
 

@@ -108,7 +108,7 @@ public sealed interface Payment {
                 case StatusCheck.Paid _ -> new Decision.End(paid(now));
                 case StatusCheck.Failed failed when cancellation != null && cancellation.endsWhenFailed(failed.reasonCode()) ->
                     cancelled(cancellation, now);
-                case StatusCheck.Failed failed -> new Decision.End(new NotPaid(order, failed.reasonCode(), rejected(now)));
+                case StatusCheck.Failed failed -> new Decision.End(new Failed(order, failed.reasonCode(), rejected(now)));
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.endsWhenNotFound() -> cancelled(cancellation, now);
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.isOpen() -> askAgain(now, policy);
                 case StatusCheck.NotFound _ when count.sends() < policy.maxSends() -> {
@@ -176,12 +176,12 @@ public sealed interface Payment {
     }
 
     /** The reason is an ISO 20022 code, when the bank gave one. */
-    record NotPaid(PaymentOrder order, @Nullable String reasonCode, @Nullable CancellationRequest cancellation)
+    record Failed(PaymentOrder order, @Nullable String reasonCode, @Nullable CancellationRequest cancellation)
             implements Final {
 
         @Override
         public PaymentStatus status() {
-            return PaymentStatus.NOT_PAID;
+            return PaymentStatus.FAILED;
         }
     }
 
