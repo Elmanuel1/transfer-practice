@@ -66,7 +66,7 @@ class SendLimitSpec extends Specification {
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
         def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
-        def take = { bank.takeWork { Optional.of('payment') }.present }
+        def take = { !bank.takeWork(1) { ['payment'] }.empty }
         20.times { bank.send(savedBefore(Duration.ZERO)) }
 
         expect:
@@ -83,6 +83,47 @@ class SendLimitSpec extends Specification {
 
         then:
         taken.every()
+    }
+
+    def "a bank that is tested gets no more than the test calls, and a call that is not needed is left to others"() {
+        given: "a bank that nobody can reach"
+        def translator = Stub(BankTranslator) {
+            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        }
+        def metrics = new Metrics(new SimpleMeterRegistry())
+        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        20.times { bank.send(savedBefore(Duration.ZERO)) }
+        def picked = []
+
+        when: "the look for payments finds none, and the look for follow-up requests is made at the same moment"
+        new PollingConditions(timeout: 5).eventually { assert requestsFoundWhileNoPaymentIsDue(bank) == ['request'] }
+
+        and: "many payments are due"
+        def looks = (1..3).collect { bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }.size() }
+
+        then: "each look has one test call, until all 3 are taken"
+        picked == [1, 1]
+        looks == [1, 1, 0]
+    }
+
+    def "a look for work that began before the bank was down allows no further test calls"() {
+        given: "a bank that nobody can reach"
+        def translator = Stub(BankTranslator) {
+            toSend(_, _) >> new BankRequest('POST', '/', [:], '')
+        }
+        def metrics = new Metrics(new SimpleMeterRegistry())
+        def bank = new BankClient(translator, settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def take = { bank.takeWork(1) { ['payment'] }.size() }
+
+        when: "it finds nothing, and ends after the first of the 3 test calls"
+        bank.takeWork(50) {
+            20.times { bank.send(savedBefore(Duration.ZERO)) }
+            new PollingConditions(timeout: 5).eventually { assert take() == 1 }
+            []
+        }
+
+        then:
+        (1..10).sum { take() } == 2
     }
 
     def "the settings are #what when a call can take 42 seconds, a claim #claim and 'not found' counts after #trusted"() {
@@ -108,6 +149,15 @@ class SendLimitSpec extends Specification {
         200   | 180     | 'refused'
     }
 
+    private static List<String> requestsFoundWhileNoPaymentIsDue(BankClient bank) {
+        def requests = []
+        bank.takeWork(50) {
+            requests.addAll(bank.takeWork(50) { ['request'] })
+            []
+        }
+        requests
+    }
+
     private static SavedSend savedBefore(Duration age) {
         def now = Instant.now()
         // Only the payment itself matters here, and not what is in it.
@@ -118,7 +168,7 @@ class SendLimitSpec extends Specification {
 
     private static BankProxyProperties settings(int claim, int trusted, Duration openFor = Duration.ofSeconds(15)) {
         def seconds = { Duration.ofSeconds(it) }
-        new BankProxyProperties('PARTNER', URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 3,
+        new BankProxyProperties('PARTNER', URI.create('http://127.0.0.1:1'), seconds(2), seconds(10), seconds(30), seconds(claim), seconds(1), 200, 50, 3,
                 seconds(trusted), seconds(300), [seconds(1800)], true, seconds(10), seconds(180), seconds(300), seconds(300),
                 new BankProxyProperties.Breaker(20, 50, 3, openFor))
     }

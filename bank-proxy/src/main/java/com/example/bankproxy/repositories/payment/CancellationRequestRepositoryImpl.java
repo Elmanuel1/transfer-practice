@@ -4,8 +4,10 @@ import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.CancellationRow;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.transfers.database.DbTransaction;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.SimplePropertyRowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,12 +20,13 @@ class CancellationRequestRepositoryImpl implements CancellationRequestRepository
     private final JdbcClient jdbc;
 
     @Override
-    public Optional<CancellationRequest> findByPaymentId(String paymentId) {
-        return jdbc.sql("SELECT " + CancellationRow.COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = :id")
-                .param("id", paymentId)
+    public Map<String, CancellationRequest> findAll(List<String> paymentIds) {
+        return jdbc.sql("SELECT " + CancellationRow.COLUMNS + "FROM cancellation_requests c WHERE c.payment_id = ANY (:ids)")
+                .param("ids", paymentIds.toArray(String[]::new))
                 .query(new SimplePropertyRowMapper<>(CancellationRow.class))
-                .optional()
-                .map(CancellationRow::toRequest);
+                .list()
+                .stream()
+                .collect(Collectors.toMap(CancellationRow::paymentId, row -> Objects.requireNonNull(row.toRequest())));
     }
 
     @Override

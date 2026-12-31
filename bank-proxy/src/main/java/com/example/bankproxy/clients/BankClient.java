@@ -16,8 +16,10 @@ import com.example.transfers.config.Metrics;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -68,9 +70,9 @@ public class BankClient {
                 metrics);
     }
 
-    /** Takes work that needs a call to the bank. Empty when there is none, or the bank is down and not called. */
-    public <T> Optional<T> takeWork(Supplier<Optional<T>> take) {
-        return breaker.takeWork(take);
+    /** Takes work that needs a call to the bank for each piece, and none while the bank is down. */
+    public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
+        return breaker.takeWork(limit, take);
     }
 
     public boolean isDown() {
@@ -146,7 +148,7 @@ public class BankClient {
                             received.getStatusCode().value(),
                             new String(received.getBody().readNBytes(LONGEST_BODY), StandardCharsets.UTF_8)));
             if (!translator.readReference(response).fits(order, message)) {
-                paymentLog.rejectAnswer(id, "got an answer about another payment or another amount, so it does not count");
+                paymentLog.rejectReport(id, "got an answer about another payment or another amount, so it does not count");
                 return noAnswer;
             }
             R reply = read.apply(response);

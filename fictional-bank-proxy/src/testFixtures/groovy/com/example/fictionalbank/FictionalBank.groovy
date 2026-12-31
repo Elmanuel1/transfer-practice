@@ -5,8 +5,6 @@ import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -26,6 +24,15 @@ class FictionalBank implements AutoCloseable {
 
     static final String KEY = System.getenv('BANK_KEY') ?: 'the key of the tests'
     static final String WEBHOOK_KEY = System.getenv('BANK_WEBHOOK_KEY') ?: 'the key for the messages'
+
+    // Two proxies open 400 connections in one moment. By default the server keeps 50 that wait to be opened, and resets the others.
+    private static final int WAITING_CONNECTIONS = 1000
+
+    static {
+        // An instance that a test stopped leaves its connections open. By default the server keeps 200 that are idle, and closes further
+        // ones while the next test uses them.
+        System.setProperty('sun.net.httpserver.maxIdleConnections', "$Integer.MAX_VALUE")
+    }
 
     private static final HttpClient HTTP = HttpClient.newHttpClient()
 
@@ -49,7 +56,7 @@ class FictionalBank implements AutoCloseable {
     }
 
     FictionalBank(int port = 0) {
-        server = HttpServer.create(new InetSocketAddress('127.0.0.1', port), 0)
+        server = HttpServer.create(new InetSocketAddress('127.0.0.1', port), WAITING_CONNECTIONS)
         server.executor = Executors.newVirtualThreadPerTaskExecutor()
         ['/payments', '/api/payments', '/cancellation-requests'].each { path -> server.createContext(path) { answer(it) } }
         server.start()
@@ -64,7 +71,7 @@ class FictionalBank implements AutoCloseable {
         sendAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
 
-    /** What the bank does with the next questions about this payment, one for each. After them, it tells the truth. */
+    /** What the bank does with the next status requests for this payment, one for each. After them, it tells the truth. */
     void onStatus(String id, Closure... answers) {
         statusAnswers.computeIfAbsent(id) { new ConcurrentLinkedQueue<>() }.addAll(answers)
     }
@@ -82,7 +89,7 @@ class FictionalBank implements AutoCloseable {
         requests.findAll { it.method == 'POST' && !it.body.cancellationRequestId && it.paymentId == id }
     }
 
-    List<Map> questions(String id) {
+    List<Map> statusRequests(String id) {
         requests.findAll { it.method == 'GET' && it.paymentId == id }
     }
 
@@ -151,7 +158,7 @@ class FictionalBank implements AutoCloseable {
             def sent = call.requestMethod == 'POST'
             def content = sent ? new JsonSlurper().parseText(body) as Map : [:]
             def id = sent ? content.paymentId as String : call.requestURI.path.split('/').last()
-            if (call.requestHeaders.getFirst('X-Signature') != signature(call, body)) {
+            if (call.requestHeaders.getFirst('X-Signature') != Signature.of(KEY, call.requestMethod, call.requestURI.path, body)) {
                 text(call, 401, 'wrong signature')
                 return
             }
@@ -195,19 +202,9 @@ class FictionalBank implements AutoCloseable {
 
     static int post(int port, String body, String time = "${Instant.now().epochSecond}", String key = WEBHOOK_KEY) {
         def request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/bank-messages")).timeout(Duration.ofSeconds(10))
-                .header('X-Signature-Time', time).header('X-Signature', hmac(key, "$time\n$body"))
+                .header('X-Signature-Time', time).header('X-Signature', Signature.of(key, time, body))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
-    }
-
-    private static String signature(HttpExchange call, String body) {
-        hmac(KEY, [call.requestMethod, call.requestURI.path, body].join('\n'))
-    }
-
-    private static String hmac(String key, String text) {
-        def mac = Mac.getInstance('HmacSHA256')
-        mac.init(new SecretKeySpec(key.getBytes('UTF-8'), 'HmacSHA256'))
-        mac.doFinal(text.getBytes('UTF-8')).encodeHex().toString()
     }
 
     private static void json(HttpExchange call, int status, Map body) {

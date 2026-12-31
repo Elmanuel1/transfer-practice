@@ -44,7 +44,7 @@ class MessageSpec extends FictionalBankSpecification {
         report(message) == 200
         messages()*.code == ['ACSC']
         errors().empty
-        bank.questions(id).empty
+        bank.statusRequests(id).empty
     }
 
     def "'failed' gives no money back before the bank says it again when it is asked"() {
@@ -175,20 +175,20 @@ class MessageSpec extends FictionalBankSpecification {
         row().sends == 3
         errors().first() == "Payment $id is at the bank, and was never sent".toString()
         returns().size() == listed
-        settled(0, questions)
+        settled(0, statusRequests)
         row().status == saved
         jdbc.sql('SELECT count(*) FROM cancellation_requests WHERE payment_id = ?').param(id).query(Integer).single() == 0
 
         where:
-        type     | code   | asked | questions | saved         | listed
-        'STATUS' | 'ACSC' | true  | 2         | 'IN_PROGRESS' | 0
-        'STATUS' | 'PDNG' | false | 1         | 'IN_PROGRESS' | 0
-        'RETURN' | 'RTND' | true  | 1         | 'PAID'        | 1
-        'RETURN' | 'RTND' | false | 0         | 'PAID'        | 1
+        type     | code   | asked | statusRequests | saved         | listed
+        'STATUS' | 'ACSC' | true  | 2              | 'IN_PROGRESS' | 0
+        'STATUS' | 'PDNG' | false | 1              | 'IN_PROGRESS' | 0
+        'RETURN' | 'RTND' | true  | 1              | 'PAID'        | 1
+        'RETURN' | 'RTND' | false | 0              | 'PAID'        | 1
         we = asked ? 'we want to cancel' : 'waits to be sent'
     }
 
-    def "a person is told of a time limit that passed before #what, although the question for it is late"() {
+    def "a person is told of a time limit that passed before #what, although the status request for it is late"() {
         given: "an instance that took the payment and stopped"
         inProgress()
         jdbc.sql("UPDATE payments SET claimed_until = now() + INTERVAL '1 hour' WHERE id = ?").param(id).update()
@@ -219,14 +219,14 @@ class MessageSpec extends FictionalBankSpecification {
         errors().size() == 1
     }
 
-    def "'failed' that comes while the bank is asked for the status leads to one more question at once"() {
+    def "'failed' that comes while the bank is asked for the status leads to one more status request at once"() {
         given:
         def open = new CountDownLatch(1)
         inProgress()
         bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
         bank.payments[id] = [paymentId: id, status: 'RJCT']
         timePasses(NOT_FOUND_COUNTS_AFTER)
-        soon.eventually { assert bank.questions(id).size() == 1 }
+        soon.eventually { assert bank.statusRequests(id).size() == 1 }
 
         when:
         report(status('RJCT'))
@@ -343,7 +343,7 @@ class MessageSpec extends FictionalBankSpecification {
         sentRequest()
         bank.onStatus(id, after(open, notFound()))
         timePasses(NOT_FOUND_COUNTS_AFTER)
-        soon.eventually { assert bank.questions(id).size() == 2 }
+        soon.eventually { assert bank.statusRequests(id).size() == 2 }
 
         when:
         report(message('CANCELLATION', 'CNCL'))
@@ -547,7 +547,7 @@ class MessageSpec extends FictionalBankSpecification {
     }
 
     private void idle() {
-        soon.eventually { assert app.worker().sends.free.availablePermits() == 200 }
+        soon.eventually { assert app.worker().creditTransfers.freeCalls.availablePermits() == 200 }
     }
 
     private Map<String, Object> request() {

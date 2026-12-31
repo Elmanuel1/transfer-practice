@@ -1,13 +1,29 @@
 package com.example.fictionalbankproxy
 
+import com.example.bankproxy.BankDatabase
+import com.example.bankproxy.models.payment.BankReply
+import com.example.bankproxy.models.payment.PaymentId
+import com.example.bankproxy.models.payment.SendReply
+import com.example.bankproxy.models.payment.StatusReply
+import com.example.bankproxy.repositories.payment.PaymentRepository
+import com.example.bankproxy.services.payment.PaymentService
+import com.example.fictionalbank.FictionalBank
+import com.example.transfers.database.Database
+import com.example.transfers.database.DbTransaction
+import com.sun.net.httpserver.HttpExchange
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.BeanCreationException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import spock.util.concurrent.PollingConditions
 
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.function.Function
 
 import static com.example.fictionalbank.FictionalBank.after
 import static com.example.fictionalbank.FictionalBank.cutsTheConnection
@@ -19,9 +35,16 @@ import static com.example.fictionalbank.FictionalBank.takes
 // A call that is told to try again waits 0.05 seconds first, so it does not keep the busy machine busier.
 class InstanceSpec extends FictionalBankSpecification {
 
+    // Hundreds of calls start at once here, and on a slow machine some take longer than the short limits of the other tests. A setting
+    // that is null is the one of production.
+    static final Map<String, Object> PRODUCTION_LIMITS = ['bank-proxy.connect-timeout': null, 'bank-proxy.answer-timeout': null]
+
+    /** With them, a send can reach the bank for 17 seconds: 5 until it starts, 2 to connect and 10 for the answer. */
+    static final String NOT_FOUND_COUNTS_AFTER_IN_PRODUCTION = '3 minutes 17 seconds'
+
     def "two instances share the payments, and none is paid twice"() {
         given:
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
         def ids = (1..300).collect { UUID.randomUUID().toString() }
         ids.eachWithIndex { paymentId, i ->
             bank.onSend(paymentId, [takes('ACSC'), cutsTheConnection(), cutsTheConnection(false), says(500, 'down')][i % 4])
@@ -36,7 +59,7 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
 
         when:
-        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
+        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER_IN_PRODUCTION, it) }
 
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
@@ -46,14 +69,60 @@ class InstanceSpec extends FictionalBankSpecification {
         apps*.close()
     }
 
-    def "two instances share the questions, and the bank gets each once"() {
+    def "payments that are due together are picked in batches, and never more than calls are free"() {
+        given:
+        def ids = (1..60).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        sendIsDue(ids)
+        def late = new CountDownLatch(1)
+        ids.each { bank.onSend(it, after(late, takes('ACSC'))) }
+
+        when: "the bank does not answer yet"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 45, 'bank-proxy.batch-size': 20, 'bank-proxy.answer-timeout': '10s'])
+        soon.eventually { assert ids.count { bank.sends(it).size() == 1 } == 45 }
+        sleep(300)
+
+        then: "each statement saves one time for all that it picks, and the rest is left to other instances"
+        ids.collect { row(it).last_sent_at }.findAll().countBy { it }.values().sort() == [5, 20, 20]
+        open(ids) == 45
+
+        when:
+        late.countDown()
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+        ids.every { bank.sends(it).size() == 1 }
+
+        cleanup:
+        late.countDown()
+        app?.close()
+    }
+
+    def "two instances share the payments that are due together, and each is sent once"() {
+        given:
+        def ids = (1..600).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
+
+        when:
+        sendIsDue(ids)
+
+        then:
+        soon.eventually { assert ids.every { bank.sends(it).size() == 1 } && open(ids) == 0 }
+        ids.countBy { bank.sends(it).size() } == [1: 600]
+
+        cleanup:
+        apps*.close()
+    }
+
+    def "two instances share the status requests, and the bank gets each once"() {
         given:
         def ids = (1..300).collect { UUID.randomUUID().toString() }
         ids.each {
             saveUnsent(it)
             bank.payments[it] = [paymentId: it, status: 'ACSC']
         }
-        def apps = [new ProxyApp(bank.url()), new ProxyApp(bank.url())]
+        def apps = [new ProxyApp(bank.url(), PRODUCTION_LIMITS), new ProxyApp(bank.url(), PRODUCTION_LIMITS)]
 
         when: "all are due at the same moment"
         jdbc.sql("""
@@ -63,10 +132,48 @@ class InstanceSpec extends FictionalBankSpecification {
         then:
         soon.eventually { assert ids.every { row(it).status == 'PAID' } }
         ProxyApp.awaitIdle()
-        ids.countBy { bank.questions(it).size() } == [1: 300]
+        ids.countBy { bank.statusRequests(it).size() } == [1: 300]
 
         cleanup:
         apps*.close()
+    }
+
+    def "of many payments that are sent and cancelled at the same moment, each is paid once or never reaches the bank"() {
+        given:
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each {
+            saveUnsent(it)
+            // The send stays open for 0.05 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
+            bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
+                sleep(50)
+                takes('ACSC')(slow, call, paymentId)
+            }
+        }
+        // 5 sends are open at a time. So the last of the 180 that are due goes out after 1.75 seconds, and cancellations come before.
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['bank-proxy.open-calls': 5])
+
+        when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
+        jdbc.sql("""
+                UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' + CASE WHEN position > 180 THEN INTERVAL '1 hour' ELSE INTERVAL '0' END
+                FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id""").param(ids as String[]).update()
+        soon.eventually { assert row(ids.first()).sends == 1 }
+        ids.reverse().collect { each -> Thread.startVirtualThread { app.calls.requestCancellation(cancellation('10.50', each)) } }*.join()
+
+        then:
+        def saved = [:]
+        new PollingConditions(timeout: 5, delay: 0.1).eventually {
+            jdbc.sql('SELECT id, status FROM payments WHERE id = ANY (?)').param(ids as String[]).query().listOfRows().each { saved[it.id] = it.status }
+            assert saved.values().every { it in ['PAID', 'CANCELLED'] }
+        }
+        def wrong = ids.findAll { each -> bank.taken.count { it == each } != (saved[each] == 'PAID' ? 1 : 0) }
+        wrong.empty
+
+        and: "each side came first for some, so they met in between"
+        saved[ids.first()] == 'PAID'
+        ids.take(180).any { saved[it] == 'CANCELLED' }
+
+        cleanup:
+        app?.close()
     }
 
     def "a payment that an instance saved and did not send is taken by another one within 2 seconds"() {
@@ -127,6 +234,154 @@ class InstanceSpec extends FictionalBankSpecification {
         'lost the payment'  | false     | 2
     }
 
+    def "answers that come in one moment are all saved, also with few connections to the database"() {
+        given:
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        sendIsDue(ids)
+        def together = new CountDownLatch(1)
+        ids.each { bank.onSend(it, after(together, takes('ACSC'))) }
+        def app = new ProxyApp(bank.url(), PRODUCTION_LIMITS + ['spring.datasource.hikari.maximum-pool-size': 3])
+        soon.eventually { assert ids.every { bank.sends(it).size() == 1 } }
+
+        and: "a database that lets nobody save one for longer than the second that a thread waits for a connection"
+        def other = BankDatabase.dataSource().connection
+        other.autoCommit = false
+        JdbcClient.create(new SingleConnectionDataSource(other, true))
+                .sql('SELECT id FROM payments WHERE id = ANY (?) FOR NO KEY UPDATE').param(ids as String[]).query(String).list()
+
+        when:
+        together.countDown()
+        sleep(1300)
+        other.rollback()
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+
+        cleanup:
+        together.countDown()
+        other?.close()
+        app?.close()
+    }
+
+    def "of two answers about one payment that are saved together, only the one of the last claim counts, and it is sent again once"() {
+        given: "an instance that calls no bank by itself"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def payments = app.context.getBean(PaymentService)
+        saveUnsent()
+
+        and: "it is the one that is due longest, also when other tests left some"
+        timePasses('10 days')
+        def send = payments.saveNextSends(1).first()
+        timePasses('10 days')
+        def claimed = payments.claimNextFollowUpRequests(1).first()
+        assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
+        def old = new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
+        def last = new BankReply.ToStatusRequest(claimed, new StatusReply.NotFound())
+
+        when:
+        def sendAgain = payments.saveReplies(oldFirst ? [old, last] : [last, old])
+
+        then:
+        sendAgain*.present == (oldFirst ? [false, true] : [true, false])
+        with(row()) {
+            status == 'IN_PROGRESS'
+            sends == 2
+            reason_code == null
+        }
+
+        cleanup:
+        app?.close()
+
+        where:
+        oldFirst << [true, false]
+    }
+
+    def "an answer that contradicts the result of another one in the same batch is saved, and a person is called"() {
+        given: "an instance that calls no bank by itself"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def payments = app.context.getBean(PaymentService)
+        saveUnsent()
+        timePasses('10 days')
+        def send = payments.saveNextSends(1).first()
+        timePasses('10 days')
+        def claimed = payments.claimNextFollowUpRequests(1).first()
+        assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
+
+        when:
+        payments.saveReplies([
+                new BankReply.ToStatusRequest(claimed, new StatusReply.Paid()),
+                new BankReply.ToCreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
+        ])
+
+        then:
+        row().status == 'PAID'
+        jdbc.sql('SELECT count(*) FROM bank_messages WHERE payment_id = ?').param(id).query(Integer).single() == 1
+        app.context.getBean(MeterRegistry).get('bank.answers.rejected').counter().count() == 1
+
+        cleanup:
+        app?.close()
+    }
+
+    def "transactions that save answers about the same payments never wait for each other in a circle"() {
+        given: "an instance that calls no bank by itself, and rows that are not in the order of their ids"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def ids = (1..200).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        def paymentIds = ids.collect { new PaymentId(it) }
+        def database = app.context.getBean(Database)
+        def payments = app.context.getBean(PaymentRepository)
+        def client = app.context.getBean(JdbcClient)
+
+        when: "PostgreSQL finds the rows by their ids for one, and in the order of the table for the other"
+        def locked = ['enable_seqscan', 'enable_indexscan'].collect { notUsed ->
+            CompletableFuture.supplyAsync({
+                (1..50).collect {
+                    database.inTransaction({ DbTransaction tx ->
+                        client.sql("SET LOCAL $notUsed = off".toString()).update()
+                        client.sql('SET LOCAL enable_bitmapscan = off').update()
+                        payments.findAllForUpdate(tx, paymentIds).size()
+                    } as Function)
+                }
+            }, { Thread.startVirtualThread(it) })
+        }*.get(20, TimeUnit.SECONDS)
+
+        then:
+        locked.flatten().every { it == 200 }
+
+        cleanup:
+        app?.close()
+    }
+
+    def "after an instance is killed with a whole batch at the bank, the next one asks about each before it sends any again"() {
+        given: "a bank that has every second one"
+        def ids = (1..50).collect { UUID.randomUUID().toString() }
+        ids.each { saveUnsent(it) }
+        def never = new CountDownLatch(1)
+        ids.each { bank.onSend(it, after(never, takes('ACSC'))) }
+        def first = new ProxyProcess(bank.url())
+        first.awaitStart()
+        sendIsDue(ids)
+        soon.eventually { assert ids.every { bank.sends(it).size() == 1 } }
+
+        when:
+        first.kill()
+        def atTheBank = ids.findAll { ids.indexOf(it) % 2 }
+        atTheBank.each { bank.payments[it] = [paymentId: it, status: 'ACSC'] }
+        ids.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
+        def second = new ProxyApp(bank.url())
+
+        then:
+        soon.eventually { assert ids.every { row(it).status == 'PAID' } }
+        ids.every { paymentId ->
+            bank.requests.findAll { it.paymentId == paymentId }*.method == (paymentId in atTheBank ? ['POST', 'GET'] : ['POST', 'GET', 'POST'])
+        }
+
+        cleanup:
+        first?.kill()
+        second?.close()
+    }
+
     def "an app that stops lets its open calls end"() {
         given:
         def late = new CountDownLatch(1)
@@ -138,7 +393,7 @@ class InstanceSpec extends FictionalBankSpecification {
         when:
         def worker = app.worker()
         def stop = CompletableFuture.runAsync { app.close() }
-        soon.eventually { assert worker.sends.executor.shutdown && worker.questions.executor.shutdown }
+        soon.eventually { assert worker.creditTransfers.picker.shutdown && worker.followUpRequests.picker.shutdown }
 
         then:
         !stop.done

@@ -61,7 +61,7 @@ class ProxyApp implements AutoCloseable {
         new PollingConditions(timeout: 5, delay: 0.01).eventually {
             assert RUNNING.every { app ->
                 def calls = app.context.environment.getRequiredProperty('bank-proxy.open-calls', Integer)
-                [app.worker().sends, app.worker().questions].every { it.free.availablePermits() == calls }
+                [app.worker().creditTransfers, app.worker().followUpRequests].every { it.freeCalls.availablePermits() == calls }
             }
         }
     }

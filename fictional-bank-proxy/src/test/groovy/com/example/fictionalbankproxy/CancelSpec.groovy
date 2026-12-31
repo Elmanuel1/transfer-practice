@@ -3,20 +3,15 @@ package com.example.fictionalbankproxy
 import com.example.bank.generated.CancelRequest
 import com.example.bank.generated.CancellationStatus
 import com.example.bank.generated.CancelledBy
-import com.example.bank.generated.Money
 import com.example.bank.generated.Payment
 import com.example.bank.generated.PaymentStatus
-import com.example.bank.generated.RequestCancellationRequest
 import com.example.bankproxy.BankDatabase
-import com.example.fictionalbank.FictionalBank
-import com.sun.net.httpserver.HttpExchange
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
 import spock.lang.AutoCleanup
 import spock.lang.Shared
-import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -414,15 +409,15 @@ class CancelSpec extends FictionalBankSpecification {
         open.countDown()
 
         then:
-        settled(1, questions)
+        settled(1, statusRequests)
         bank.cancellations(id).size() == requests
         row().status == saved
         request().status == cancellation
 
         where:
-        result | saved       | questions | requests | cancellation
-        'PDNG' | 'CANCELLED' | 1         | 1        | 'ACCEPTED'
-        'ACSC' | 'PAID'      | 0         | 0        | 'REJECTED'
+        result | saved       | statusRequests | requests | cancellation
+        'PDNG' | 'CANCELLED' | 1              | 1        | 'ACCEPTED'
+        'ACSC' | 'PAID'      | 0              | 0        | 'REJECTED'
     }
 
     def "a request that comes while an instance saves its send waits for that, and keeps the send"() {
@@ -455,46 +450,13 @@ class CancelSpec extends FictionalBankSpecification {
         other?.close()
     }
 
-    def "of many payments that are sent and cancelled at the same moment, each is paid once or never reaches the bank"() {
-        given:
-        def ids = (1..200).collect { UUID.randomUUID().toString() }
-        ids.each {
-            saveUnsent(it)
-            // The send stays open for 0.2 seconds while cancellations arrive. Until then, this bank says that it does not have the payment, as a real one would.
-            bank.onSend(it) { FictionalBank slow, HttpExchange call, String paymentId ->
-                sleep(200)
-                takes('ACSC')(slow, call, paymentId)
-            }
-        }
-
-        when: "the app sends them in this order, the last ones only in an hour, and the customers cancel from the other end"
-        jdbc.sql("""
-                UPDATE payments SET next_call_at = now() - (200 - position) * INTERVAL '1 millisecond' + CASE WHEN position > 180 THEN INTERVAL '1 hour' ELSE INTERVAL '0' END
-                FROM unnest(?) WITH ORDINALITY AS due (due_id, position) WHERE id = due_id""").param(ids as String[]).update()
-        soon.eventually { assert row(ids.first()).sends == 1 }
-        ids.reverse().collect { each -> Thread.startVirtualThread { app.calls.requestCancellation(cancellation('10.50', each)) } }*.join()
-
-        then:
-        def saved = [:]
-        new PollingConditions(timeout: 5, delay: 0.1).eventually {
-            jdbc.sql('SELECT id, status FROM payments WHERE id = ANY (?)').param(ids as String[]).query().listOfRows().each { saved[it.id] = it.status }
-            assert saved.values().every { it in ['PAID', 'CANCELLED'] }
-        }
-        def wrong = ids.findAll { each -> bank.taken.count { it == each } != (saved[each] == 'PAID' ? 1 : 0) }
-        wrong.empty
-
-        and: "each side came first for some, so they met in between"
-        saved[ids.first()] == 'PAID'
-        saved[ids.last()] == 'CANCELLED'
-    }
-
     def "a request that comes while the bank is asked for the status goes out after the answer"() {
         given:
         def open = new CountDownLatch(1)
         inProgress()
         bank.onStatus(id, after(open, says(200, [status: 'PDNG'])))
         timePasses(NOT_FOUND_COUNTS_AFTER)
-        soon.eventually { assert bank.questions(id).size() == 1 }
+        soon.eventually { assert bank.statusRequests(id).size() == 1 }
 
         when:
         requestCancellation()
@@ -621,10 +583,6 @@ class CancelSpec extends FictionalBankSpecification {
 
     private Payment requestCancellation() {
         app.calls.requestCancellation(cancellation()).payment
-    }
-
-    private RequestCancellationRequest cancellation(String amount = '10.50', String paymentId = id) {
-        RequestCancellationRequest.newBuilder().setPaymentId(paymentId).setAmount(Money.newBuilder().setValue(amount).setCurrency('USD')).build()
     }
 
     private void inProgress() {

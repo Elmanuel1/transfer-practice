@@ -4,7 +4,8 @@ import com.example.transfers.config.Metrics;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
-import java.util.Optional;
+import java.util.List;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
@@ -67,14 +68,19 @@ public class ServiceBreaker {
         return breaker.getState() == State.OPEN;
     }
 
-    /** Takes work that needs a call, and only while a call is permitted. The call for it is made with callPermitted. */
-    public <T> Optional<T> takeWork(Supplier<Optional<T>> take) {
-        if (!breaker.tryAcquirePermission()) {
-            return Optional.empty();
+    /** Takes work that needs a call for each piece, up to the limit and to the calls that are permitted now, for callPermitted. */
+    public <T> List<T> takeWork(int limit, IntFunction<List<T>> take) {
+        // A closed breaker counts no permissions. One that is given back later, while the service is tested, would allow another test call.
+        if (breaker.getState() == State.CLOSED) {
+            return take.apply(limit);
         }
-        Optional<T> work = Optional.empty();
+        // One look for work must not hold all test calls: it can find nothing, and others then get none.
+        if (!breaker.tryAcquirePermission()) {
+            return List.of();
+        }
+        List<T> work = List.of();
         try {
-            work = take.get();
+            work = take.apply(1);
             return work;
         } finally {
             if (work.isEmpty()) {

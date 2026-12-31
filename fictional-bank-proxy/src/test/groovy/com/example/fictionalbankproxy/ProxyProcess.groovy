@@ -29,8 +29,13 @@ class ProxyProcess {
         }
     }
 
+    /** Returns its port once it has started, which takes many seconds on a busy machine. */
+    int awaitStart() {
+        port.get(60, TimeUnit.SECONDS)
+    }
+
     void send(SendRequest payment) {
-        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', port.get(60, TimeUnit.SECONDS)).usePlaintext().build()
+        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', awaitStart()).usePlaintext().build()
         TestCaller.of(channel).send(payment)
         channel.shutdownNow()
     }

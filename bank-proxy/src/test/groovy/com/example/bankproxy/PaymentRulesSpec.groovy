@@ -84,7 +84,7 @@ class PaymentRulesSpec extends Specification {
         10   | 7    | 1790
     }
 
-    def "a person is told when the limit passes during the question that leads to another send"() {
+    def "a person is told when the limit passes during the status request that leads to another send"() {
         given: "asked 5 seconds before the limit, and answered 5 seconds after it"
         def policy = policy(HALF_AN_HOUR - 5, 300)
         def payment = payment(policy)
