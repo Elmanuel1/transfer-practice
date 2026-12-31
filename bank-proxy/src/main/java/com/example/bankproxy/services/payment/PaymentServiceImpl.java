@@ -31,10 +31,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-@Slf4j
 @Service
 class PaymentServiceImpl implements PaymentService {
 
@@ -204,7 +202,7 @@ class PaymentServiceImpl implements PaymentService {
             case Decision.PaymentUpdate update -> savePayments(tx, List.of(new Change(locked, update, locked.claimedUntil())));
             case Decision.RecordReturnedMoney returned -> {
                 List<SavedDecision> saved = new ArrayList<>();
-                returned.saveFirst().forEach(update -> saved.addAll(savePayments(tx, List.of(new Change(locked, update, null)))));
+                returned.updatesToPaid().forEach(update -> saved.addAll(savePayments(tx, List.of(new Change(locked, update, null)))));
                 boolean isNew = paymentRepository.insertReturn(tx, locked, returned.reasonCode());
                 saved.add(new SavedDecision(id, isNew ? returned : new Decision.ManualReview("got its money back twice")));
                 yield saved;
