@@ -213,22 +213,33 @@ class MessageSpec extends FictionalBankSpecification {
         jdbc.sql("DELETE FROM bank_messages WHERE type = 'OF_A_NEWER_VERSION'").update()
     }
 
-    def "a message counts as processed only together with what it changes"() {
-        given:
-        inProgress()
+    def "a batch counts as processed only together with everything that it changes"() {
+        given: "a payment that comes before the other one in a batch"
+        def earlier = "0000${id.substring(4)}".toString()
+        [earlier, id].each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert [earlier, id].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+        def processed = { jdbc.sql('SELECT processed_at IS NOT NULL FROM bank_messages WHERE payment_id IN (?, ?)').params(earlier, id).query(Boolean).list() }
 
-        when: "the payment can change, and the return cannot be saved"
+        when: "the first two messages can be processed, and the return of the third cannot be saved"
         def meanwhile = whileLocked('LOCK TABLE returns IN SHARE MODE') {
-            send(message('RETURN', 'RTND') + [messageId: id])
+            jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                        VALUES (:earlier || 1, :earlier, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:earlier || 2, :earlier, 'RJCT', 'PAYMENT_FAILED', 10.50, 'USD'),
+                            (:id, :id, 'RTND', 'MONEY_RETURNED', 10.50, 'USD')""").param('earlier', earlier).param('id', id).update()
             soon.eventually { assert failures().contains("Could not process message $id of the bank".toString()) }
-            [row().status, messages()*.processed_at]
+            [row(earlier).status, row().status, processed(), errors()]
         }
 
-        then:
-        meanwhile == ['IN_PROGRESS', [null]]
-        soon.eventually { assert messages()*.processed_at.every() }
+        then: "nobody was told of a change that was undone"
+        meanwhile == ['IN_PROGRESS', 'IN_PROGRESS', [false] * 3, []]
+
+        and:
+        soon.eventually { assert processed() == [true] * 3 }
+        row(earlier).status == 'PAID'
         returns().size() == 1
-        errors().empty
+        errors() == ["Payment $earlier is PAID, and the bank reported RJCT too".toString(), "Payment $earlier is PAID, and the bank reports RJCT".toString()]
     }
 
     def "two instances share the messages, and none is processed twice"() {
