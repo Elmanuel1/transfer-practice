@@ -160,7 +160,7 @@ message Receiver {
 message Payment {
   string payment_id = 1;
   PaymentStatus status = 2;
-  // Why the bank did not pay, as an ISO 20022 code. Empty unless the status is NOT_PAID, and when the bank gave none.
+  // Why the bank did not pay, as an ISO 20022 code. Empty unless the status is FAILED, and when the bank gave none.
   string reason_code = 3;
   // Set only when the status is CANCELLED.
   CancelledBy cancelled_by = 4;
@@ -185,7 +185,7 @@ enum PaymentStatus {
   PAYMENT_STATUS_IN_PROGRESS = 2;
   // The next three are final.
   PAYMENT_STATUS_PAID = 3;
-  PAYMENT_STATUS_NOT_PAID = 4;
+  PAYMENT_STATUS_FAILED = 4;
   PAYMENT_STATUS_CANCELLED = 5;
   // Only for Find: the proxy does not have it.
   PAYMENT_STATUS_MISSING = 6;

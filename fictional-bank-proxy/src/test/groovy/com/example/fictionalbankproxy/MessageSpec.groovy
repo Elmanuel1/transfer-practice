@@ -63,7 +63,7 @@ class MessageSpec extends FictionalBankSpecification {
 
         where:
         says   | saved
-        'RJCT' | 'NOT_PAID'
+        'RJCT' | 'FAILED'
         'PDNG' | 'IN_PROGRESS'
         'ACSC' | 'PAID'
     }
@@ -161,7 +161,7 @@ class MessageSpec extends FictionalBankSpecification {
         where:
         first  | then   | saved
         'ACSC' | 'RJCT' | 'PAID'
-        'RJCT' | 'ACSC' | 'NOT_PAID'
+        'RJCT' | 'ACSC' | 'FAILED'
     }
 
     def "a message that cannot be saved gets 503, and counts when the bank sends it again"() {
@@ -401,7 +401,7 @@ class MessageSpec extends FictionalBankSpecification {
 
         then:
         settled(1, 2)
-        row().status == 'NOT_PAID'
+        row().status == 'FAILED'
     }
 
     def "an answer to a cancellation request that disagrees with the message before it is saved, and a person is told"() {
@@ -664,17 +664,17 @@ class MessageSpec extends FictionalBankSpecification {
         errors() == ["Payment $id got its money back twice".toString()]
     }
 
-    def "money that comes back for a payment that was not paid is not listed, and a person is told"() {
+    def "money that comes back for a payment that failed is not listed, and a person is told"() {
         given:
         bank.onSend(id, takes('RJCT'))
         app.calls.send(payment(id))
-        soon.eventually { assert row().status == 'NOT_PAID' }
+        soon.eventually { assert row().status == 'FAILED' }
 
         expect:
         report(message('RETURN', 'RTND')) == 200
         returns().empty
         row().returned_at == null
-        errors() == ["Payment $id is NOT_PAID, and the bank sends its money back".toString()]
+        errors() == ["Payment $id is FAILED, and the bank sends its money back".toString()]
     }
 
     def "a return that is not here cannot be confirmed"() {
