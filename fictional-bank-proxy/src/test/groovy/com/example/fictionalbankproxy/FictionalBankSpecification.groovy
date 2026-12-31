@@ -51,7 +51,7 @@ abstract class FictionalBankSpecification extends Specification {
     def cleanup() {
         proxyLog.detachAppender(log)
         root.detachAppender(everyLog)
-        // Holds for every test, and for the libraries too: what a bank and a person say about a payment never reaches the log.
+        // Holds for the libraries too. Only the error of a text of the bank that cannot be read may quote it, and no test has private data in one.
         def lines = new ArrayList<>(everyLog.list).collect { "$it.formattedMessage $it.keyValuePairs ${it.throwableProxy ? ThrowableProxyUtil.asString(it.throwableProxy) : ''}" }
         assert !lines.any { line -> PRIVATE.any { line.contains(it) } }
     }

@@ -1,6 +1,9 @@
 package com.example.fictionalbankproxy
 
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
+import org.slf4j.LoggerFactory
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -249,6 +252,26 @@ class SendToBankSpec extends FictionalBankSpecification {
         401  | 'wrong signature'
         500  | [status: 'RJCT']
         200  | 'null'
+    }
+
+    def "the full error of a response that cannot be read is in the log with DEBUG"() {
+        given:
+        def mapperLog = LoggerFactory.getLogger('com.example.fictionalbankproxy.clients.FictionalBankMapper') as Logger
+        mapperLog.level = Level.DEBUG
+        bank.onSend(id, says(502, 'hello'))
+
+        when:
+        send()
+        settled(1, 0)
+        ProxyApp.awaitIdle()
+
+        then:
+        def logged = log.list.find { it.formattedMessage == 'A response of the bank cannot be read' }
+        logged.level == Level.DEBUG
+        ThrowableProxyUtil.asString(logged.throwableProxy).contains("Unrecognized token 'hello'")
+
+        cleanup:
+        mapperLog.level = null
     }
 
     def "'not found' that comes after another instance took the payment sends nothing"() {
