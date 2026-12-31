@@ -289,7 +289,7 @@ distribution, a value or an age. The settings of the app give the limits of the 
 | `bank.payments.oldest.age` | How long the oldest payment without a result has been in the proxy, or 0. Every instance reads it from the database. It is no number without the database |
 | `bank.messages.oldest.age` | How long the oldest message of the bank waits to change its payment, or 0. Every instance reads it from the database. It is no number without the database |
 | `bank.payments.overdue` | Times that a payment passed 30 minutes or 12 hours without a result. The log has an `ERROR` with the payment |
-| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, or another result than the final one. The log has an `ERROR` with the payment |
+| `bank.answers.rejected` | What the bank said that does not fit the payment: another payment or amount, another result than the final one, or a message with "paid" after a message with "failed". The log has an `ERROR` with the payment |
 | `bank.calls` | How long a call took, by `call`: `send`, `find_status` or `request_cancellation`, and by `result`: `answered` or `no_answer` |
 | `bank.sends` | Payments that went to the bank, by `number`: 1, 2 or 3. Many with 2 or 3 mean that the bank loses payments |
 | `bank.payments.results` | Payments with a final result, by `status`, and by `cancelled_by`: `CUSTOMER`, `TIME_LIMIT`, `BANK_UNAVAILABLE`, `NOT_FOUND`, or `nobody` |

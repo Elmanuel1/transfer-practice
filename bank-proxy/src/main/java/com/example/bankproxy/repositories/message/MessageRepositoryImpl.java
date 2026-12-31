@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.message;
 
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.MessageRow;
+import com.example.bankproxy.models.message.MessageType;
 import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
@@ -82,5 +83,20 @@ class MessageRepositoryImpl implements MessageRepository {
                 .query(MessageRow.class)
                 .optional()
                 .map(MessageRow::toMessage);
+    }
+
+    @Override
+    public Optional<String> findLastFailure(PaymentId paymentId) {
+        return jdbc.sql(
+                        """
+                        SELECT code FROM bank_messages
+                        WHERE payment_id = :paymentId AND type = :type AND processed_at IS NOT NULL
+                        ORDER BY id DESC
+                        LIMIT 1
+                        """)
+                .param("paymentId", paymentId.value())
+                .param("type", MessageType.PAYMENT_FAILED.name())
+                .query(String.class)
+                .optional();
     }
 }

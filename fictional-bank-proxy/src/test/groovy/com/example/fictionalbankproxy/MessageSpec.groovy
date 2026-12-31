@@ -63,12 +63,56 @@ class MessageSpec extends FictionalBankSpecification {
         answer == 200
         settled(1, 1)
         row().subMap('status', 'reason_code') == [status: saved, reason_code: null]
+        errors().empty
 
         where:
         says   | saved
         'RJCT' | 'NOT_PAID'
         'PDNG' | 'IN_PROGRESS'
         'ACSC' | 'PAID'
+    }
+
+    def "a person is told once when the bank reports 'paid' after 'failed'"() {
+        given: "the bank says that the payment is in progress when it is asked"
+        inProgress()
+        report(status('RJCT'))
+        report(status('RJCT'))
+
+        when:
+        report(status('ACSC'))
+        report(status('ACSC'))
+
+        then:
+        row().status == 'PAID'
+        errors() == ["Payment $id is PAID, and the bank reported RJCT before".toString()]
+    }
+
+    def "a person is told once when 'failed' is saved already and comes after 'paid'"() {
+        given:
+        inProgress()
+
+        when:
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                    VALUES (:id || 1, :id, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:id || 2, :id, 'RJCT', 'PAYMENT_FAILED', 10.50, 'USD')""").param('id', id).update()
+
+        then:
+        soon.eventually { assert messages()*.processed_at.every() }
+        row().status == 'PAID'
+        errors() == ["Payment $id is PAID, and the bank reports RJCT".toString()]
+    }
+
+    def "nobody is told when the money comes back after 'failed'"() {
+        given: "the bank says that the payment is in progress when it is asked"
+        inProgress()
+        report(status('RJCT'))
+
+        when:
+        report(message('RETURN', 'RTND'))
+
+        then:
+        row().status == 'PAID'
+        returns().size() == 1
+        errors().empty
     }
 
     def "#code changes nothing about a payment in progress"() {
