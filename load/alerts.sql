@@ -65,4 +65,8 @@ UNION ALL
 SELECT 'an error in a log' WHERE EXISTS (SELECT FROM growth WHERE name = 'logback.events' AND tags ->> 'level' = 'error' AND grew > 0)
 ORDER BY 1;
 
-SELECT format('longest silence: %s, %s ms', who, ms) FROM silence ORDER BY ms DESC;
+SELECT format('measured: %s was silent for %s ms', who, ms) FROM silence ORDER BY ms DESC;
+SELECT format('measured: %s calls to the writer with the result %s', grew, tags ->> 'result') FROM growth
+WHERE app = 'transfer-service' AND name = 'ledger.calls' AND tags ->> 'call' = 'Record' AND grew > 0 ORDER BY grew DESC;
+SELECT DISTINCT ON (tags ->> 'request') format('measured: a %s waited %s s, seen %s s after the fault', tags ->> 'request', value, (at - :broken) / 1000)
+FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 0 AND value <> 'NaN' ORDER BY tags ->> 'request', value DESC;
