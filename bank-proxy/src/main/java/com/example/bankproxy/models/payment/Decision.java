@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /** Says what is done about a payment after the bank said something about it. */
 public sealed interface Decision {
 
-    /** Changes nothing, because the bank repeats what is saved already. */
+    /** Changes nothing, because the message repeats what is saved, comes too late, or is about something else. */
     record NoChange() implements Decision {}
 
     /** Changes nothing and calls a person, because what the bank says does not fit what is saved. */
@@ -15,9 +15,9 @@ public sealed interface Decision {
     /**
      * Records that the money of a payment came back, and the payment stays paid.
      *
-     * @param saveFirst what makes the payment paid, in this order. Empty when it is paid already
+     * @param updatesToPaid what makes the payment paid, in this order. Empty when it is paid already
      */
-    record RecordReturnedMoney(List<PaymentUpdate> saveFirst, @Nullable String reasonCode) implements Decision {}
+    record RecordReturnedMoney(List<PaymentUpdate> updatesToPaid, @Nullable String reasonCode) implements Decision {}
 
     /** Saves the payment as it is from now on. */
     sealed interface PaymentUpdate extends Decision {

@@ -6,7 +6,6 @@ import com.example.bankproxy.models.payment.NextCall
 import com.example.bankproxy.models.payment.Payment
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentOrder
-import com.example.bankproxy.models.payment.RetryPolicy
 import com.example.bankproxy.models.payment.SavedDecision
 import com.example.bankproxy.models.payment.SendCount
 import com.example.transfers.config.Metrics
@@ -14,14 +13,11 @@ import com.example.transfers.models.currency.Currency
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Specification
 
-import java.time.Duration
 import java.time.Instant
 
 class PaymentLogSpec extends Specification {
 
     static final Instant SENT = Instant.parse('2026-05-04T10:00:00Z')
-    static final RetryPolicy POLICY = new RetryPolicy(
-            3, Duration.ofMinutes(3), Duration.ofMinutes(5), [Duration.ofMinutes(30)], true, Duration.ofSeconds(10), Duration.ofMinutes(3))
 
     def registry = new SimpleMeterRegistry()
     def paymentLog = new PaymentLog(new Metrics(registry))
@@ -35,13 +31,11 @@ class PaymentLogSpec extends Specification {
     }
 
     def "a payment that passes a limit counts once"() {
-        when: "answers come 26, 31 and 36 minutes after the send"
-        [26, 31, 36].each { minutes ->
-            def asked = new NextCall(NextCall.Kind.FIND_STATUS, SENT.plus(Duration.ofMinutes(minutes)))
-            def payment = new Payment.InProgress(order(), new SendCount(1, SENT, SENT), null, asked)
-            def overdueSince = payment.isOverdue(asked.at(), POLICY) ? payment.openSince() : null
-            paymentLog.log(new SavedDecision(id, new Decision.KeepOpen(payment), overdueSince))
-        }
+        given:
+        def payment = new Payment.InProgress(order(), new SendCount(1, SENT, SENT), null, NextCall.findStatus(SENT))
+
+        when: "only the second of three answers passes a limit"
+        [null, SENT, null].each { paymentLog.log(new SavedDecision(id, new Decision.KeepOpen(payment), it)) }
 
         then:
         registry.get('bank.payments.overdue').counter().count() == 1

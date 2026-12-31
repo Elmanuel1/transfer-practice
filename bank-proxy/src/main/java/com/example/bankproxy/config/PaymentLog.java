@@ -58,7 +58,7 @@ public class PaymentLog {
     public void log(SavedDecision saved) {
         PaymentId id = saved.paymentId();
         switch (saved.decision()) {
-            case Decision.NoChange _ -> log.debug("A message changes nothing about payment {}", id);
+            case Decision.NoChange _ -> log.atDebug().addKeyValue("transfer_id", id.value()).log("A message changes nothing about payment {}", id);
             case Decision.ManualReview review -> rejectReport(id, review.reason());
             case Decision.RecordReturnedMoney _ -> info(id).log("The money of payment {} came back", id);
             case Decision.RecordResult(Payment.Final payment) -> {
