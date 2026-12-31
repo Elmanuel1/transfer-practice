@@ -428,7 +428,7 @@ thing under that load, repairs it, and waits until every transfer is done. Nobod
 | `ledger_frozen` | The `ledger-service` that writes does nothing for 40 seconds, but does not die. Another instance takes over, and the first one must not write when it goes on |
 | `network_cut` | Nothing arrives between the apps and PostgreSQL, and nobody gets an error |
 | `payment_day` | Some payments are for a later day. The day comes while `scheduler` is dead |
-| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first. The proxy is replaced last |
+| `update` | A new instance of every app starts beside the one of the version before, and the old ones stop. The migrations ran first. The proxy is replaced last, and its one instance may be silent for a while |
 | `bank_proxy_killed` | The proxy of the bank dies |
 | `bank_slow` | The bank takes each payment, but its answers come too late |
 | `bank_down` | Nobody can connect to the bank |

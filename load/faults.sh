@@ -273,7 +273,10 @@ check_the_alerts() {
     case $FAULT in
         none) [ ! -s "$OUT/alerts.txt" ] || fail 'an alert went off while nothing was broken' ;;
         # Its one instance stops before the new one starts. In production nobody hears of that, because the limit is 3 minutes there.
-        update) ! grep -vxF 'silent: fictional-bank-proxy' "$OUT/alerts.txt" || fail 'an alert went off while nothing was broken' ;;
+        update)
+            can_be_silent='silent: fictional-bank-proxy'
+            ! grep -vxF "$can_be_silent" "$OUT/alerts.txt" || fail 'an alert went off while nothing was broken'
+            ;;
         ledger_killed) expected=('silent: ledger-service' 'nobody writes' 'the ledger does not answer') ;;
         answers_late | ledger_frozen) expected=('the ledger does not answer') ;;
         ledger_reader_killed) expected=('silent: ledger-reader' 'customers get errors') ;;
