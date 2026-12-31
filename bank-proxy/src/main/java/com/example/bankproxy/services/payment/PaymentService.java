@@ -51,6 +51,6 @@ public interface PaymentService {
      */
     Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy);
 
-    /** Changes the payment in the transaction that marks the message as processed, and returns whether the message made it paid. */
+    /** Changes the payment in the transaction that marks the message as processed, and returns whether a "paid" in it gave the payment its result. */
     boolean apply(DbTransaction tx, BankMessage message);
 }

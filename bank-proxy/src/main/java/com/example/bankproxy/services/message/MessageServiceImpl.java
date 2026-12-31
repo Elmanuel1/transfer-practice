@@ -3,6 +3,7 @@ package com.example.bankproxy.services.message;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.UnprocessedMessage;
+import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.repositories.message.MessageRepository;
 import com.example.bankproxy.services.payment.PaymentService;
 import com.example.transfers.database.Database;
@@ -52,13 +53,16 @@ class MessageServiceImpl implements MessageService {
     public boolean process(long id) {
         return database.inTransaction((DbTransaction tx) -> {
             Optional<BankMessage> next = messages.updateProcessedSkipLocked(tx, id);
-            // "Failed" changes nothing until the bank says it again when it is asked. So "paid" after it needs a person too.
-            next.filter(message -> payments.apply(tx, message))
-                    .map(BankMessage::paymentId)
-                    .ifPresent(paymentId -> messages.findLastFailure(paymentId)
-                            .ifPresent(code -> tx.afterCommit(() ->
-                                    paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s before".formatted(code)))));
-            return next.isPresent();
+            if (next.isEmpty()) {
+                return false;
+            }
+            PaymentId paymentId = next.get().paymentId();
+            if (payments.apply(tx, next.get())) {
+                // "Failed" gave no money back yet, because the bank did not confirm it. One of the two is wrong all the same.
+                messages.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
+                        paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s before".formatted(code))));
+            }
+            return true;
         });
     }
 }
