@@ -43,8 +43,8 @@ public interface PaymentRepository {
     /** Saves the payments and their cancellation requests. */
     void updateAll(DbTransaction tx, List<Change> changes);
 
-    /** False for a message that is saved already, and then the end of the transaction waits until the standby has it. An answer to a call has no message id. */
-    boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code);
+    /** Saves the code of an answer that cannot be true together with what is saved. */
+    void insertContradiction(DbTransaction tx, PaymentId id, String code);
 
     /** Changes the payment too, which tells the transfer side. False, and nothing is saved, when its money came back before. */
     boolean insertReturn(DbTransaction tx, LockedPayment<?> locked, @Nullable String reasonCode);

@@ -24,7 +24,7 @@ read the database (`NaN`). It is never above a limit, so an alert has to ask for
 | 9 | `transfer-consumer` does not read | the sum of `kafka.consumer.coordinator.assigned.partitions` is under 54, or missing, for 5 minutes. 54 is 9 topics with 6 partitions each: the one of the transfers and one for each bank, and for each of these 2 more for the retries. Or Kafka does not answer for 2 minutes | [Kafka](#kafka) |
 | 10 | The rates are old | the lowest `exchange.rates.age` of all instances is over 5 minutes, or missing for 5 minutes | [The rates](#the-rates) |
 | 11 | A scheduled payment is late | the highest `transfers.oldest.age` with `due` is over 1 hour, or it is missing or no number for 5 minutes | [Scheduled payments](#scheduled-payments) |
-| 12 | A bank does not answer | for each `bank`: the highest `bank.breaker.open` is 1 for 5 minutes, and the highest `bank.payments.oldest.age` is over 5 minutes. Or that age is over 30 minutes, or missing or no number for 5 minutes. Or `bank.payments.overdue` or `bank.answers.rejected` grew | [A bank](#a-bank) |
+| 12 | A bank does not answer | for each `bank`: the highest `bank.breaker.open` is 1 for 5 minutes, and the highest `bank.payments.oldest.age` is over 5 minutes. Or that age is over 30 minutes, or missing or no number for 5 minutes. Or the highest `bank.messages.oldest.age` is over 5 minutes. Or `bank.payments.overdue` or `bank.answers.rejected` grew | [A bank](#a-bank) |
 | 13 | The alerts themselves | a test alert that is always on stops arriving. Something outside of the monitoring has to look at it | Repair the monitoring. Until then nobody hears of anything |
 
 ## Next working day
@@ -175,6 +175,8 @@ The money of the customer comes back only when the bank or its proxy says that n
 
 3. Search the log of the proxy for each id, as `transfer_id`. Then ask the bank what became of it. Never send it again by hand, and never change the row.
 4. When `bank.answers.rejected` grew, the `ERROR` in the log says what the bank said and what we have. Nothing was changed. Ask the bank which of the two is right.
+5. When `bank.messages.oldest.age` is high, the proxy saved a message and cannot process it. The bank does not send it again. Search the log for `Could not process message`: it has the number of the row in `bank_messages` and the error.
+   The proxy tries again by itself. A message that a newer version of the proxy saved waits until that version runs again.
 
 ## What no alert sees
 

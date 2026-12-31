@@ -24,7 +24,7 @@ class BankDatabase {
         bank.sql("GRANT SELECT, INSERT, UPDATE ($CHANGED) ON payments TO $APP".toString()).update()
         bank.sql("GRANT SELECT, INSERT, UPDATE, DELETE ON cancellation_requests TO $APP".toString()).update()
         bank.sql("GRANT SELECT, INSERT, UPDATE (confirmed_at) ON returns TO $APP".toString()).update()
-        bank.sql("GRANT INSERT ON bank_messages TO $APP".toString()).update()
+        bank.sql("GRANT SELECT, INSERT, UPDATE (processed_at) ON bank_messages TO $APP".toString()).update()
     }
 
     /** Logs in as a superuser, and not as the app. */

@@ -8,8 +8,10 @@ import com.example.bank.generated.RequestCancellationRequest
 import com.example.bank.generated.Return
 import com.example.fictionalbank.FictionalBank
 import com.example.bankproxy.BankDatabase
+import com.example.bankproxy.services.message.MessageService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -125,12 +127,8 @@ class MessageSpec extends FictionalBankSpecification {
         inProgress()
         def message = status('ACSC')
 
-        when: "somebody else has the row locked"
-        def database = BankDatabase.dataSource()
-        def answer = new TransactionTemplate(new DataSourceTransactionManager(database)).execute {
-            JdbcClient.create(database).sql('SELECT 1 FROM payments WHERE id = ? FOR UPDATE').param(id).query().singleRow()
-            report(message)
-        }
+        when: "nobody can write to the table"
+        def answer = whileLocked('LOCK TABLE bank_messages IN SHARE MODE') { send(message) }
 
         then:
         answer == 503
@@ -140,6 +138,94 @@ class MessageSpec extends FictionalBankSpecification {
         and:
         report(message) == 200
         row().status == 'PAID'
+    }
+
+    def "the bank gets its answer while somebody else has the payment locked, and the message counts after that"() {
+        given:
+        inProgress()
+
+        when:
+        def saved = whileLocked("SELECT 1 FROM payments WHERE id = '$id' FOR UPDATE") {
+            [send(status('ACSC')), row().status, messages()*.processed_at]
+        }
+
+        then:
+        saved == [200, 'IN_PROGRESS', [null]]
+        soon.eventually { assert row().status == 'PAID' }
+    }
+
+    def "messages about one payment are processed in the order they came, and the second waits for the first"() {
+        given:
+        inProgress()
+
+        when: "the bank says that it paid, and then that the money came back"
+        def ready = whileLocked("SELECT 1 FROM payments WHERE id = '$id' FOR UPDATE") {
+            send(status('ACSC'))
+            send(message('RETURN', 'RTND'))
+            app.context.getBean(MessageService).findUnprocessed(100)
+        }
+
+        then:
+        ready == [messages()[0].id]
+        soon.eventually { assert messages()*.processed_at.every() }
+        messages()*.code == ['ACSC', 'RTND']
+        messages()[0].processed_at.time < messages()[1].processed_at.time
+        returns().size() == 1
+        errors().empty
+    }
+
+    def "a message that cannot be processed holds up no other payment, and the log says that it is tried again"() {
+        given:
+        inProgress()
+        jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code, type) VALUES (?, ?, 'ACSC', 'OF_A_NEWER_VERSION')").params(id, "other-$id".toString()).update()
+
+        expect:
+        report(status('ACSC')) == 200
+        row().status == 'PAID'
+        soon.eventually { assert new ArrayList<>(log.list)*.formattedMessage.any { it ==~ /Could not process message \d+ of the bank. It is tried again/ } }
+
+        cleanup:
+        jdbc.sql('DELETE FROM bank_messages WHERE message_id = ?').param(id).update()
+    }
+
+    def "a message with a reason that no list has is saved without it, and a person is told"() {
+        given:
+        inProgress()
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        expect:
+        report(message(type, code, [reasonCode: 'x' * 65])) == 200
+        messages()*.reason_code == [null]
+        errors().first().startsWith('The bank gave the unknown reason ')
+
+        where:
+        type     | code
+        'STATUS' | 'RJCT'
+        'RETURN' | 'RTND'
+    }
+
+    def "a message that an instance saved before it stopped is processed by another one"() {
+        given:
+        inProgress()
+
+        when:
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                    VALUES (?, ?, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD')""").params(id, id).update()
+
+        then:
+        soon.eventually { assert row().status == 'PAID' }
+    }
+
+    def "an answer to a call, and a message of the version before, are not processed again"() {
+        given:
+        inProgress()
+
+        when:
+        jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code) VALUES (?, ?, 'ACSC'), (NULL, ?, 'ACSC')").params(id, id, id).update()
+
+        then:
+        app.context.getBean(MessageService).findUnprocessed(100).empty
+        row().status == 'IN_PROGRESS'
     }
 
     def "a message about #what changes nothing, and a person is told"() {
@@ -157,6 +243,7 @@ class MessageSpec extends FictionalBankSpecification {
         'an unknown payment' | [paymentId: 'unknown-' + UUID.randomUUID()]
         'another amount'     | [amount: '10.51']
         'another currency'   | [currency: 'EUR']
+        'an amount that would fit once it is rounded' | [amount: '10.5004']
     }
 
     def "when the bank reports #code for a payment that #we, it is saved as found there, never sent, and a person is told"() {
@@ -316,6 +403,8 @@ class MessageSpec extends FictionalBankSpecification {
         'with a very long id'    | "{\"messageId\":\"${'1' * 256}\",\"type\":\"STATUS\",\"answer\":{\"paymentId\":\"1\",\"status\":\"ACSC\"}}".toString() | 400
         'with a line break in its id' | '{"messageId":"1","type":"STATUS","answer":{"paymentId":"1\\nx","status":"ACSC"}}' | 400
         'with a zero byte in its id'  | '{"messageId":"1\\u0000","type":"STATUS","answer":{"paymentId":"1","status":"ACSC"}}' | 400
+        'with a currency that is empty' | '{"messageId":"1","type":"STATUS","answer":{"paymentId":"1","status":"ACSC","currency":""}}' | 400
+        'with an amount that would fill the memory' | '{"messageId":"1","type":"STATUS","answer":{"paymentId":"1","status":"ACSC","amount":"1e999999999"}}' | 400
         'of more than 64 KB'     | ' ' * 65537                                                                           | 413
     }
 
@@ -524,8 +613,25 @@ class MessageSpec extends FictionalBankSpecification {
         thrown(IOException)
     }
 
-    private int report(Map message) {
+    private int send(Map message) {
         FictionalBank.report(app.messagePort(), message)
+    }
+
+    /** Returns what the bank gets, once a message that was saved is processed too. */
+    private int report(Map message) {
+        def answer = send(message)
+        soon.eventually {
+            assert jdbc.sql('SELECT count(*) FROM bank_messages WHERE message_id = ? AND processed_at IS NULL').param(message.messageId).query(Integer).single() == 0
+        }
+        answer
+    }
+
+    private static <T> T whileLocked(String lock, Closure<T> work) {
+        def database = BankDatabase.dataSource()
+        new TransactionTemplate(new DataSourceTransactionManager(database)).execute {
+            new JdbcTemplate(database).execute(lock)
+            work()
+        }
     }
 
     private Map status(String code, Map more = [:]) {

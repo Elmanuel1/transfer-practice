@@ -4,7 +4,9 @@ import com.example.bank.generated.FindReturnsRequest
 import com.example.bank.generated.PaymentStatus
 import com.example.bankproxy.models.message.BankMessage
 import com.example.bankproxy.models.payment.PaymentId
-import com.example.bankproxy.services.payment.PaymentService
+import com.example.bankproxy.models.payment.OriginalTransactionReference
+import com.example.bankproxy.models.payment.SendReply
+import com.example.bankproxy.services.message.MessageService
 import com.example.transfers.database.PostgresServer
 import io.grpc.Status
 import org.springframework.beans.factory.annotation.Autowired
@@ -20,7 +22,7 @@ class StandbySpec extends ProxySpecification {
     static final JdbcClient SERVER = JdbcClient.create(PostgresServer.dataSource())
 
     @Autowired
-    PaymentService payments
+    MessageService messages
 
     def soon = new PollingConditions(timeout: 5, delay: 0.01)
 
@@ -62,7 +64,7 @@ class StandbySpec extends ProxySpecification {
 
         when:
         def call = CompletableFuture.runAsync {
-            repeatsMessage ? payments.receive(new BankMessage(id, new PaymentId(id), 'ACSC', null, null)) : proxy.findReturns(FindReturnsRequest.defaultInstance)
+            repeatsMessage ? messages.save(paid()) : proxy.findReturns(FindReturnsRequest.defaultInstance)
         }
 
         then:
@@ -108,6 +110,10 @@ class StandbySpec extends ProxySpecification {
 
         where:
         how << ['pg_cancel_backend', 'pg_terminate_backend']
+    }
+
+    private BankMessage paid() {
+        new BankMessage(id, new PaymentId(id), 'ACSC', new OriginalTransactionReference(id, null, null, null), new BankMessage.StatusReport(new SendReply.Paid()))
     }
 
     private static List<Integer> waiting() {

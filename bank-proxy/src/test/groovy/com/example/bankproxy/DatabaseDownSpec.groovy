@@ -88,7 +88,8 @@ class DatabaseDownSpec extends Specification {
         then:
         def failed = thrown(StatusRuntimeException)
         failed.status.code == Status.Code.UNAVAILABLE
-        log.list*.level == [Level.WARN]
+        new ArrayList<>(log.list)*.level.unique() == [Level.WARN]
+        new ArrayList<>(log.list)*.formattedMessage.count { it == 'A call failed' } == 1
 
         cleanup:
         proxy?.detachAppender(log)
