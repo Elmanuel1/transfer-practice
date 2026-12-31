@@ -3,17 +3,17 @@ package com.example.bankproxy.models.payment;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** What we do about a payment after the bank said something about it. */
+/** Says what is done about a payment after the bank said something about it. */
 public sealed interface Decision {
 
-    /** The bank repeats what is saved already. */
+    /** Changes nothing, because the bank repeats what is saved already. */
     record NoChange() implements Decision {}
 
-    /** What the bank says does not fit what is saved. So nothing changes, and a person has to look. */
+    /** Changes nothing and calls a person, because what the bank says does not fit what is saved. */
     record ManualReview(String reason) implements Decision {}
 
     /**
-     * The bank paid, and the money came back later. The payment stays paid.
+     * Records that the money of a payment came back, and the payment stays paid.
      *
      * @param saveFirst what makes the payment paid, in this order. Empty when it is paid already
      */
@@ -25,14 +25,14 @@ public sealed interface Decision {
         Payment payment();
     }
 
-    /** The bank paid it, did not pay it, or cancelled it. */
+    /** Saves that the payment is paid, not paid or cancelled. */
     record RecordResult(Payment.Final payment) implements PaymentUpdate {}
 
-    /** The bank does not have it, so it gets it once more with the same id. */
+    /** Sends the payment once more with the same id, because the bank does not have it. */
     record SendAgain(Payment.InProgress payment) implements PaymentUpdate {}
 
     /**
-     * There is no result yet, so the bank is asked again.
+     * Asks the bank again, because there is no result yet.
      *
      * @param reviewReason why a person has to look too. Null when nobody has to
      */
