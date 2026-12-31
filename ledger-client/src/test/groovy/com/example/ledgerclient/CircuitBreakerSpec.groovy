@@ -105,6 +105,7 @@ class CircuitBreakerSpec extends Specification {
         when:
         // Ends with an open breaker. In the middle of its test calls, those that failed would count after the restart.
         while (!isRefused { call(caller) } || System.nanoTime() < back) {
+            assert System.nanoTime() < back + 5_000_000_000
             sleep(20)
         }
         instance = new FakeLedger(true, port)
