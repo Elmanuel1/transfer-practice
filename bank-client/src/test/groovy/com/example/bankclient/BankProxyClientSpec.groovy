@@ -25,7 +25,8 @@ import static com.example.transfers.models.bank.Bank.PARTNER
 import static com.example.transfers.models.currency.Currency.EUR
 import static com.example.transfers.models.currency.Currency.JPY
 
-// The two fixed waits are how slow the proxy is, and the time that an open breaker waits.
+// The fixed waits are how slow the proxy is, the time that an open breaker waits, and an outage of 6 seconds: only after its third try
+// does gRPC wait longer than the breaker.
 class BankProxyClientSpec extends Specification {
 
     static final PaymentOrder ORDER = new PaymentOrder('tr', 92.50, EUR, new From('acc_a', 'Ada', 'Main 1', '10115', 'Berlin', 'DE'),

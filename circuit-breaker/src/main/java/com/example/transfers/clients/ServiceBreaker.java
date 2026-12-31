@@ -3,7 +3,6 @@ package com.example.transfers.clients;
 import com.example.transfers.config.Metrics;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker.StateTransition;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.grpc.ConnectivityState;
 import io.grpc.ManagedChannel;
@@ -58,11 +57,12 @@ public class ServiceBreaker {
         });
     }
 
-    /** Opens a lost connection again before the test calls, which then wait for it. */
+    /** Drops a lost connection when the breaker opens and before it tests, so that the test calls open a new one and wait for it. */
     public void reconnectBeforeTest(ManagedChannel channel) {
         breaker.getEventPublisher().onStateTransition(change -> {
-            // By itself, gRPC waits up to 2 minutes between its tries, and calls fail until then.
-            if (change.getStateTransition() == StateTransition.OPEN_TO_HALF_OPEN
+            // By itself, gRPC waits up to 2 minutes between its tries, and calls fail until then. Test calls of other threads can go out
+            // before this runs for the test, so the connection is dropped at the opening too.
+            if (change.getStateTransition().getToState() != State.CLOSED
                     && channel.getState(false) == ConnectivityState.TRANSIENT_FAILURE) {
                 channel.enterIdle();
             }
