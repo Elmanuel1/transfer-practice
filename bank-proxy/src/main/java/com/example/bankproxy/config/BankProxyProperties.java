@@ -37,6 +37,7 @@ import org.springframework.validation.annotation.Validated;
  * @param cancellationStatusEvery the time between two status requests right after a cancellation request
  * @param cancellationStatusFor how long after a cancellation request the status requests go out that often
  * @param messageValidFor how far the time of a signed message can be from now, so nobody can use an old one again
+ * @param messageRetryAfter how long a message of the bank that could not be processed is set aside
  * @param stopUnsentAfter a payment that waited this long, and whose bank is not called now, is not sent any more
  */
 @Validated
@@ -59,6 +60,7 @@ public record BankProxyProperties(
         @NotNull @DurationMin(millis = 1) Duration cancellationStatusEvery,
         @NotNull Duration cancellationStatusFor,
         @NotNull @DurationMin(millis = 1) Duration messageValidFor,
+        @NotNull @DurationMin(millis = 1) Duration messageRetryAfter,
         @NotNull @DurationMin(millis = 1) Duration stopUnsentAfter,
         @NotNull @Valid Breaker breaker) {
 

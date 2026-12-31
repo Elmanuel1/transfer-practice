@@ -6,6 +6,7 @@ import com.example.bankproxy.models.message.MessageType;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.database.StandbyWait;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -56,6 +57,7 @@ class MessageRepositoryImpl implements MessageRepository {
                         WITH next AS MATERIALIZED (
                             SELECT id FROM bank_messages
                             WHERE type IS NOT NULL AND processed_at IS NULL AND type = ANY (:types)
+                              AND (try_again_at IS NULL OR try_again_at <= CURRENT_TIMESTAMP)
                             ORDER BY id
                             LIMIT :limit
                             FOR NO KEY UPDATE SKIP LOCKED),
@@ -72,6 +74,18 @@ class MessageRepositoryImpl implements MessageRepository {
                 .stream()
                 .map(MessageRow::toMessage)
                 .toList();
+    }
+
+    @Override
+    public void saveNextTry(DbTransaction tx, String messageId, Duration after) {
+        jdbc.sql(
+                        """
+                        UPDATE bank_messages SET try_again_at = CURRENT_TIMESTAMP + CAST(:after AS INTERVAL)
+                        WHERE message_id = :messageId AND processed_at IS NULL
+                        """)
+                .param("after", after.toString())
+                .param("messageId", messageId)
+                .update();
     }
 
     @Override

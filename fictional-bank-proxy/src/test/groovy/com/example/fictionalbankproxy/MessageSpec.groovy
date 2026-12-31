@@ -224,22 +224,46 @@ class MessageSpec extends FictionalBankSpecification {
         def processed = { jdbc.sql('SELECT processed_at IS NOT NULL FROM bank_messages WHERE payment_id IN (?, ?)').params(earlier, id).query(Boolean).list() }
 
         when: "the first two messages can be processed, and the return of the third cannot be saved"
-        def meanwhile = whileLocked('LOCK TABLE returns IN SHARE MODE') {
+        whileLocked('LOCK TABLE returns IN SHARE MODE') {
             jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
                         VALUES (:earlier || 1, :earlier, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:earlier || 2, :earlier, 'RJCT', 'PAYMENT_FAILED', 10.50, 'USD'),
                             (:id, :id, 'RTND', 'MONEY_RETURNED', 10.50, 'USD')""").param('earlier', earlier).param('id', id).update()
             soon.eventually { assert failures().contains("Could not process message $id of the bank".toString()) }
-            [row(earlier).status, row().status, processed(), errors()]
         }
 
-        then: "nobody was told of a change that was undone"
-        meanwhile == ['IN_PROGRESS', 'IN_PROGRESS', [false] * 3, []]
-
-        and:
+        then:
         soon.eventually { assert processed() == [true] * 3 }
         row(earlier).status == 'PAID'
         returns().size() == 1
+
+        and: "the first try saved nothing: it began at once, and only the next one began after the 2 seconds that it waited for the lock"
+        jdbc.sql("SELECT processed_at - received_at > INTERVAL '1 second' FROM bank_messages WHERE payment_id = ?").param(earlier).query(Boolean).list() == [true] * 2
+
+        and: "nobody was told of the first try, which was undone"
         errors() == ["Payment $earlier is PAID, and the bank reported RJCT too".toString(), "Payment $earlier is PAID, and the bank reports RJCT".toString()]
+    }
+
+    def "a message that fails again and again holds up no later one, and counts once its cause is gone"() {
+        given: "the first of two payments in a batch cannot be changed"
+        def failing = "0000${id.substring(4)}".toString()
+        [failing, id].each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert [failing, id].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+
+        when:
+        def meanwhile = whileLocked("SELECT 1 FROM payments WHERE id = '$failing' FOR UPDATE") {
+            jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                        VALUES (:failing, :failing, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:id, :id, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD')""")
+                    .param('failing', failing).param('id', id).update()
+            soon.eventually { assert row().status == 'PAID' }
+            [row(failing).status, failures().contains("Could not process message $failing of the bank".toString())]
+        }
+
+        then:
+        meanwhile == ['IN_PROGRESS', true]
+        soon.eventually { assert row(failing).status == 'PAID' }
     }
 
     def "two instances share the messages, and none is processed twice"() {

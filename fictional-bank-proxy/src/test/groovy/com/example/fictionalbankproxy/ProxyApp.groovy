@@ -42,6 +42,7 @@ class ProxyApp implements AutoCloseable {
                 'bank-proxy.connect-timeout': '500ms',
                 'bank-proxy.answer-timeout' : '1500ms',
                 'bank-proxy.poll-every'     : '50ms',
+                'bank-proxy.message-retry-after': '100ms',
                 // Many of the tests have a bank that does not answer. BreakerSpec has the settings of production.
                 'bank-proxy.breaker.calls'  : 1000,
                 'management.otlp.metrics.export.enabled': false,
