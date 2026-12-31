@@ -25,7 +25,7 @@ public record ClaimedPayment<P extends Payment.Open>(P payment, Instant claimedA
     }
 
     /**
-     * What was saved during the call says already what the bank is asked next. Then only "paid" and "not paid" still count: after
+     * What was saved during the call says already what the bank is asked next. Then only "paid" and "failed" still count: after
      * an answer to a cancellation request, a payment is cancelled only by a status that was asked for later.
      */
     public Decision decide(Payment.Open locked, StatusCheck check, Instant now, RetryPolicy policy) {

@@ -7,8 +7,8 @@ public enum PaymentStatus {
     /** A send was saved, so the bank may have it. */
     IN_PROGRESS,
     PAID,
-    NOT_PAID,
-    /** Means the same as NOT_PAID. Both are read, and only NOT_PAID is written. */
     FAILED,
+    /** Means the same as FAILED. Only rows of an older version have it, and nothing writes it. */
+    NOT_PAID,
     CANCELLED
 }

@@ -120,14 +120,14 @@ class SendSpec extends ProxySpecification {
 
     def "a repeat for a payment that the bank has already answered gets that answer"() {
         given:
-        insertPayment(amount: 10.5, receiver_name: 'Bob Receiver', receiver_account_number: '0123456789', status: 'NOT_PAID',
+        insertPayment(amount: 10.5, receiver_name: 'Bob Receiver', receiver_account_number: '0123456789', status: 'FAILED',
                 reason_code: 'AC04', sends: 1, first_sent_at: '2026-12-01T10:00:00Z', last_sent_at: '2026-12-01T10:00:00Z')
 
         when:
         def answer = send(payment())
 
         then:
-        answer.status == PaymentStatus.PAYMENT_STATUS_NOT_PAID
+        answer.status == PaymentStatus.PAYMENT_STATUS_FAILED
         answer.reasonCode == 'AC04'
         answer.cancelledBy == CancelledBy.CANCELLED_BY_UNSPECIFIED
     }

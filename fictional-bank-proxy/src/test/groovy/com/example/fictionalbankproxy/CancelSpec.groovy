@@ -196,8 +196,8 @@ class CancelSpec extends FictionalBankSpecification {
         where:
         reason | status      | cancelledBy | saved  | cancellation
         'CUST' | 'CANCELLED' | 'CUSTOMER'  | null   | 'ACCEPTED'
-        'AC04' | 'NOT_PAID'  | null        | 'AC04' | 'REJECTED'
-        null   | 'NOT_PAID'  | null        | null   | 'REJECTED'
+        'AC04' | 'FAILED'    | null        | 'AC04' | 'REJECTED'
+        null   | 'FAILED'    | null        | null   | 'REJECTED'
     }
 
     def "after an accepted cancellation, #status does not give the money back yet"() {
@@ -239,7 +239,7 @@ class CancelSpec extends FictionalBankSpecification {
         bankSays | status | reason | saved
         'CNCL'   | 'ACSC' | null   | 'PAID'
         'PDCR'   | 'ACSC' | null   | 'PAID'
-        'PDCR'   | 'RJCT' | 'AC04' | 'NOT_PAID'
+        'PDCR'   | 'RJCT' | 'AC04' | 'FAILED'
     }
 
     def "without an answer, the same request goes to the bank again after 5 minutes"() {
@@ -363,7 +363,7 @@ class CancelSpec extends FictionalBankSpecification {
         where:
         reason | status      | cancelledBy | saved  | cancellation
         'CUST' | 'CANCELLED' | 'CUSTOMER'  | null   | 'ACCEPTED'
-        'AC04' | 'NOT_PAID'  | null        | 'AC04' | 'REJECTED'
+        'AC04' | 'FAILED'    | null        | 'AC04' | 'REJECTED'
     }
 
     def "after the bank refused, a payment that it does not have is sent again"() {

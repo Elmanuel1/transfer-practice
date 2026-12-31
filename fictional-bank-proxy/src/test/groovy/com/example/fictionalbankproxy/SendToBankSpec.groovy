@@ -93,7 +93,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         'answers about another payment'       | says(200, [paymentId: 'x', status: 'RJCT'])  | 1
     }
 
-    def "a payment that failed is asked for at once, and is not paid when the status says so too"() {
+    def "a payment that failed is asked for at once, and is saved as failed when the status says so too"() {
         given:
         bank.onSend(id, takes('RJCT', 'AC04'))
 
@@ -102,7 +102,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         settled(1, 1)
-        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: 'AC04']
+        row().subMap('status', 'reason_code') == [status: 'FAILED', reason_code: 'AC04']
     }
 
     def "a payment that failed in the answer but is #then in the status is #saved"() {
@@ -177,7 +177,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         settled(2, 3)
-        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: 'AC04']
+        row().subMap('status', 'reason_code') == [status: 'FAILED', reason_code: 'AC04']
     }
 
     def "the bank is asked every 5 minutes, and a person is told after 30 minutes and after 12 hours"() {
@@ -215,7 +215,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         errors().size() == 2
     }
 
-    def "a payment that failed for the reason '#reason' is not paid, without a reason, and a person is told"() {
+    def "a payment that failed for the reason '#reason' is saved without a reason, and a person is told"() {
         given:
         bank.onSend(id, takes('RJCT', reason))
 
@@ -224,7 +224,7 @@ class SendToBankSpec extends FictionalBankSpecification {
 
         then:
         settled(1, 1)
-        row().subMap('status', 'reason_code') == [status: 'NOT_PAID', reason_code: null]
+        row().subMap('status', 'reason_code') == [status: 'FAILED', reason_code: null]
         errors() == ["The bank gave the unknown reason $printed for payment $id, so it is saved without one".toString()]
 
         where:
@@ -349,7 +349,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         where:
         first  | saved      | second | answers
         'ACSC' | 'PAID'     | 'RJCT' | ['RJCT']
-        'RJCT' | 'NOT_PAID' | 'ACSC' | ['ACSC']
+        'RJCT' | 'FAILED'   | 'ACSC' | ['ACSC']
         'ACSC' | 'PAID'     | 'ACSC' | []
     }
 
