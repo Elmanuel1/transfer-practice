@@ -22,7 +22,7 @@ class StandbySpec extends ProxySpecification {
     static final JdbcClient SERVER = JdbcClient.create(PostgresServer.dataSource())
 
     @Autowired
-    MessageService messages
+    MessageService messageService
 
     def soon = new PollingConditions(timeout: 5, delay: 0.01)
 
@@ -64,7 +64,7 @@ class StandbySpec extends ProxySpecification {
 
         when:
         def call = CompletableFuture.runAsync {
-            repeatsMessage ? messages.save(paid()) : proxy.findReturns(FindReturnsRequest.defaultInstance)
+            repeatsMessage ? messageService.save(paid()) : proxy.findReturns(FindReturnsRequest.defaultInstance)
         }
 
         then:

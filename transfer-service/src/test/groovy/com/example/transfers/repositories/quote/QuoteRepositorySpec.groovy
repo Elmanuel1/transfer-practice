@@ -16,7 +16,7 @@ import static com.example.transfers.models.currency.Currency.USD
 class QuoteRepositorySpec extends ApiSpecification {
 
     @Autowired
-    QuoteRepository quotes
+    QuoteRepository quoteRepository
 
     def "a second quote with the same account and key is refused, and the first one stays"() {
         given:
@@ -24,15 +24,15 @@ class QuoteRepositorySpec extends ApiSpecification {
         def order = SampleData.order(account, 300, SampleData.ADA, null, LocalDate.EPOCH)
         def first = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, new Price(3, 1.0, 300, USD), Instant.EPOCH)
         def copy = new Quote("qt_${UUID.randomUUID()}", 'key', Bank.PARTNER, order, order, first.price(), Instant.EPOCH)
-        quotes.insert(first)
+        quoteRepository.insert(first)
 
         when:
-        quotes.insert(copy)
+        quoteRepository.insert(copy)
 
         then:
         def refused = thrown(RequestInProgressException)
         refused.message == 'A request with idempotency key key is being handled, send it again'
-        with(quotes.findByAccountIdAndIdempotencyKey(account, 'key').get()) {
+        with(quoteRepository.findByAccountIdAndIdempotencyKey(account, 'key').get()) {
             id() == first.id()
             requested() == order
         }

@@ -9,10 +9,10 @@ import org.springframework.stereotype.Component;
 @Component
 class OldestPaymentAge {
 
-    OldestPaymentAge(PaymentService payments, Metrics metrics) {
+    OldestPaymentAge(PaymentService paymentService, Metrics metrics) {
         metrics.age(
                 "bank.payments.oldest.age",
                 "Time that the oldest payment has no result",
-                () -> payments.findOldestOpen().orElseGet(Instant::now));
+                () -> paymentService.findOldestOpen().orElseGet(Instant::now));
     }
 }

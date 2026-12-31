@@ -11,22 +11,22 @@ import org.springframework.context.annotation.Configuration;
 class BankJobConfig {
 
     @Bean
-    BankResultJob partnerResultJob(BankPaymentService payments, BankPaymentProperties properties) {
-        return new BankResultJob(Bank.PARTNER, payments, properties);
+    BankResultJob partnerResultJob(BankPaymentService bankPaymentService, BankPaymentProperties properties) {
+        return new BankResultJob(Bank.PARTNER, bankPaymentService, properties);
     }
 
     @Bean
-    BankResultJob northResultJob(BankPaymentService payments, BankPaymentProperties properties) {
-        return new BankResultJob(Bank.NORTH, payments, properties);
+    BankResultJob northResultJob(BankPaymentService bankPaymentService, BankPaymentProperties properties) {
+        return new BankResultJob(Bank.NORTH, bankPaymentService, properties);
     }
 
     @Bean
-    BankReturnJob partnerReturnJob(BankPaymentService payments, BankPaymentProperties properties) {
-        return new BankReturnJob(Bank.PARTNER, payments, properties);
+    BankReturnJob partnerReturnJob(BankPaymentService bankPaymentService, BankPaymentProperties properties) {
+        return new BankReturnJob(Bank.PARTNER, bankPaymentService, properties);
     }
 
     @Bean
-    BankReturnJob northReturnJob(BankPaymentService payments, BankPaymentProperties properties) {
-        return new BankReturnJob(Bank.NORTH, payments, properties);
+    BankReturnJob northReturnJob(BankPaymentService bankPaymentService, BankPaymentProperties properties) {
+        return new BankReturnJob(Bank.NORTH, bankPaymentService, properties);
     }
 }

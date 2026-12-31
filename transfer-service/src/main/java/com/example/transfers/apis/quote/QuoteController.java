@@ -20,18 +20,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class QuoteController {
 
-    private final QuoteService quotes;
+    private final QuoteService quoteService;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     QuoteResponse create(
             @RequestHeader("Idempotency-Key") @IdempotencyKey String idempotencyKey,
             @Valid @RequestBody CreateQuoteRequest request) {
-        return QuoteResponse.from(quotes.create(idempotencyKey, request.toOrder(), Instant.now()));
+        return QuoteResponse.from(quoteService.create(idempotencyKey, request.toOrder(), Instant.now()));
     }
 
     @GetMapping("/{id}")
     QuoteResponse find(@PathVariable String id) {
-        return QuoteResponse.from(quotes.find(id));
+        return QuoteResponse.from(quoteService.find(id));
     }
 }

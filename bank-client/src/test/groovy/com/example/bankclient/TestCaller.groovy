@@ -20,12 +20,12 @@ import org.springframework.context.annotation.Import
 class TestCaller implements AutoCloseable {
 
     @Delegate(interfaces = false)
-    final BankProxyClient banks
+    final BankProxyClient bankProxyClient
     private final ConfigurableApplicationContext context
 
     TestCaller(String... settings) {
         context = new SpringApplicationBuilder(App).web(WebApplicationType.NONE).run('--spring.config.location=classpath:bank-client.properties', *settings)
-        banks = context.getBean(BankProxyClient)
+        bankProxyClient = context.getBean(BankProxyClient)
     }
 
     static TestCaller of(FakeProxy partner, FakeProxy north, String... more) {

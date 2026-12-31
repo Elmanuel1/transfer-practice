@@ -62,16 +62,16 @@ class ManualConfirmSpec extends Specification {
     Job job
 
     @Autowired
-    TransferService transfers
+    TransferService transferService
 
     @Autowired
-    TransferRepository repository
+    TransferRepository transferRepository
 
     @Autowired
-    QuoteService quotes
+    QuoteService quoteService
 
     @Autowired
-    LedgerClient ledger
+    LedgerClient ledgerClient
 
     @Autowired
     JdbcClient jdbc
@@ -91,7 +91,7 @@ class ManualConfirmSpec extends Specification {
     def "a payment that the ledger recorded, but whose answer got lost, moves on"() {
         given:
         def id = waiting(6, SEND)
-        ledger.record(id, request(id))
+        ledgerClient.record(id, request(id))
         def timer = registry.get('transfer.requests.duration').tags('request', 'SEND', 'first', 'true').timer()
         def before = [timer.count(), timer.totalTime(TimeUnit.MINUTES)]
 
@@ -99,7 +99,7 @@ class ManualConfirmSpec extends Specification {
         job.run()
 
         then:
-        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
+        (transferService.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         timer.count() == before[0] + 1
         (timer.totalTime(TimeUnit.MINUTES) - before[1]) as int == 6
     }
@@ -107,22 +107,22 @@ class ManualConfirmSpec extends Specification {
     def "money that was taken for a bank payment, but is only found after 15 minutes, goes back once"() {
         given:
         def id = waiting(16, SEND)
-        ledger.record(id, request(id))
+        ledgerClient.record(id, request(id))
 
         when:
         job.run()
 
         then:
-        with(transfers.find(id) as WaitingTransfer.Return) {
+        with(transferService.find(id) as WaitingTransfer.Return) {
             status().name() == 'IN_PROGRESS'
             reasonCode() == 'AB03'
         }
 
         when: "transfer-consumer gives it back, and is told twice"
-        2.times { transfers.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now()) }
+        2.times { transferService.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now()) }
 
         then: "with the fee"
-        with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
+        with(transferService.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
         LedgerAppRunner.JDBC.sql('SELECT sum(e.amount) FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.ledger_transaction_id WHERE t.client_id = ? AND e.account_id = ?')
                 .params(id, 'acc_1').query(BigDecimal).single() == 0
     }
@@ -131,17 +131,17 @@ class ManualConfirmSpec extends Specification {
         given:
         def id = waiting(minutes, make)
         def late = request(id)
-        transfers.cancel(id, Instant.now())
+        transferService.cancel(id, Instant.now())
         if (recorded) {
-            ledger.record(id, late)
+            ledgerClient.record(id, late)
         }
 
         when:
         job.run()
-        transfers.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now())
+        transferService.carryOut(id, Duration.ZERO, Duration.ofMinutes(15), Instant.now())
 
         then: "a ledger that never took the money rejects both"
-        transfers.find(id).with { [it.status(), it.cancellation()] } == (recorded
+        transferService.find(id).with { [it.status(), it.cancellation()] } == (recorded
                 ? [TransferStatus.CANCELLED, Cancellation.REQUESTED]
                 : [TransferStatus.REJECTED, Cancellation.REJECTED])
 
@@ -157,25 +157,25 @@ class ManualConfirmSpec extends Specification {
     def "money that moved to another customer stays there, also when it is only found after 15 minutes"() {
         given:
         def id = waiting(16, { transferId, quote, since -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), since) }, BEN)
-        ledger.record(id, request(id))
+        ledgerClient.record(id, request(id))
 
         when:
         job.run()
 
         then:
-        transfers.find(id) instanceof CompletedTransfer
+        transferService.find(id) instanceof CompletedTransfer
     }
 
     def "a payment that the ledger refused is rejected with the reason of the ledger"() {
         given:
         def id = waiting(6, SEND, SampleData.ADA, 5000)
-        assert ledger.record(id, request(id)) instanceof LedgerResult.Refused
+        assert ledgerClient.record(id, request(id)) instanceof LedgerResult.Refused
 
         when:
         job.run()
 
         then:
-        with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AM04' }
+        with(transferService.find(id) as BankTransfer.Rejected) { reasonCode() == 'AM04' }
     }
 
     def "a first request that never reached the ledger is closed after 15 minutes, and a late call takes no money"() {
@@ -187,21 +187,21 @@ class ManualConfirmSpec extends Specification {
         job.run()
 
         then:
-        with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
-        ledger.record(id, late) == new LedgerResult.Refused(LedgerResult.Reason.CLOSED)
+        with(transferService.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
+        ledgerClient.record(id, late) == new LedgerResult.Refused(LedgerResult.Reason.CLOSED)
     }
 
     def "#request that the ledger does not have after #minutes minutes is saved again as it is, and still possible"() {
         given:
         def id = waiting(minutes, make)
-        def waiting = transfers.find(id)
+        def waiting = transferService.find(id)
         def before = version(id)
 
         when:
         job.run()
 
         then: "the new version of the row makes a message"
-        transfers.find(id) == waiting
+        transferService.find(id) == waiting
         version(id) != before
         LedgerAppRunner.JDBC.sql('SELECT count(*) FROM refused_payments WHERE client_id = ?').param(id).query(Integer).single() == 0
 
@@ -243,14 +243,14 @@ class ManualConfirmSpec extends Specification {
     def "a request that the ledger has with another amount keeps waiting"() {
         given:
         def id = waiting(6, SEND)
-        ledger.record(id, request(waiting(0, SEND, SampleData.ADA, 11)))
-        def waiting = transfers.find(id)
+        ledgerClient.record(id, request(waiting(0, SEND, SampleData.ADA, 11)))
+        def waiting = transferService.find(id)
 
         when:
         job.run()
 
         then:
-        transfers.find(id) == waiting
+        transferService.find(id) == waiting
     }
 
     def "one run asks for more requests than one call takes"() {
@@ -263,14 +263,14 @@ class ManualConfirmSpec extends Specification {
         job.run()
 
         then:
-        ids.every { transfers.find(it) instanceof BankTransfer.Rejected }
+        ids.every { transferService.find(it) instanceof BankTransfer.Rejected }
         closed.count() == before + 101
     }
 
     def "two instances at the same moment move the transfer on once"() {
         given:
         def id = waiting(6, { transferId, quote, since -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), since) }, BEN)
-        ledger.record(id, request(id))
+        ledgerClient.record(id, request(id))
         def start = new CyclicBarrier(2)
         def instances = Executors.newFixedThreadPool(2)
 
@@ -278,7 +278,7 @@ class ManualConfirmSpec extends Specification {
         (1..2).collect { instances.submit { start.await(); job.run() } }*.get(30, TimeUnit.SECONDS)
 
         then:
-        transfers.find(id) instanceof CompletedTransfer
+        transferService.find(id) instanceof CompletedTransfer
 
         cleanup:
         instances?.shutdownNow()
@@ -306,9 +306,9 @@ class ManualConfirmSpec extends Specification {
     def "an answer that cannot be saved does not stop the next one"() {
         given:
         def broken = Mock(TransferService)
-        def waitingTransfers = Mock(WaitingTransferService)
-        def confirm = new WaitingTransferConfirm(waitingTransfers, broken, new Metrics(new SimpleMeterRegistry()))
-        def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transfers.find(it) as WaitingTransfer }
+        def waitingTransferService = Mock(WaitingTransferService)
+        def confirm = new WaitingTransferConfirm(waitingTransferService, broken, new Metrics(new SimpleMeterRegistry()))
+        def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transferService.find(it) as WaitingTransfer }
         def recorded = new LedgerResult.Recorded()
         def (since, closeBefore) = [Instant.now(), Instant.now() - Duration.ofMinutes(15)]
 
@@ -316,23 +316,23 @@ class ManualConfirmSpec extends Specification {
         confirm.confirm(since, closeBefore, 2)
 
         then:
-        1 * waitingTransfers.findWaiting(since, '', 2) >> [first, second]
-        1 * waitingTransfers.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
+        1 * waitingTransferService.findWaiting(since, '', 2) >> [first, second]
+        1 * waitingTransferService.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
         1 * broken.saveResult(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
         1 * broken.saveResult(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
-        1 * waitingTransfers.findWaiting(since, second.id(), 2) >> []
+        1 * waitingTransferService.findWaiting(since, second.id(), 2) >> []
     }
 
     private String waiting(int minutes, Closure<Transfer> make, Counterparty to = SampleData.ADA, BigDecimal amount = 1) {
         def id = UUID.randomUUID().toString()
         def since = Instant.now().minus(Duration.ofMinutes(minutes)).truncatedTo(ChronoUnit.MICROS)
-        def quoteId = quotes.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
-        database.inTransaction({ tx -> repository.insert(tx, make(id, quotes.find(quoteId), since)) } as Consumer<DbTransaction>)
+        def quoteId = quoteService.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
+        database.inTransaction({ tx -> transferRepository.insert(tx, make(id, quoteService.find(quoteId), since)) } as Consumer<DbTransaction>)
         id
     }
 
     private request(String id) {
-        LedgerRequestMapper.toRequest(transfers.find(id) as WaitingTransfer)
+        LedgerRequestMapper.toRequest(transferService.find(id) as WaitingTransfer)
     }
 
     // PostgreSQL gives a row a new one each time it is saved.

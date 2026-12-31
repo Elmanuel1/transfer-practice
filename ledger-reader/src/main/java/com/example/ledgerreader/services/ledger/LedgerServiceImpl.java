@@ -11,11 +11,11 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class LedgerServiceImpl implements LedgerService {
 
-    private final LedgerRepository ledger;
+    private final LedgerRepository ledgerRepository;
     private final ReaderProperties properties;
 
     @Override
     public List<LedgerEntry> findEntriesBefore(String accountId, long entryId) {
-        return ledger.findEntriesBefore(accountId, entryId, properties.pageSize());
+        return ledgerRepository.findEntriesBefore(accountId, entryId, properties.pageSize());
     }
 }

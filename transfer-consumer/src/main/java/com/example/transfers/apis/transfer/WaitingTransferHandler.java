@@ -22,16 +22,16 @@ import org.springframework.stereotype.Component;
 @Component
 class WaitingTransferHandler implements RequestHandler {
 
-    private final TransferService transfers;
-    private final BankPaymentService payments;
+    private final TransferService transferService;
+    private final BankPaymentService bankPaymentService;
     private final BankPaymentProperties limits;
     private final ConsumerProperties properties;
     private final RequestTimer timer;
 
     WaitingTransferHandler(
-            TransferService transfers, BankPaymentService payments, ConsumerProperties properties, BankPaymentProperties limits, Metrics metrics) {
-        this.transfers = transfers;
-        this.payments = payments;
+            TransferService transferService, BankPaymentService bankPaymentService, ConsumerProperties properties, BankPaymentProperties limits, Metrics metrics) {
+        this.transferService = transferService;
+        this.bankPaymentService = bankPaymentService;
         this.limits = limits;
         this.properties = properties;
         this.timer = new RequestTimer(
@@ -58,10 +58,10 @@ class WaitingTransferHandler implements RequestHandler {
         Instant now = Instant.now();
         // An old message finds nothing to do: the transfer sent a newer one when it began to wait for something else.
         if (BankRequest.has(request)) {
-            payments.carryOut(transferId, now.minus(limits.sendLimit()), now);
+            bankPaymentService.carryOut(transferId, now.minus(limits.sendLimit()), now);
             return;
         }
-        transfers
+        transferService
                 .carryOut(transferId, properties.firstRequestMinAge(), properties.firstRequestMaxAge(), now)
                 .ifPresent(answered -> timer.answered(answered.request().name(), answered.since()));
     }

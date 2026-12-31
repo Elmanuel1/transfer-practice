@@ -37,7 +37,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         then:
         get("/transfers/$id").body.status == 'IN_PROGRESS'
-        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
+        (transferService.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         balances(account) == [1000, 899]
 
         when:
@@ -181,7 +181,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
         when: "the ledger did nothing yet"
         setRates('USD.EUR': rate)
         sendDue(3)
-        def waiting = transfers.find(id) as WaitingTransfer
+        def waiting = transferService.find(id) as WaitingTransfer
 
         then:
         waiting.request().name() == request
@@ -190,11 +190,11 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when: "another rate, and a scheduler that read its list before the first one decided"
         setRates('USD.EUR': later)
-        transfers.sendScheduled(id, Instant.now())
+        transferService.sendScheduled(id, Instant.now())
 
         then:
-        transfers.findDue(today.plusDays(3).atTime(12, 0).toInstant(ZoneOffset.UTC)).every { it != id }
-        transfers.find(id) == waiting
+        transferService.findDue(today.plusDays(3).atTime(12, 0).toInstant(ZoneOffset.UTC)).every { it != id }
+        transferService.find(id) == waiting
 
         when:
         carryOut(id)
@@ -289,7 +289,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
 
         when:
         setRates('USD.EUR': 0.80)
-        def transfer = transfers.create(quote.id, InstantSource.fixed(midnight.plusSeconds(5).toInstant()))
+        def transfer = transferService.create(quote.id, InstantSource.fixed(midnight.plusSeconds(5).toInstant()))
 
         then:
         transfer.status().name() == 'COMPLETED'
@@ -328,7 +328,7 @@ class ScheduledTransferApiSpec extends ApiSpecification {
     }
 
     private void sendDue(int daysFromNow) {
-        transfers.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transfers.sendScheduled(it, Instant.now()) }
+        transferService.findDue(today.plusDays(daysFromNow).atTime(12, 0).toInstant(ZoneOffset.UTC)).each { transferService.sendScheduled(it, Instant.now()) }
     }
 
     // On the day, and then transfer-consumer moves the money. It is another app, so its work is done here.

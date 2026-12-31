@@ -50,14 +50,14 @@ class SendLimitSpec extends Specification {
         given:
         def registry = new SimpleMeterRegistry()
         def metrics = new Metrics(registry)
-        def bank = new BankClient(bankThatGets(Stub(CreditTransferTranslator)), settings(60, 180), new PaymentLog(metrics), metrics)
+        def bankClient = new BankClient(bankThatGets(Stub(CreditTransferTranslator)), settings(60, 180), new PaymentLog(metrics), metrics)
 
         when: "as many as the breaker looks at"
-        def replies = (1..20).collect { bank.send(savedBefore(Duration.ofSeconds(31))) }
+        def replies = (1..20).collect { bankClient.send(savedBefore(Duration.ofSeconds(31))) }
 
         then:
         replies.every { it instanceof BankReply.NoAnswer }
-        !bank.down
+        !bankClient.down
         registry.find('bank.calls').timer() == null
         registry.get('bank.sends').counters().every { it.count() == 0 }
     }
@@ -68,19 +68,19 @@ class SendLimitSpec extends Specification {
             toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
-        def take = { !bank.takeWork(1) { ['payment'] }.empty }
-        20.times { bank.send(savedBefore(Duration.ZERO)) }
+        def bankClient = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def take = { !bankClient.takeWork(1) { ['payment'] }.empty }
+        20.times { bankClient.send(savedBefore(Duration.ZERO)) }
 
         expect:
-        bank.down
+        bankClient.down
 
         and: "the breaker lets test calls through again"
         new PollingConditions(timeout: 5).eventually { assert take() }
 
         when: "more than the 3 test calls"
         def taken = (1..10).collect {
-            bank.send(savedBefore(Duration.ofSeconds(31)))
+            bankClient.send(savedBefore(Duration.ofSeconds(31)))
             take()
         }
 
@@ -94,15 +94,15 @@ class SendLimitSpec extends Specification {
             toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
-        20.times { bank.send(savedBefore(Duration.ZERO)) }
+        def bankClient = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        20.times { bankClient.send(savedBefore(Duration.ZERO)) }
         def picked = []
 
         when: "the look for payments finds none, and the look for follow-up requests is made at the same moment"
-        new PollingConditions(timeout: 5).eventually { assert requestsFoundWhileNoPaymentIsDue(bank) == ['request'] }
+        new PollingConditions(timeout: 5).eventually { assert requestsFoundWhileNoPaymentIsDue(bankClient) == ['request'] }
 
         and: "many payments are due"
-        def looks = (1..3).collect { bank.takeWork(50) { limit -> picked << limit; (1..limit).toList() }.size() }
+        def looks = (1..3).collect { bankClient.takeWork(50) { limit -> picked << limit; (1..limit).toList() }.size() }
 
         then: "each look has one test call, until all 3 are taken"
         picked == [1, 1]
@@ -115,12 +115,12 @@ class SendLimitSpec extends Specification {
             toRequest(_, _) >> new BankRequest('POST', '/', [:], '')
         }
         def metrics = new Metrics(new SimpleMeterRegistry())
-        def bank = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
-        def take = { bank.takeWork(1) { ['payment'] }.size() }
+        def bankClient = new BankClient(bankThatGets(translator), settings(60, 180, Duration.ofMillis(200)), new PaymentLog(metrics), metrics)
+        def take = { bankClient.takeWork(1) { ['payment'] }.size() }
 
         when: "it finds nothing, and ends after the first of the 3 test calls"
-        bank.takeWork(50) {
-            20.times { bank.send(savedBefore(Duration.ZERO)) }
+        bankClient.takeWork(50) {
+            20.times { bankClient.send(savedBefore(Duration.ZERO)) }
             new PollingConditions(timeout: 5).eventually { assert take() == 1 }
             []
         }
@@ -152,10 +152,10 @@ class SendLimitSpec extends Specification {
         200   | 180     | 'refused'
     }
 
-    private static List<String> requestsFoundWhileNoPaymentIsDue(BankClient bank) {
+    private static List<String> requestsFoundWhileNoPaymentIsDue(BankClient bankClient) {
         def requests = []
-        bank.takeWork(50) {
-            requests.addAll(bank.takeWork(50) { ['request'] })
+        bankClient.takeWork(50) {
+            requests.addAll(bankClient.takeWork(50) { ['request'] })
             []
         }
         requests

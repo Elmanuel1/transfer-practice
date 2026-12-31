@@ -26,14 +26,14 @@ class PermissionsSpec extends Specification {
     }
 
     @Autowired
-    ExchangeRateService rates
+    ExchangeRateService exchangeRateService
 
     @Autowired
     JdbcClient jdbc
 
     def "it saves the rates"() {
         expect:
-        new PollingConditions(timeout: 20).eventually { assert rates.find(USD, EUR, Instant.now()) > 0 }
+        new PollingConditions(timeout: 20).eventually { assert exchangeRateService.find(USD, EUR, Instant.now()) > 0 }
     }
 
     def "it cannot #statement"() {

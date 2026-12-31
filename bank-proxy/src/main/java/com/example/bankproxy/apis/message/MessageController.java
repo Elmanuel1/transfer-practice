@@ -16,10 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 class MessageController {
 
     private final BankMessageReader reader;
-    private final MessageService messages;
+    private final MessageService messageService;
 
     @PostMapping("/bank-messages")
     void receive(@RequestHeader HttpHeaders headers, InputStream body) throws IOException {
-        messages.save(reader.read(headers, body));
+        messageService.save(reader.read(headers, body));
     }
 }

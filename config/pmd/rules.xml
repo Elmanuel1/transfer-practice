@@ -244,6 +244,22 @@
         </properties>
     </rule>
 
+    <!-- JdbcClient, RestClient, HttpClient and ExecutorService come from libraries, and say nothing about what they are for -->
+    <rule name="NamedAfterItsClass" language="java" class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+          message="what holds a repository, a service or a client is named after its class, such as messageRepository">
+        <priority>3</priority>
+        <properties>
+            <property name="xpath">
+                <value><![CDATA[
+for $holder in (//FieldDeclaration | //LocalVariableDeclaration | //FormalParameter | //RecordComponent | //LambdaParameter | //TypePattern)
+        [ClassType[matches(@SimpleName, '(Repository|Service|Client)$') and not(matches(@SimpleName, '^(Jdbc|Rest|Http)Client$|ExecutorService$'))]],
+    $type in $holder/ClassType/@SimpleName
+return $holder/(VariableId | VariableDeclarator/VariableId)[@Name != concat(lower-case(substring($type, 1, 1)), substring($type, 2))]
+]]></value>
+            </property>
+        </properties>
+    </rule>
+
     <rule ref="category/java/design.xml/CognitiveComplexity">
         <properties>
             <property name="reportLevel" value="11"/>

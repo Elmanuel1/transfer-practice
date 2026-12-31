@@ -18,14 +18,14 @@ class ReturnedPaymentServiceImpl implements ReturnedPaymentService {
     private static final int MAX_RETURNS = 100;
 
     private final Database database;
-    private final ReturnedPaymentRepository returns;
+    private final ReturnedPaymentRepository returnedPaymentRepository;
     private final StandbyWait standby;
 
     // As in PaymentServiceImpl.findAll, a read waits for the standby.
     @Override
     public List<ReturnedPayment> findUnconfirmed() {
         return database.inTransaction(tx -> {
-            List<ReturnedPayment> found = returns.findUnconfirmed(MAX_RETURNS);
+            List<ReturnedPayment> found = returnedPaymentRepository.findUnconfirmed(MAX_RETURNS);
             standby.waitAtCommit(tx);
             return found;
         });
@@ -34,7 +34,7 @@ class ReturnedPaymentServiceImpl implements ReturnedPaymentService {
     @Override
     public void confirm(PaymentId id) {
         database.inTransaction((DbTransaction tx) -> {
-            returns.updateConfirmed(tx, id);
+            returnedPaymentRepository.updateConfirmed(tx, id);
         });
     }
 }

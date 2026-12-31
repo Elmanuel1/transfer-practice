@@ -29,13 +29,13 @@ class TestCaller implements AutoCloseable {
                                                 '--spring.grpc.client.channel.ledger-reader.default.deadline=10s']
 
     @Delegate(interfaces = false)
-    final LedgerClient ledger
+    final LedgerClient ledgerClient
     final MeterRegistry metrics
     private final ConfigurableApplicationContext context
 
     TestCaller(String... settings) {
         context = new SpringApplicationBuilder(App).web(WebApplicationType.NONE).run('--spring.config.location=classpath:ledger-client.properties', *settings)
-        ledger = context.getBean(LedgerClient)
+        ledgerClient = context.getBean(LedgerClient)
         metrics = context.getBean(MeterRegistry)
     }
 

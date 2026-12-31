@@ -26,20 +26,20 @@ import org.springframework.stereotype.Controller;
 @RequiredArgsConstructor
 class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
 
-    private final PaymentService payments;
+    private final PaymentService paymentService;
     private final PaymentWorker worker;
-    private final ReturnedPaymentService returns;
+    private final ReturnedPaymentService returnedPaymentService;
 
     @Override
     public void send(SendRequest request, StreamObserver<SendResponse> response) {
-        response.onNext(ResponseMapper.toSendResponse(payments.save(RequestMapper.toOrder(request))));
+        response.onNext(ResponseMapper.toSendResponse(paymentService.save(RequestMapper.toOrder(request))));
         response.onCompleted();
         worker.startCreditTransfers();
     }
 
     @Override
     public void cancel(CancelRequest request, StreamObserver<CancelResponse> response) {
-        response.onNext(ResponseMapper.toCancelResponse(payments.requestCancellation(RequestMapper.toOrder(request), CancelledBy.TIME_LIMIT)));
+        response.onNext(ResponseMapper.toCancelResponse(paymentService.requestCancellation(RequestMapper.toOrder(request), CancelledBy.TIME_LIMIT)));
         response.onCompleted();
         worker.startFollowUpRequests();
     }
@@ -48,7 +48,7 @@ class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
     public void requestCancellation(
             RequestCancellationRequest request, StreamObserver<RequestCancellationResponse> response) {
         response.onNext(ResponseMapper.toRequestCancellationResponse(
-                payments.requestCancellation(RequestMapper.toOrder(request), CancelledBy.CUSTOMER)));
+                paymentService.requestCancellation(RequestMapper.toOrder(request), CancelledBy.CUSTOMER)));
         response.onCompleted();
         worker.startFollowUpRequests();
     }
@@ -56,19 +56,19 @@ class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
     @Override
     public void find(FindRequest request, StreamObserver<FindResponse> response) {
         List<PaymentId> ids = RequestMapper.toIds(request);
-        response.onNext(ResponseMapper.toFindResponse(ids, payments.findAll(ids)));
+        response.onNext(ResponseMapper.toFindResponse(ids, paymentService.findAll(ids)));
         response.onCompleted();
     }
 
     @Override
     public void findReturns(FindReturnsRequest request, StreamObserver<FindReturnsResponse> response) {
-        response.onNext(ResponseMapper.toFindReturnsResponse(returns.findUnconfirmed()));
+        response.onNext(ResponseMapper.toFindReturnsResponse(returnedPaymentService.findUnconfirmed()));
         response.onCompleted();
     }
 
     @Override
     public void confirmReturn(ConfirmReturnRequest request, StreamObserver<ConfirmReturnResponse> response) {
-        returns.confirm(RequestMapper.toId(request));
+        returnedPaymentService.confirm(RequestMapper.toId(request));
         response.onNext(ConfirmReturnResponse.getDefaultInstance());
         response.onCompleted();
     }

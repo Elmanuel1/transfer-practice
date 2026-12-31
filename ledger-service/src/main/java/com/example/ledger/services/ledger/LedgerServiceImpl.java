@@ -25,9 +25,9 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class LedgerServiceImpl implements LedgerService {
 
-    private final LedgerRepository ledger;
-    private final AccountBalanceService balances;
-    private final AccountService accounts;
+    private final LedgerRepository ledgerRepository;
+    private final AccountBalanceService accountBalanceService;
+    private final AccountService accountService;
     private final StandbyWait standby;
 
     @Override
@@ -47,15 +47,15 @@ class LedgerServiceImpl implements LedgerService {
             Batch saved = lock.commit(tx -> {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
                 // this save fail.
-                balances.findAll(namedCustomers);
-                PaymentHistory paymentHistory = ledger.findByClientIds(clientIds);
+                accountBalanceService.findAll(namedCustomers);
+                PaymentHistory paymentHistory = ledgerRepository.findByClientIds(clientIds);
                 Set<AccountBalanceId> customers = paymentHistory.customersOf(toRecord);
 
                 // Works out in memory what each request changes.
                 Batch batch = new Batch(
                         paymentHistory,
-                        balances.findAll(customers),
-                        accounts.findOrOpen(tx, outsideAccounts, paymentHistory.outsideAccountsOfNewPayments(toRecord)));
+                        accountBalanceService.findAll(customers),
+                        accountService.findOrOpen(tx, outsideAccounts, paymentHistory.outsideAccountsOfNewPayments(toRecord)));
                 for (int i = 0; i < commands.size(); i++) {
                     LedgerCommand command = commands.get(i);
                     try {
@@ -66,21 +66,21 @@ class LedgerServiceImpl implements LedgerService {
                     }
                 }
 
-                balances.saveAll(tx, batch.balanceChanges());
-                ledger.insertTransactions(tx, batch.newTransactions());
-                ledger.insertRefusals(tx, batch.refusedPayments());
+                accountBalanceService.saveAll(tx, batch.balanceChanges());
+                ledgerRepository.insertTransactions(tx, batch.newTransactions());
+                ledgerRepository.insertRefusals(tx, batch.refusedPayments());
 
-                balances.requireUnchanged(batch.balancesToCheck());
+                accountBalanceService.requireUnchanged(batch.balancesToCheck());
                 if (batch.onlyRepeats()) {
                     standby.waitAtCommit(tx);
                 }
                 return batch;
             });
-            balances.updateCache(
+            accountBalanceService.updateCache(
                     saved.balanceChanges().stream().map(BalanceChange::after).toList());
             return saved.results();
         } catch (RuntimeException failed) {
-            balances.clearCache();
+            accountBalanceService.clearCache();
             throw failed;
         }
     }

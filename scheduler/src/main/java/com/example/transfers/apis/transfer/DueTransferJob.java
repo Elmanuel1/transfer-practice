@@ -13,14 +13,14 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class DueTransferJob {
 
-    private final TransferService transfers;
+    private final TransferService transferService;
 
     @Scheduled(fixedDelayString = "${transfers.send-due-every}")
     void sendDue() {
-        for (String id : transfers.findDue(Instant.now())) {
+        for (String id : transferService.findDue(Instant.now())) {
             try {
                 // The time of this transfer, not of the run: the rate can get too old while the others are sent.
-                transfers.sendScheduled(id, Instant.now());
+                transferService.sendScheduled(id, Instant.now());
             } catch (RuntimeException exception) {
                 log.atError()
                         .addKeyValue("transfer_id", id)

@@ -12,11 +12,11 @@ import org.springframework.stereotype.Component;
 @Component
 class WaitingTransferAge {
 
-    WaitingTransferAge(WaitingTransferService waitingTransfers, Metrics metrics) {
+    WaitingTransferAge(WaitingTransferService waitingTransferService, Metrics metrics) {
         Stream.<Enum<?>>concat(Stream.of(LedgerRequest.values()), Stream.of(BankRequest.values())).forEach(request -> metrics.age(
                     "transfer.requests.oldest.age",
                     "Time that the oldest request waits for its answer",
-                    () -> waitingTransfers.findOldestWaitingSince(request.name()).orElseGet(Instant::now),
+                    () -> waitingTransferService.findOldestWaitingSince(request.name()).orElseGet(Instant::now),
                     "request",
                     request.name()));
     }

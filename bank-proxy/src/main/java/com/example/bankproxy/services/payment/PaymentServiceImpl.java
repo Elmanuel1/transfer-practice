@@ -39,18 +39,18 @@ import org.springframework.stereotype.Service;
 class PaymentServiceImpl implements PaymentService {
 
     private final Database database;
-    private final PaymentRepository payments;
-    private final BankClient bank;
+    private final PaymentRepository paymentRepository;
+    private final BankClient bankClient;
     private final PaymentLog paymentLog;
     private final RetryPolicy policy;
     private final Duration claimFor;
     private final Duration stopUnsentAfter;
 
     PaymentServiceImpl(
-            Database database, PaymentRepository payments, BankClient bank, PaymentLog paymentLog, BankProxyProperties properties) {
+            Database database, PaymentRepository paymentRepository, BankClient bankClient, PaymentLog paymentLog, BankProxyProperties properties) {
         this.database = database;
-        this.payments = payments;
-        this.bank = bank;
+        this.paymentRepository = paymentRepository;
+        this.bankClient = bankClient;
         this.paymentLog = paymentLog;
         policy = properties.retryPolicy();
         claimFor = properties.claimFor();
@@ -60,7 +60,7 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public Payment save(PaymentOrder order) {
         Payment.Pending payment = new Payment.Pending(order);
-        boolean isNew = database.inTransaction((DbTransaction tx) -> payments.insert(tx, payment));
+        boolean isNew = database.inTransaction((DbTransaction tx) -> paymentRepository.insert(tx, payment));
         if (isNew) {
             paymentLog.info(order.id()).log("Payment {} of {} {} is saved", order.id(), order.amount(), order.currency());
             return payment;
@@ -73,12 +73,12 @@ class PaymentServiceImpl implements PaymentService {
     // After a restart, PostgreSQL shows a commit that the standby does not have yet. So a read waits for the standby too.
     @Override
     public List<Payment> findAll(List<PaymentId> ids) {
-        return database.inTransaction((DbTransaction tx) -> payments.findAll(tx, ids));
+        return database.inTransaction((DbTransaction tx) -> paymentRepository.findAll(tx, ids));
     }
 
     @Override
     public Optional<Instant> findOldestOpen() {
-        return payments.findOldestOpen();
+        return paymentRepository.findOldestOpen();
     }
 
     // Saves a payment that is not here yet, so that it is never sent when it comes later. While a call to the bank is open, its
@@ -86,8 +86,8 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy) {
         return database.inTransaction((DbTransaction tx) -> {
-            payments.insert(tx, new Payment.Pending(order));
-            LockedPayment<Payment> locked = payments.findAllForUpdate(tx, List.of(order.id())).getFirst();
+            paymentRepository.insert(tx, new Payment.Pending(order));
+            LockedPayment<Payment> locked = paymentRepository.findAllForUpdate(tx, List.of(order.id())).getFirst();
             locked.payment().order().requireSameMoney(order);
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
@@ -100,8 +100,8 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public List<SavedSend> saveNextSends(int limit) {
-        return bank.takeWork(limit, permitted -> database
-                .commitAll(tx -> payments.claimPaymentsToSend(tx, permitted, policy.notFoundCountsAfter(), claimFor))
+        return bankClient.takeWork(limit, permitted -> database
+                .commitAll(tx -> paymentRepository.claimPaymentsToSend(tx, permitted, policy.notFoundCountsAfter(), claimFor))
                 .stream()
                 .map(SavedSend::new)
                 .toList());
@@ -109,9 +109,9 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public boolean stopNextUnsent() {
-        return bank.isDown()
+        return bankClient.isDown()
                 && database.inTransaction((DbTransaction tx) -> {
-                    Optional<LockedPayment<Payment.Pending>> next = payments.findNextToSendSkipLocked(tx, stopUnsentAfter);
+                    Optional<LockedPayment<Payment.Pending>> next = paymentRepository.findNextToSendSkipLocked(tx, stopUnsentAfter);
                     next.ifPresent(locked -> {
                         PaymentId id = locked.payment().order().id();
                         tx.afterCommit(() -> paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id));
@@ -124,14 +124,14 @@ class PaymentServiceImpl implements PaymentService {
 
     @Override
     public List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit) {
-        return bank.takeWork(
+        return bankClient.takeWork(
                 limit,
-                permitted -> database.inTransaction((DbTransaction tx) -> payments.claimPaymentsToFollowUp(tx, permitted, claimFor)));
+                permitted -> database.inTransaction((DbTransaction tx) -> paymentRepository.claimPaymentsToFollowUp(tx, permitted, claimFor)));
     }
 
     @Override
     public CompletedRequest send(SavedSend send) {
-        return new CompletedRequest.CreditTransfer(send.claimed(), bank.send(send));
+        return new CompletedRequest.CreditTransfer(send.claimed(), bankClient.send(send));
     }
 
     @Override
@@ -140,15 +140,15 @@ class PaymentServiceImpl implements PaymentService {
         CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
             paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
-            return new CompletedRequest.Cancellation(claimed, message, bank.requestCancellation(payment.order(), message));
+            return new CompletedRequest.Cancellation(claimed, message, bankClient.requestCancellation(payment.order(), message));
         }
-        return new CompletedRequest.StatusRequest(claimed, bank.findStatus(payment.order()));
+        return new CompletedRequest.StatusRequest(claimed, bankClient.findStatus(payment.order()));
     }
 
     @Override
     public List<Optional<SavedSend>> saveReplies(List<CompletedRequest> replies) {
         List<Optional<Committed<ClaimedPayment<Payment.InProgress>>>> sendAgain = database.commitEach(tx -> {
-            Map<PaymentId, LockedPayment<Payment>> payment = payments
+            Map<PaymentId, LockedPayment<Payment>> payment = paymentRepository
                     .findAllForUpdate(tx, replies.stream().map(completed -> completed.claimed().id()).toList())
                     .stream()
                     .collect(Collectors.toMap(locked -> locked.payment().order().id(), Function.identity()));
@@ -159,7 +159,7 @@ class PaymentServiceImpl implements PaymentService {
                 LockedPayment<Payment> locked = Objects.requireNonNull(payment.get(id));
                 String said = completed.contradiction(locked.payment());
                 if (said != null) {
-                    payments.insertContradiction(tx, id, said);
+                    paymentRepository.insertContradiction(tx, id, said);
                     tx.afterCommit(() -> paymentLog.rejectReport(id, "is %s, and the bank says %s".formatted(locked.payment().status(), said)));
                 }
                 // As long as the claim is ours, nobody else has saved a reply. A customer can have asked for a cancellation.
@@ -181,7 +181,7 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     private void follow(DbTransaction tx, List<Change> changes) {
-        payments.updateAll(tx, changes);
+        paymentRepository.updateAll(tx, changes);
         changes.forEach(change -> tx.afterCommit(() ->
                 paymentLog.follow(change.locked().payment(), change.decision(), change.locked().now(), policy)));
     }
@@ -189,7 +189,7 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public boolean apply(DbTransaction tx, BankMessage message) {
         PaymentId id = message.paymentId();
-        LockedPayment<Payment> locked = payments.findAllForUpdate(tx, List.of(id)).stream().findFirst().orElse(null);
+        LockedPayment<Payment> locked = paymentRepository.findAllForUpdate(tx, List.of(id)).stream().findFirst().orElse(null);
         if (locked == null) {
             tx.afterCommit(() -> paymentLog.rejectReport(id, "is not here, and the bank reports about it"));
             return false;
@@ -202,7 +202,7 @@ class PaymentServiceImpl implements PaymentService {
             case Reaction.Follow next -> follow(tx, List.of(new Change(locked, next.decision(), locked.claimedUntil())));
             case Reaction.Return back -> {
                 back.decisions().forEach(decision -> follow(tx, List.of(new Change(locked, decision, null))));
-                if (payments.insertReturn(tx, locked, back.reasonCode())) {
+                if (paymentRepository.insertReturn(tx, locked, back.reasonCode())) {
                     tx.afterCommit(() -> paymentLog.info(id).log("The money of payment {} came back", id));
                     return false;
                 }

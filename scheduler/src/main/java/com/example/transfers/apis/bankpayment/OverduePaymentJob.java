@@ -15,11 +15,11 @@ import org.springframework.stereotype.Component;
 @Component
 class OverduePaymentJob implements Job {
 
-    private final BankPaymentService payments;
+    private final BankPaymentService bankPaymentService;
     private final BankPaymentProperties properties;
 
-    OverduePaymentJob(BankPaymentService payments, BankPaymentProperties properties, Metrics metrics) {
-        this.payments = payments;
+    OverduePaymentJob(BankPaymentService bankPaymentService, BankPaymentProperties properties, Metrics metrics) {
+        this.bankPaymentService = bankPaymentService;
         this.properties = properties;
         for (BankRequest request : BankRequest.values()) {
             metrics.value(
@@ -60,6 +60,6 @@ class OverduePaymentJob implements Job {
 
     private int countOverdue(BankRequest request) {
         Duration limit = request == BankRequest.SEND_TO_BANK ? properties.sendLimit() : properties.resultLimit();
-        return payments.countWaiting(request, Instant.now().minus(limit));
+        return bankPaymentService.countWaiting(request, Instant.now().minus(limit));
     }
 }

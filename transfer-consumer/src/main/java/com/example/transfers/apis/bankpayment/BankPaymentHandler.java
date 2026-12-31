@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 /** Hears from the proxy of one bank that a payment changed, asks for it, and saves what the proxy answers. */
-record BankPaymentHandler(BankPaymentService payments, String topic, List<Duration> delays) implements RequestHandler {
+record BankPaymentHandler(BankPaymentService bankPaymentService, String topic, List<Duration> delays) implements RequestHandler {
 
     /** The proxy has the payment and did not send it yet, which the transfer knows. */
     private static final String PENDING = "PENDING";
@@ -21,7 +21,7 @@ record BankPaymentHandler(BankPaymentService payments, String topic, List<Durati
     @Override
     public void handle(String paymentId, String status) {
         if (!status.equals(PENDING)) {
-            payments.saveResult(paymentId, Instant.now());
+            bankPaymentService.saveResult(paymentId, Instant.now());
         }
     }
 }

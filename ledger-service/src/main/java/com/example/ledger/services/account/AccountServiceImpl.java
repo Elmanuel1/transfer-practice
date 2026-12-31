@@ -13,20 +13,20 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class AccountServiceImpl implements AccountService {
 
-    private final AccountRepository accounts;
+    private final AccountRepository accountRepository;
 
     @Override
     public Map<OutsideAccount, String> findOrOpen(DbTransaction tx, Set<OutsideAccount> wanted, Set<OutsideAccount> toOpen) {
         if (wanted.isEmpty()) {
             return Map.of();
         }
-        Map<OutsideAccount, String> known = accounts.findIds(wanted);
+        Map<OutsideAccount, String> known = accountRepository.findIds(wanted);
         Set<OutsideAccount> missing = new HashSet<>(toOpen);
         missing.removeAll(known.keySet());
         if (missing.isEmpty()) {
             return known;
         }
-        accounts.insertAll(tx, missing);
-        return accounts.findIds(wanted);
+        accountRepository.insertAll(tx, missing);
+        return accountRepository.findIds(wanted);
     }
 }

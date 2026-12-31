@@ -14,30 +14,30 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class AccountServiceImpl implements AccountService {
 
-    private final AccountRepository accounts;
-    private final LedgerClient ledger;
+    private final AccountRepository accountRepository;
+    private final LedgerClient ledgerClient;
 
     @Override
     public Account find(String id) {
-        AccountRow row = accounts.findById(id);
-        return new Account(row, ledger.findBalances(id));
+        AccountRow row = accountRepository.findById(id);
+        return new Account(row, ledgerClient.findBalances(id));
     }
 
     @Override
     public Account findWithPosted(String id) {
-        AccountRow row = accounts.findById(id);
-        return new Account(row, ledger.findBalancesWithPosted(id));
+        AccountRow row = accountRepository.findById(id);
+        return new Account(row, ledgerClient.findBalancesWithPosted(id));
     }
 
     @Override
     public List<LedgerEntry> findEntries(String id) {
         // The ledger does not say whether an account exists.
-        String known = accounts.findById(id).id();
+        String known = accountRepository.findById(id).id();
         List<LedgerEntry> entries = new ArrayList<>();
-        List<LedgerEntry> page = ledger.findEntries(known, 0);
+        List<LedgerEntry> page = ledgerClient.findEntries(known, 0);
         while (!page.isEmpty()) {
             entries.addAll(page);
-            page = ledger.findEntries(known, page.getLast().id());
+            page = ledgerClient.findEntries(known, page.getLast().id());
         }
         return entries;
     }

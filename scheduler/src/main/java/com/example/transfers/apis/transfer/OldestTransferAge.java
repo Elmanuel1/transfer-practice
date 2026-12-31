@@ -9,11 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 class OldestTransferAge {
 
-    OldestTransferAge(TransferService transfers, Metrics metrics) {
+    OldestTransferAge(TransferService transferService, Metrics metrics) {
         metrics.age(
                 "transfers.oldest.age",
                 "Time that the oldest transfer is in this state",
-                () -> transfers.findOldestDueSince(Instant.now()).orElseGet(Instant::now),
+                () -> transferService.findOldestDueSince(Instant.now()).orElseGet(Instant::now),
                 "state",
                 "due");
     }

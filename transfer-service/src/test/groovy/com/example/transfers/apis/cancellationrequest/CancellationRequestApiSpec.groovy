@@ -36,7 +36,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
         balances(account) == [1000, 899]
 
         when: "the payment date comes before the money is back"
-        transfers.sendScheduled(id, Instant.now())
+        transferService.sendScheduled(id, Instant.now())
         carryOut(id)
 
         then:
@@ -74,7 +74,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
         def ids = (1..10).collect { scheduled(account, receiver) }
 
         when:
-        def replies = ids.collect { id -> atTheSameMoment(2) { it == 0 ? cancel(id).status : transfers.sendScheduled(id, Instant.now()) }[0] }
+        def replies = ids.collect { id -> atTheSameMoment(2) { it == 0 ? cancel(id).status : transferService.sendScheduled(id, Instant.now()) }[0] }
         ids.each { carryOut(it) }
 
         then:
@@ -100,8 +100,8 @@ class CancellationRequestApiSpec extends ApiSpecification {
 
         when:
         ledgerWorks()
-        transfers.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
-        transfers.sendScheduled(id, Instant.now())
+        transferService.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
+        transferService.sendScheduled(id, Instant.now())
 
         then: "no bank gets it"
         shown(id) == [days ? 'SCHEDULED' : 'IN_PROGRESS', 'REQUESTED', null]
@@ -193,7 +193,7 @@ class CancellationRequestApiSpec extends ApiSpecification {
         def account = newAccount(1000)
         def id = scheduled(account, [accountId: newAccount(0, 'EUR')], [maxRateChangePercent: 5])
         setRates('USD.EUR': 0.50)
-        transfers.sendScheduled(id, Instant.now())
+        transferService.sendScheduled(id, Instant.now())
 
         when:
         def inTime = who == 'the customer' ? cancel(id).status : 202

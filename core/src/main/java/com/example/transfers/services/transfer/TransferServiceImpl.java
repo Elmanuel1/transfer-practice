@@ -40,20 +40,20 @@ class TransferServiceImpl implements TransferService {
     // ISO 20022: given up because our own system did not do it in time.
     private static final String CLOSED = "AB03";
 
-    private final TransferRepository transfers;
-    private final QuoteService quotes;
-    private final LedgerClient ledger;
+    private final TransferRepository transferRepository;
+    private final QuoteService quoteService;
+    private final LedgerClient ledgerClient;
     private final Database database;
 
     @Override
     public Transfer create(String quoteId, InstantSource clock) {
         // The id goes to the bank and stays with the payment. ISO 20022 calls it the UETR: a version 4 UUID.
         String id = UUID.randomUUID().toString();
-        Quote quote = quotes.find(quoteId);
+        Quote quote = quoteService.find(quoteId);
         Transfer created = Transfer.start(id, quote, clock.instant());
         Transfer saved = database.inTransaction(tx -> {
-            if (!transfers.insert(tx, created)) {
-                return transfers.findByQuoteId(tx, quoteId).orElseThrow();
+            if (!transferRepository.insert(tx, created)) {
+                return transferRepository.findByQuoteId(tx, quoteId).orElseThrow();
             }
             // The insert waits for another request for this quote. That one may have been told that the quote has expired.
             quote.requireNotExpired(clock.instant());
@@ -64,8 +64,8 @@ class TransferServiceImpl implements TransferService {
         }
         log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
         // The transfer is saved. Without an answer it keeps waiting, and transfer-consumer asks the ledger again.
-        LedgerResult result = ledger.record(id, LedgerRequestMapper.toRequest(first));
-        Transfer transfer = saveResult(first, result, first.since(), first.since()).orElseGet(() -> transfers.findById(id));
+        LedgerResult result = ledgerClient.record(id, LedgerRequestMapper.toRequest(first));
+        Transfer transfer = saveResult(first, result, first.since(), first.since()).orElseGet(() -> transferRepository.findById(id));
         if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
             throw new InsufficientFundsException(
                     transfer.order().accountId(), transfer.order().currency().name());
@@ -75,23 +75,23 @@ class TransferServiceImpl implements TransferService {
 
     @Override
     public List<String> findDue(Instant now) {
-        return transfers.findDueIds(TransferOrder.dayOf(now));
+        return transferRepository.findDueIds(TransferOrder.dayOf(now));
     }
 
     @Override
     public void sendScheduled(String id, Instant now) {
-        if (!(transfers.findById(id) instanceof ScheduledTransfer due)) {
+        if (!(transferRepository.findById(id) instanceof ScheduledTransfer due)) {
             return;
         }
         // Read before the row is locked, so a slow lookup holds nothing up. Without a rate, nothing is sent.
-        BigDecimal rate = due.isRepriced() ? quotes.findExchangeRate(due.order(), now) : due.price().exchangeRate();
+        BigDecimal rate = due.isRepriced() ? quoteService.findExchangeRate(due.order(), now) : due.price().exchangeRate();
         database.inTransaction(tx -> {
             // Another copy of the service may have sent it while this one waited for the lock.
-            if (!(transfers.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled)) {
+            if (!(transferRepository.findByIdForUpdate(tx, id) instanceof ScheduledTransfer scheduled)) {
                 return;
             }
             Transfer sent = scheduled.send(rate, now);
-            transfers.update(tx, sent);
+            transferRepository.update(tx, sent);
             tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", id).log(
                     "The payment date of transfer {} came, next is {}: quoted at {}, the rate is {}",
                     id,
@@ -104,10 +104,10 @@ class TransferServiceImpl implements TransferService {
     @Override
     public Transfer cancel(String id, Instant now) {
         return database.inTransaction(tx -> {
-            Transfer transfer = transfers.findByIdForUpdate(tx, id);
+            Transfer transfer = transferRepository.findByIdForUpdate(tx, id);
             Transfer after = transfer.cancel(now);
             if (!after.equals(transfer)) {
-                transfers.update(tx, after);
+                transferRepository.update(tx, after);
                 tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", id).log(
                         "The customer cancels transfer {}, which is {}: {}, next is {}", id, transfer.status(), after.cancellation(), nextOf(after)));
             }
@@ -117,7 +117,7 @@ class TransferServiceImpl implements TransferService {
 
     @Override
     public Optional<WaitingTransfer> carryOut(String id, Duration minAge, Duration maxAge, Instant now) {
-        Transfer seen = transfers.findById(id);
+        Transfer seen = transferRepository.findById(id);
         if (seen instanceof FirstRequest first && first.since().plus(minAge).isAfter(now)) {
             throw new RequestTooRecentException(id);
         }
@@ -125,7 +125,7 @@ class TransferServiceImpl implements TransferService {
                 || (seen instanceof FirstRequest late && late.since().plus(maxAge).isBefore(now))) {
             return Optional.empty();
         }
-        LedgerResult result = ledger.record(id, LedgerRequestMapper.toRequest(waiting));
+        LedgerResult result = ledgerClient.record(id, LedgerRequestMapper.toRequest(waiting));
         if (result instanceof LedgerResult.NoAnswer(String cause)) {
             throw new LedgerDidNotAnswerException(id, cause);
         }
@@ -134,22 +134,22 @@ class TransferServiceImpl implements TransferService {
 
     @Override
     public Optional<Instant> findOldestDueSince(Instant now) {
-        return transfers.findOldestDueDate(TransferOrder.dayOf(now)).map(TransferOrder::startOf);
+        return transferRepository.findOldestDueDate(TransferOrder.dayOf(now)).map(TransferOrder::startOf);
     }
 
     @Override
     public Transfer find(String id) {
-        return transfers.findById(id);
+        return transferRepository.findById(id);
     }
 
     @Override
     public Transfer findForUpdate(DbTransaction tx, String id) {
-        return transfers.findByIdForUpdate(tx, id);
+        return transferRepository.findByIdForUpdate(tx, id);
     }
 
     @Override
     public void update(DbTransaction tx, Transfer transfer) {
-        transfers.update(tx, transfer);
+        transferRepository.update(tx, transfer);
     }
 
     @Override
@@ -187,12 +187,12 @@ class TransferServiceImpl implements TransferService {
     private Optional<Transfer> saveIfStillWaiting(WaitingTransfer asked, Function<WaitingTransfer, Transfer> change) {
         return database.inTransaction(tx -> {
             // Another call may have saved the answer already. A return that came during the call is in the row, and is kept.
-            if (!(transfers.findByIdForUpdate(tx, asked.id()) instanceof WaitingTransfer waiting)
+            if (!(transferRepository.findByIdForUpdate(tx, asked.id()) instanceof WaitingTransfer waiting)
                     || waiting.request() != asked.request()) {
                 return Optional.empty();
             }
             Transfer after = change.apply(waiting);
-            transfers.update(tx, after);
+            transferRepository.update(tx, after);
             return Optional.of(after);
         });
     }

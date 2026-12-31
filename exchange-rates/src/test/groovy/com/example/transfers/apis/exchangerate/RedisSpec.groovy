@@ -35,7 +35,7 @@ class RedisSpec extends Specification {
     }
 
     @Autowired
-    ExchangeRateService rates
+    ExchangeRateService exchangeRateService
 
     @Autowired
     ExchangeRateJob job
@@ -61,14 +61,14 @@ class RedisSpec extends Specification {
         job.run()
 
         expect:
-        rates.find(USD, EUR, Instant.now()) == 0.92
+        exchangeRateService.find(USD, EUR, Instant.now()) == 0.92
         redis.getExpire('exchange-rate:USD:EUR') in 50L..60L
 
         when: "the database loses the rate, the cache still has it"
         jdbc.sql('DELETE FROM exchange_rates').update()
 
         then:
-        rates.find(USD, EUR, Instant.now()) == 0.92
+        exchangeRateService.find(USD, EUR, Instant.now()) == 0.92
 
         when:
         RATES.text = 'USD.EUR=0.95'
@@ -76,7 +76,7 @@ class RedisSpec extends Specification {
 
         then:
         !redis.hasKey('exchange-rate:USD:EUR')
-        rates.find(USD, EUR, Instant.now()) == 0.95
+        exchangeRateService.find(USD, EUR, Instant.now()) == 0.95
     }
 
     def "a rate that the provider published earlier does not replace a newer one, and its time stays in the cache"() {
@@ -84,14 +84,14 @@ class RedisSpec extends Specification {
         def now = Instant.now()
 
         when:
-        rates.save([new ExchangeRate(EUR, JPY, 160, now, now)])
-        rates.save([new ExchangeRate(EUR, JPY, 150, now.minusSeconds(60), now)])
+        exchangeRateService.save([new ExchangeRate(EUR, JPY, 160, now, now)])
+        exchangeRateService.save([new ExchangeRate(EUR, JPY, 150, now.minusSeconds(60), now)])
 
         then: "first from the database, then from Redis"
-        2.times { assert rates.find(EUR, JPY, now) == 160 }
+        2.times { assert exchangeRateService.find(EUR, JPY, now) == 160 }
 
         when:
-        rates.find(EUR, JPY, now.plusSeconds(601))
+        exchangeRateService.find(EUR, JPY, now.plusSeconds(601))
 
         then:
         thrown(ExchangeRatesUnavailableException)

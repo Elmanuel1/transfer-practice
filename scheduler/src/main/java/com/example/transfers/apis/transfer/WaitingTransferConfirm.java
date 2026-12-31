@@ -23,13 +23,13 @@ import org.springframework.stereotype.Component;
 @Component
 class WaitingTransferConfirm implements ConfirmHandler {
 
-    private final WaitingTransferService waitingTransfers;
-    private final TransferService transfers;
+    private final WaitingTransferService waitingTransferService;
+    private final TransferService transferService;
     private final RequestTimer timer;
 
-    WaitingTransferConfirm(WaitingTransferService waitingTransfers, TransferService transfers, Metrics metrics) {
-        this.waitingTransfers = waitingTransfers;
-        this.transfers = transfers;
+    WaitingTransferConfirm(WaitingTransferService waitingTransferService, TransferService transferService, Metrics metrics) {
+        this.waitingTransferService = waitingTransferService;
+        this.transferService = transferService;
         this.timer = new RequestTimer(
                 metrics, Arrays.stream(LedgerRequest.values()).collect(Collectors.toMap(LedgerRequest::name, LedgerRequest::isFirst)));
     }
@@ -41,17 +41,17 @@ class WaitingTransferConfirm implements ConfirmHandler {
 
     @Override
     public int countOverdue(String request, Instant takesMoneyBefore, Instant recordsResultBefore) {
-        return waitingTransfers.countWaiting(LedgerRequest.valueOf(request), takesMoneyBefore, recordsResultBefore);
+        return waitingTransferService.countWaiting(LedgerRequest.valueOf(request), takesMoneyBefore, recordsResultBefore);
     }
 
     @Override
     public void confirm(Instant waitingSince, Instant closeBefore, int size) {
-        List<WaitingTransfer> page = waitingTransfers.findWaiting(waitingSince, "", size);
+        List<WaitingTransfer> page = waitingTransferService.findWaiting(waitingSince, "", size);
         while (!page.isEmpty()) {
-            Map<String, LedgerResult> results = waitingTransfers.confirm(page, closeBefore);
+            Map<String, LedgerResult> results = waitingTransferService.confirm(page, closeBefore);
             for (WaitingTransfer asked : page) {
                 try {
-                    transfers
+                    transferService
                             .saveResult(asked, Objects.requireNonNull(results.get(asked.id())), closeBefore, Instant.now())
                             .ifPresent(saved -> timer.answered(asked.request().name(), asked.since()));
                 } catch (RuntimeException exception) {
@@ -59,7 +59,7 @@ class WaitingTransferConfirm implements ConfirmHandler {
                             "The answer for transfer {} was not saved, the next run asks again", asked.id());
                 }
             }
-            page = waitingTransfers.findWaiting(waitingSince, page.getLast().id(), size);
+            page = waitingTransferService.findWaiting(waitingSince, page.getLast().id(), size);
         }
     }
 }

@@ -26,10 +26,10 @@ class WaitingTransferApiSpec extends ApiSpecification {
     static final Instant SINCE = Instant.parse('2026-01-04T10:00:00Z')
 
     @Autowired
-    TransferRepository repository
+    TransferRepository transferRepository
 
     @Autowired
-    QuoteService quotes
+    QuoteService quoteService
 
     def "the database accepts #request of a #status transfer #route, and it is read as it was saved"() {
         given:
@@ -40,13 +40,13 @@ class WaitingTransferApiSpec extends ApiSpecification {
 
         when:
         inTransaction { tx ->
-            def quote = quotes.find(quoteId)
+            def quote = quoteService.find(quoteId)
             waiting = make(id, quote, quote.price())
-            repository.insert(tx, waiting)
+            transferRepository.insert(tx, waiting)
         }
 
         then:
-        transfers.find(id) == waiting
+        transferService.find(id) == waiting
         [waiting.status().name(), waiting.request().name()] == [status, request]
 
         and: "the customer sees no failure, and the same quote finds the transfer again"
@@ -112,7 +112,7 @@ class WaitingTransferApiSpec extends ApiSpecification {
         saveBankReport(id, event, 'AC01')
 
         then: 'the customer sees no change yet, and the reason of the bank waits too'
-        (transfers.find(id) as WaitingTransfer).request().name() == request
+        (transferService.find(id) as WaitingTransfer).request().name() == request
         get("/transfers/$id").body.with { [it.status, it.failure] } == ['IN_PROGRESS', null]
         balances(account) == [1000, 899]
 
@@ -161,18 +161,18 @@ class WaitingTransferApiSpec extends ApiSpecification {
         saveBankReport(id, 'RETURNED', 'AC04')
 
         then:
-        transfers.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['IN_PROGRESS', 'DELIVER', true]
+        transferService.find(id).with { [it.status().name(), it.request().name(), it.returnReceived()] } == ['IN_PROGRESS', 'DELIVER', true]
         balances(account) == held
 
         when:
-        transfers.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
+        transferService.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
 
         then:
-        transfers.find(id).with { [it.status().name(), it.request().name()] } == ['SETTLED', 'RETURN']
+        transferService.find(id).with { [it.status().name(), it.request().name()] } == ['SETTLED', 'RETURN']
         balances(account) == [held[1], held[1]]
 
         when:
-        transfers.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
+        transferService.carryOut(id, Duration.ZERO, Duration.ofDays(1), Instant.now())
 
         then:
         get("/transfers/$id").body.with { [it.status, it.failure.code] } == ['RETURNED', 'AC04']
@@ -184,18 +184,18 @@ class WaitingTransferApiSpec extends ApiSpecification {
         given:
         def later = LocalDate.now(ZoneOffset.UTC).plusDays(2).toString()
         def quoteId = createQuote(order(newAccount(1000), 100) + [counterparty: [accountId: newAccount(0)], paymentDate: later]).body.id
-        def scheduled = transfers.find(createTransfer(quoteId).body.id) as ScheduledTransfer
+        def scheduled = transferService.find(createTransfer(quoteId).body.id) as ScheduledTransfer
         def waiting = new WaitingTransfer.DeliverInside(scheduled, scheduled.price(), SINCE)
         update(waiting)
 
         when:
-        transfers.sendScheduled(scheduled.id(), Instant.now())
+        transferService.sendScheduled(scheduled.id(), Instant.now())
 
         then:
-        transfers.find(scheduled.id()) == waiting
+        transferService.find(scheduled.id()) == waiting
     }
 
     private void update(Transfer transfer) {
-        inTransaction { tx -> repository.update(tx, transfer) }
+        inTransaction { tx -> transferRepository.update(tx, transfer) }
     }
 }

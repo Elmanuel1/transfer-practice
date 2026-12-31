@@ -30,10 +30,10 @@ class SchedulerApplicationSpec extends Specification {
     JdbcClient jdbc
 
     @Autowired
-    QuoteService quotes
+    QuoteService quoteService
 
     @Autowired
-    TransferService transfers
+    TransferService transferService
 
     def "the running app sends a transfer whose payment date has come, and leaves a later one"() {
         given: "one created yesterday for today, and one for tomorrow"
@@ -44,15 +44,15 @@ class SchedulerApplicationSpec extends Specification {
 
         expect:
         new PollingConditions(timeout: 10).eventually {
-            assert transfers.find(due).status() == TransferStatus.IN_PROGRESS
+            assert transferService.find(due).status() == TransferStatus.IN_PROGRESS
         }
-        transfers.find(later).status() == TransferStatus.SCHEDULED
+        transferService.find(later).status() == TransferStatus.SCHEDULED
         LedgerComparison.agree(jdbc, LedgerAppRunner.JDBC)
     }
 
     private String scheduled(Instant createdAt, Instant paidAt) {
         def order = SampleData.order('acc_1', 10, SampleData.ADA, null, dayOf(paidAt))
-        def quote = quotes.create(UUID.randomUUID().toString(), order, createdAt)
-        transfers.create(quote.id(), InstantSource.fixed(createdAt)).id()
+        def quote = quoteService.create(UUID.randomUUID().toString(), order, createdAt)
+        transferService.create(quote.id(), InstantSource.fixed(createdAt)).id()
     }
 }

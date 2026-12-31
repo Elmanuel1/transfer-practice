@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class ExchangeRateServiceImpl implements ExchangeRateService {
 
-    private final ExchangeRateRepository rates;
+    private final ExchangeRateRepository exchangeRateRepository;
     private final ExchangeRateCache cache;
     private final ExchangeRateProperties properties;
 
@@ -46,7 +46,7 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
 
     @Override
     public void save(List<ExchangeRate> fetched) {
-        rates.insertAll(fetched);
+        exchangeRateRepository.insertAll(fetched);
     }
 
     private BigDecimal findInDatabaseAndCache(Currency from, Currency to, Instant now) {
@@ -58,7 +58,7 @@ class ExchangeRateServiceImpl implements ExchangeRateService {
     }
 
     private ExchangeRate findInDatabase(Currency from, Currency to, Instant now) {
-        ExchangeRate newest = rates.findNewest(from, to)
+        ExchangeRate newest = exchangeRateRepository.findNewest(from, to)
                 .orElseThrow(() -> new MissingExchangeRateException(from.name(), to.name()));
         if (newest.isTooOldAt(now, properties.maxAge())) {
             throw new ExchangeRatesUnavailableException(from.name(), to.name(), newest.publishedAt());

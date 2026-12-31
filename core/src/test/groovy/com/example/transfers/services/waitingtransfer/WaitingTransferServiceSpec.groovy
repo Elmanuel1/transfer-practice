@@ -22,8 +22,8 @@ class WaitingTransferServiceSpec extends Specification {
     static final Instant NOW = Instant.parse('2026-01-01T00:00:00Z')
     static final Duration LIMIT = Duration.ofMinutes(15)
 
-    def ledger = Mock(LedgerClient)
-    def service = new WaitingTransferServiceImpl(Stub(WaitingTransferRepository), ledger)
+    def ledgerClient = Mock(LedgerClient)
+    def waitingTransferService = new WaitingTransferServiceImpl(Stub(WaitingTransferRepository), ledgerClient)
 
     def "#request is #described when the ledger does not have it"() {
         given:
@@ -31,11 +31,11 @@ class WaitingTransferServiceSpec extends Specification {
         def answers = [tr: new LedgerResult.Missing()]
 
         when:
-        def confirmed = service.confirm([waiting], limit)
+        def confirmed = waitingTransferService.confirm([waiting], limit)
 
         then:
         confirmed == answers
-        1 * ledger.confirm({ asked -> asked*.transferId() == ['tr'] && asked*.closeIfMissing() == [closed] }) >> answers
+        1 * ledgerClient.confirm({ asked -> asked*.transferId() == ['tr'] && asked*.closeIfMissing() == [closed] }) >> answers
 
         where:
         request                                | closed | waiting

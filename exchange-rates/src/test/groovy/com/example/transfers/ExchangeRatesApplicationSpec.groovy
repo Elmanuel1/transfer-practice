@@ -55,20 +55,20 @@ class ExchangeRatesApplicationSpec extends Specification {
     }
 
     @Autowired
-    ExchangeRateService rates
+    ExchangeRateService exchangeRateService
 
     @Autowired
     ApplicationContext context
 
     def "the running app saves the rates, and the newest one counts, also without Redis"() {
         expect:
-        eventually { rates.find(USD, EUR, Instant.now()) == 0.92 }
+        eventually { exchangeRateService.find(USD, EUR, Instant.now()) == 0.92 }
 
         when:
         RATES.text = 'USD.EUR=0.95'
 
         then:
-        eventually { rates.find(USD, EUR, Instant.now()) == 0.95 }
+        eventually { exchangeRateService.find(USD, EUR, Instant.now()) == 0.95 }
     }
 
     def "it starts no service for transfers, quotes or accounts, and no client of the ledger"() {
