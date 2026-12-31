@@ -28,6 +28,7 @@ class PaymentLogSpec extends Specification {
         registry.meters.countBy { it.id.name } ==
                 ['bank.payments.overdue': 1, 'bank.answers.rejected': 1, 'bank.payments.results': 6, 'bank.sends': 3]
         registry.meters.every { it.count() == 0 }
+        registry.find('bank.payments.results').counters().collect { it.id.getTag('status') }.toSet() == ['PAID', 'FAILED', 'CANCELLED'].toSet()
     }
 
     def "a payment that passes a limit counts once"() {

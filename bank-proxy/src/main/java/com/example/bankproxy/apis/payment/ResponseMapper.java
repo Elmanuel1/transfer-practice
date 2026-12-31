@@ -80,10 +80,10 @@ final class ResponseMapper {
                             case PENDING -> PaymentStatus.PAYMENT_STATUS_PENDING;
                             case IN_PROGRESS -> PaymentStatus.PAYMENT_STATUS_IN_PROGRESS;
                             case PAID -> PaymentStatus.PAYMENT_STATUS_PAID;
-                            case NOT_PAID -> PaymentStatus.PAYMENT_STATUS_NOT_PAID;
+                            case NOT_PAID, FAILED -> PaymentStatus.PAYMENT_STATUS_FAILED;
                             case CANCELLED -> PaymentStatus.PAYMENT_STATUS_CANCELLED;
                         });
-        if (payment instanceof Payment.NotPaid(var _, String reasonCode, var _) && reasonCode != null) {
+        if (payment instanceof Payment.Failed(var _, String reasonCode, var _) && reasonCode != null) {
             response.setReasonCode(reasonCode);
         }
         if (payment instanceof Payment.Cancelled cancelled) {

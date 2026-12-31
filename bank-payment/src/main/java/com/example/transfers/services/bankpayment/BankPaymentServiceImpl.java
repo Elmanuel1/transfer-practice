@@ -116,7 +116,7 @@ class BankPaymentServiceImpl implements BankPaymentService {
             case PaymentAnswer.InProgress(boolean cancellationRejected) ->
                 saveChange(asked, waiting -> waiting.sent(cancellationRejected, now));
             case PaymentAnswer.Paid _ -> saveChange(asked, waiting -> waiting.paid(now));
-            case PaymentAnswer.NotPaid(String reasonCode) -> saveChange(asked, waiting -> waiting.notPaid(reasonCode, now));
+            case PaymentAnswer.Failed(String reasonCode) -> saveChange(asked, waiting -> waiting.notPaid(reasonCode, now));
             case PaymentAnswer.Cancelled cancelled when cancelled.cancelledBy() == CancelledBy.CUSTOMER ->
                 saveChange(asked, waiting -> waiting.cancelledByCustomer(now));
             case PaymentAnswer.Cancelled cancelled -> saveChange(asked, waiting -> waiting.notPaid(cancelled.reasonCode(), now));

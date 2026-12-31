@@ -15,7 +15,7 @@ public sealed interface PaymentAnswer {
     record Paid() implements PaymentAnswer {}
 
     /** The bank will not pay it. The reason is an ISO 20022 code, when the bank gave one. */
-    record NotPaid(@Nullable String reasonCode) implements PaymentAnswer {}
+    record Failed(@Nullable String reasonCode) implements PaymentAnswer {}
 
     /** It never reached the bank, or the bank stopped it. Null when only a newer proxy knows where that came from. */
     record Cancelled(@Nullable CancelledBy cancelledBy) implements PaymentAnswer {
