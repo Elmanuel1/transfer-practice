@@ -23,7 +23,7 @@ class MessageWorker implements Runnable, DisposableBean {
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Thread.ofVirtual().factory(), new ThreadPoolExecutor.DiscardPolicy());
 
-    /** Also finds the messages of an instance that stopped, and those that failed. */
+    /** Starts a look for messages, which also finds those that failed and those of an instance that stopped. */
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")
     void start() {
         executor.execute(this);

@@ -12,7 +12,8 @@ import com.example.bankproxy.models.payment.CancellationReply;
 import com.example.bankproxy.models.payment.SendReply;
 import org.jspecify.annotations.Nullable;
 
-/** Says what a message means, whatever code its bank uses for it. The table keeps these names. */
+// The table keeps these names.
+/** Says what a message means, whatever code its bank uses for it. */
 enum MessageType {
     PAYMENT_PAID,
     PAYMENT_FAILED,

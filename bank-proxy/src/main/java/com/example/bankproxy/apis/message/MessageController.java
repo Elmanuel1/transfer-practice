@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Where the bank reports by itself. It gets 200 as soon as the message is saved, and sends one again that was not. */
+/** Answers 200 as soon as the message of the bank is saved, because the bank sends any other again. */
 @RestController
 @RequiredArgsConstructor
 class MessageController {

@@ -5,7 +5,8 @@ import com.example.transfers.config.Metrics;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
 
-/** Reports how long the oldest message waits to be processed. The bank does not send it again, so only this shows one that is stuck. */
+// The bank does not send a saved message again, so only this shows one that is stuck.
+/** Reports how long the oldest message waits to be processed. */
 @Component
 class OldestMessageAge {
 

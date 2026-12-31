@@ -11,13 +11,13 @@ public record OriginalTransactionReference(
         @Nullable String currency,
         @Nullable String cancellationRequestId) {
 
-    /** More digits than any amount has. Without a limit, a short text such as 1e999999999 would fill the memory. */
+    // More digits than any amount has. Without a limit, a short text such as 1e999999999 would fill the memory.
     private static final int MOST_DIGITS = 38;
 
     private static final Pattern CURRENCY = Pattern.compile("[!-~]{1,64}");
     private static final Pattern REQUEST_ID = Pattern.compile("[!-~]{1,255}");
 
-    /** Returns whether the table can keep it as it is. It can still be about something else. */
+    /** Returns whether the table can keep it as it is, even when it is about something else. */
     public boolean isWellFormed() {
         return (amount == null || (amount.precision() <= MOST_DIGITS && Math.abs(amount.scale()) <= MOST_DIGITS))
                 && (currency == null || CURRENCY.matcher(currency).matches())
