@@ -34,7 +34,6 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     private final JdbcClient jdbc;
     private final CancellationRequestRepository cancellations;
-    private final BankMessageRepository messages;
     private final PaymentChangeRepository paymentChanges;
     private final StandbyWait standby;
 
@@ -181,8 +180,8 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public boolean insertMessage(DbTransaction tx, @Nullable String messageId, PaymentId id, String code) {
-        return messages.insert(tx, messageId, id, code);
+    public void insertContradiction(DbTransaction tx, PaymentId id, String code) {
+        jdbc.sql("INSERT INTO bank_messages (payment_id, code) VALUES (:id, :code)").param("id", id.value()).param("code", code).update();
     }
 
     @Override

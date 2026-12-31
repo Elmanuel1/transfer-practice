@@ -43,7 +43,7 @@ public class BankMessageReader {
         }
         BankMessage message = translator.readMessage(body);
         PaymentId id = message.paymentId();
-        if (!MESSAGE_ID.matcher(message.id()).matches() || !PAYMENT_ID.matcher(id.value()).matches()) {
+        if (!MESSAGE_ID.matcher(message.id()).matches() || !PAYMENT_ID.matcher(id.value()).matches() || !message.reference().isWellFormed()) {
             throw new InvalidMessageException();
         }
         Content content =
@@ -52,6 +52,8 @@ public class BankMessageReader {
                         BankCode.logUnknown(id, unknown.code());
                         yield message.content();
                     }
+                    case StatusReport(SendReply.Failed(String reason)) ->
+                        new StatusReport(new SendReply.Failed(BankCode.knownReason(reason, id)));
                     case CancellationReport(CancellationReply.UnknownCode unknown) -> {
                         BankCode.logUnknown(id, unknown.code());
                         yield message.content();

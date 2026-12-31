@@ -8,6 +8,7 @@ import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentOrder;
+import com.example.transfers.database.DbTransaction;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +51,6 @@ public interface PaymentService {
      */
     Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy);
 
-    /** Saves what the bank reports by itself, and what follows from it. The same message again changes nothing. */
-    void receive(BankMessage message);
+    /** Changes the payment as the message of the bank says, in the transaction that marks the message as processed. */
+    void apply(DbTransaction tx, BankMessage message);
 }

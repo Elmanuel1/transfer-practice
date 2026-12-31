@@ -89,6 +89,6 @@ class PaymentTableSpec extends ProxySpecification {
 
         where:
         statement << ['DELETE FROM payments', "UPDATE payments SET amount = 1", "UPDATE payments SET receiver_account_number = '1'", 'TRUNCATE payments', 'DROP TABLE payments',
-                      'CREATE TABLE copies (id INT)', 'TABLE bank_messages', 'DELETE FROM bank_messages', 'DELETE FROM returns', 'UPDATE returns SET amount = 1', 'TABLE flyway_schema_history']
+                      'CREATE TABLE copies (id INT)', "UPDATE bank_messages SET code = 'ACSC'", 'DELETE FROM bank_messages', 'DELETE FROM returns', 'UPDATE returns SET amount = 1', 'TABLE flyway_schema_history']
     }
 }

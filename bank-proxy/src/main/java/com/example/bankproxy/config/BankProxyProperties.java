@@ -26,9 +26,9 @@ import org.springframework.validation.annotation.Validated;
  * @param answerTimeout for the whole answer, with its body
  * @param sendValidFor a send that was saved longer ago than this is not made any more
  * @param claimFor how long one instance has a payment for itself
- * @param pollEvery how often each instance looks for payments that are due
+ * @param pollEvery how often each instance looks for payments that are due, and for messages of the bank that are not processed
  * @param openCalls the most first sends, and the most follow-up requests, that one instance makes at a time. A later send counts as a follow-up request. With 0 it only saves payments
- * @param batchSize the most payments that one statement picks, and the most replies of the bank that are saved together
+ * @param batchSize the most payments that one statement picks, the most replies of the bank that are saved together, and the most messages of the bank that one look finds
  * @param maxSends how often a payment is sent at most. The table allows 3
  * @param notFoundCountsAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two status requests for a payment that has no result

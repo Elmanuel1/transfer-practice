@@ -135,7 +135,7 @@ their database, for its publication. PostgreSQL warns there while `wal_level` is
 | `exchange-rates` | `exchange_rates` | `exchange_rates` | none |
 | `ledger-service` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `accounts`, `ledger_transactions`, `ledger_entries`, `refused_payments` | `balances` (`balance`) |
 | `ledger-reader` | `accounts`, `balances`, `ledger_transactions`, `ledger_entries` | none | none |
-| the proxy of a bank | `payments`, `cancellation_requests`, `returns` | `payments`, `cancellation_requests`, `returns`, `bank_messages` | `cancellation_requests`, `payments` (`status`, `reason_code`, `cancelled_by`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`, `returned_at`), `returns` (`confirmed_at`) |
+| the proxy of a bank | `payments`, `cancellation_requests`, `returns`, `bank_messages` | `payments`, `cancellation_requests`, `returns`, `bank_messages` | `cancellation_requests`, `payments` (`status`, `reason_code`, `cancelled_by`, `sends`, `first_sent_at`, `last_sent_at`, `next_call`, `next_call_at`, `claimed_until`, `returned_at`), `returns` (`confirmed_at`), `bank_messages` (`processed_at`) |
 
 `ledger-service` also needs `USAGE` on the sequence `outside_account_number`. Only the proxy of a bank may delete, and only from `cancellation_requests`: a request of its own that never went to the bank, for a payment that the bank turns out to have.
 
