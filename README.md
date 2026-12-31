@@ -454,7 +454,8 @@ LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 
 A line about a transfer has its id in the field `transfer_id`, in every app. One search for the id shows the whole way of
 the transfer. The apps leave names, addresses, account numbers at a bank, passwords and tokens out of their logs, also when
-PostgreSQL refuses a row that has them.
+PostgreSQL refuses a row that has them. There is one exception: when a message of a bank cannot be read, the log of its proxy has the
+full error, and that can quote the message. With `DEBUG`, this is also so for a response of the bank.
 
 `ledger-service` writes to the console on a thread of its own. When the console hangs, the ledger goes on, and drops the lines
 that do not fit in memory. The tables still have every payment.
