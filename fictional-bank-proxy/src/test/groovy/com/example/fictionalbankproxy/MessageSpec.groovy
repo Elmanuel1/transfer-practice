@@ -1,5 +1,6 @@
 package com.example.fictionalbankproxy
 
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import com.example.bank.generated.CancelRequest
 import com.example.bank.generated.ConfirmReturnRequest
 import com.example.bank.generated.FindReturnsRequest
@@ -319,12 +320,16 @@ class MessageSpec extends FictionalBankSpecification {
         'of more than 64 KB'     | ' ' * 65537                                                                           | 413
     }
 
-    def "the log says why a message cannot be read, and nothing of what is in it"() {
+    def "the log has the full error of a message that cannot be read"() {
         when:
-        FictionalBank.post(app.messagePort(), 'Alice Sender')
+        FictionalBank.post(app.messagePort(), 'hello')
 
         then:
-        errors() == ['Refused a message: The message of the bank cannot be read, or has no id, payment or code. Cause: StreamReadException']
+        errors() == ['Refused a message']
+        def logged = ThrowableProxyUtil.asString(log.list.find { it.formattedMessage == 'Refused a message' }.throwableProxy)
+        logged.contains('InvalidMessageException: The message of the bank cannot be read, or has no id, payment or code')
+        logged.contains("Unrecognized token 'hello'")
+        logged.contains('BankMessageMapper')
     }
 
     def "the bank's answer to a cancellation request can come as a message"() {

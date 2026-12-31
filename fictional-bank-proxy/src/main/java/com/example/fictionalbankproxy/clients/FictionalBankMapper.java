@@ -41,8 +41,7 @@ class FictionalBankMapper {
             StatusBody body = Objects.requireNonNullElse(json.readValue(response.body(), StatusBody.class), StatusBody.EMPTY);
             return new ReferencedReply<>(body.toReference(), toReply.apply(statuses.contains(response.status()) ? body : StatusBody.EMPTY));
         } catch (JacksonException unreadable) {
-            // The text of the error can quote the bank, so only its type goes into the log.
-            log.debug("A response of the bank cannot be read: {}", unreadable.getClass().getSimpleName());
+            log.debug("A response of the bank cannot be read", unreadable);
             return new ReferencedReply<>(StatusBody.EMPTY.toReference(), toReply.apply(StatusBody.EMPTY));
         }
     }
