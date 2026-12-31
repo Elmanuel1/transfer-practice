@@ -27,7 +27,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
 10. `services/transfer/TransferServiceImpl.java`: create from a quote, send a scheduled one, cancel one, and ask the ledger for what a transfer waits for.
     `bank-payment`, `services/bankpayment/BankPaymentServiceImpl.java`: ask the proxy of a bank, and save what follows from its answer.
 11. `ledger-service`, `models/ledger/Bookkeeping.java` and the requests next to it: which money each request moves.
-12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row, and can wait for it. `SkipLocked` means that it takes one that nobody has locked, and never waits. A unique constraint accepts an idempotency
+12. `repositories/`: one interface per entity, with its SQL in the `Impl`. `ForUpdate` in a name means that it locks a row, and can wait for it. `SkipLocked` means that it takes one that nobody has locked, and never waits. `claim` means that it takes work in that way and saves at once that it is taken. A unique constraint accepts an idempotency
     key once.
 13. `apis/`: controllers, and the request types that check the input.
 14. `exception/ApiExceptionHandler.java`: which failure becomes which HTTP status.

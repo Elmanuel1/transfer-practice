@@ -50,7 +50,7 @@ class MessageRepositoryImpl implements MessageRepository {
     // In the order in which findAllForUpdate locks the payments, so two transactions never wait for each other. The index needs
     // the check for NULL. A type that only a newer version knows waits until that version runs again.
     @Override
-    public List<BankMessage> updateNextProcessedSkipLocked(DbTransaction tx, int limit) {
+    public List<BankMessage> claimNextMessages(DbTransaction tx, int limit) {
         return jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (

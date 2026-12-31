@@ -29,13 +29,13 @@ public interface PaymentRepository {
     Optional<Instant> findOldestOpen();
 
     /** Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. */
-    List<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor);
+    List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor);
 
     /** Returns one that is due to be sent for at least this long, that nobody has locked, and that has no cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
     /** Picks and claims those that are due for a follow-up request, and that no other instance has locked or claimed. */
-    List<ClaimedPayment<Payment.Open>> updateNextToFollowUpSkipLocked(DbTransaction tx, int limit, Duration claimFor);
+    List<ClaimedPayment<Payment.Open>> claimPaymentsToFollowUp(DbTransaction tx, int limit, Duration claimFor);
 
     /** Returns the ones that exist, because a bank can name any. */
     List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids);

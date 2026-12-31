@@ -42,8 +42,8 @@ class MessageServiceImpl implements MessageService {
     @Override
     public int processNext(int limit) {
         return database.inTransaction((DbTransaction tx) -> {
-            List<BankMessage> next = messages.updateNextProcessedSkipLocked(tx, limit);
-            for (BankMessage message : next) {
+            List<BankMessage> batch = messages.claimNextMessages(tx, limit);
+            for (BankMessage message : batch) {
                 PaymentId paymentId = message.paymentId();
                 try {
                     if (payments.apply(tx, message)) {
@@ -55,7 +55,7 @@ class MessageServiceImpl implements MessageService {
                     throw new MessageFailedException(message.id(), failed);
                 }
             }
-            return next.size();
+            return batch.size();
         });
     }
 }

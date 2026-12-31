@@ -16,8 +16,8 @@ public interface MessageRepository {
     /** Returns when the oldest message that is not processed came. */
     Optional<Instant> findOldestUnprocessed();
 
-    /** Marks the oldest messages that no other instance has as processed, and returns them by payment, the oldest first. */
-    List<BankMessage> updateNextProcessedSkipLocked(DbTransaction tx, int limit);
+    /** Takes the oldest messages that no other instance has, marks them as processed, and returns them by payment, the oldest first. */
+    List<BankMessage> claimNextMessages(DbTransaction tx, int limit);
 
     /** Returns the bank's code in the last message that said that the payment failed. */
     Optional<String> findLastFailure(PaymentId paymentId);

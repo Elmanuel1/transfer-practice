@@ -96,7 +96,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     // MATERIALIZED: the rows are picked once, before the update.
     @Override
-    public List<ClaimedPayment<Payment.InProgress>> updateNextToSendSkipLocked(
+    public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(
             DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor) {
         return jdbc.sql(
                         """
@@ -127,7 +127,7 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<ClaimedPayment<Payment.Open>> updateNextToFollowUpSkipLocked(DbTransaction tx, int limit, Duration claimFor) {
+    public List<ClaimedPayment<Payment.Open>> claimPaymentsToFollowUp(DbTransaction tx, int limit, Duration claimFor) {
         List<LockedRow> rows = jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
