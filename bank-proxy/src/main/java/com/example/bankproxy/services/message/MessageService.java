@@ -14,4 +14,7 @@ public interface MessageService {
 
     /** Changes the payments as the next messages say, all of them or none, and returns how many messages there were. */
     int processNext(int limit);
+
+    /** Lets the later messages go on without this one, which is tried again after a while. */
+    void setAside(String messageId);
 }

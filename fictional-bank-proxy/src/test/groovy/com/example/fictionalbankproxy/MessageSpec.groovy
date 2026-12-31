@@ -242,6 +242,29 @@ class MessageSpec extends FictionalBankSpecification {
         errors() == ["Payment $earlier is PAID, and the bank reported RJCT too".toString(), "Payment $earlier is PAID, and the bank reports RJCT".toString()]
     }
 
+    def "a message that fails again and again holds up no later one, and counts once its cause is gone"() {
+        given: "the first of two payments in a batch cannot be changed"
+        def failing = "0000${id.substring(4)}".toString()
+        [failing, id].each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert [failing, id].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+
+        when:
+        def meanwhile = whileLocked("SELECT 1 FROM payments WHERE id = '$failing' FOR UPDATE") {
+            jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                        VALUES (:failing, :failing, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:id, :id, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD')""")
+                    .param('failing', failing).param('id', id).update()
+            soon.eventually { assert row().status == 'PAID' }
+            [row(failing).status, failures().contains("Could not process message $failing of the bank".toString())]
+        }
+
+        then:
+        meanwhile == ['IN_PROGRESS', true]
+        soon.eventually { assert row(failing).status == 'PAID' }
+    }
+
     def "two instances share the messages, and none is processed twice"() {
         given:
         def other = new ProxyApp(bank.url())

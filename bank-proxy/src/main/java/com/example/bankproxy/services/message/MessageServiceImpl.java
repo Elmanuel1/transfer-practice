@@ -1,5 +1,6 @@
 package com.example.bankproxy.services.message;
 
+import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.exception.MessageFailedException;
 import com.example.bankproxy.models.message.BankMessage;
@@ -28,6 +29,7 @@ class MessageServiceImpl implements MessageService {
     private final MessageRepository messageRepository;
     private final PaymentService paymentService;
     private final PaymentLog paymentLog;
+    private final BankProxyProperties properties;
 
     // The answer waits for the standby in any case, because the bank does not send the message again after it.
     @Override
@@ -64,5 +66,10 @@ class MessageServiceImpl implements MessageService {
             tx.afterCommit(() -> saved.forEach(paymentLog::log));
             return batch.size();
         });
+    }
+
+    @Override
+    public void setAside(String messageId) {
+        database.inTransaction((DbTransaction tx) -> messageRepository.saveNextTry(tx, messageId, properties.messageRetryAfter()));
     }
 }

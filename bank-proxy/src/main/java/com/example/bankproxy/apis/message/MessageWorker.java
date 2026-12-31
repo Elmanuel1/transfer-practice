@@ -1,6 +1,7 @@
 package com.example.bankproxy.apis.message;
 
 import com.example.bankproxy.config.BankProxyProperties;
+import com.example.bankproxy.exception.MessageFailedException;
 import com.example.bankproxy.services.message.MessageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,13 @@ class MessageWorker {
         try {
             int processed;
             do {
-                processed = messageService.processNext(properties.batchSize());
+                processed = 0;
+                try {
+                    processed = messageService.processNext(properties.batchSize());
+                } catch (MessageFailedException failed) {
+                    log.warn("Could not process the messages of the bank. They are tried again", failed);
+                    messageService.setAside(failed.messageId());
+                }
             } while (processed == properties.batchSize() && !isStopping);
         } catch (RuntimeException failed) {
             log.warn("Could not process the messages of the bank. They are tried again", failed);
