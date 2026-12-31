@@ -1,6 +1,6 @@
 package com.example.ledgerclient.clients;
 
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.config.Metrics;
 import java.util.List;
 
@@ -32,15 +32,15 @@ class LedgerCallCounter {
                 .forEach(call -> List.of(ANSWERED, ERROR, NO_ANSWER, BREAKER_OPEN).forEach(result -> count(call, result, 0)));
     }
 
-    void answered(String call, LedgerAnswer answer) {
+    void answered(String call, LedgerResult result) {
         count(
                 call,
-                switch (answer) {
-                    case LedgerAnswer.Recorded ignored -> RECORDED;
-                    case LedgerAnswer.Refused ignored -> REFUSED;
-                    case LedgerAnswer.Missing ignored -> MISSING;
-                    case LedgerAnswer.Error ignored -> ERROR;
-                    case LedgerAnswer.NoAnswer ignored -> NO_ANSWER;
+                switch (result) {
+                    case LedgerResult.Recorded ignored -> RECORDED;
+                    case LedgerResult.Refused ignored -> REFUSED;
+                    case LedgerResult.Missing ignored -> MISSING;
+                    case LedgerResult.Error ignored -> ERROR;
+                    case LedgerResult.NoAnswer ignored -> NO_ANSWER;
                 },
                 1);
     }

@@ -1,7 +1,7 @@
 package com.example.transfers.services.waitingtransfer
 
 import com.example.ledgerclient.clients.LedgerClient
-import com.example.ledgerclient.models.ledger.LedgerAnswer
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.transfers.SampleData
 import com.example.transfers.models.quote.Price
 import com.example.transfers.models.transfer.BankTransfer
@@ -28,7 +28,7 @@ class WaitingTransferServiceSpec extends Specification {
     def "#request is #described when the ledger does not have it"() {
         given:
         def limit = NOW - LIMIT
-        def answers = [tr: new LedgerAnswer.Missing()]
+        def answers = [tr: new LedgerResult.Missing()]
 
         when:
         def confirmed = service.confirm([waiting], limit)

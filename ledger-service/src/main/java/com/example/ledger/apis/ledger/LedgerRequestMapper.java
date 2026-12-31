@@ -8,7 +8,7 @@ import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RequestToConfirm;
 import com.example.ledger.models.ledger.Amount;
 import com.example.ledger.models.ledger.ClientId;
-import com.example.ledger.models.ledger.LedgerQuestion;
+import com.example.ledger.models.ledger.LedgerCommand;
 import com.example.ledger.models.ledger.LedgerRequest;
 import com.example.ledger.models.ledger.Product;
 import com.example.transfers.exception.TooManyDecimalsException;
@@ -31,8 +31,8 @@ final class LedgerRequestMapper {
         }
     }
 
-    static LedgerQuestion toQuestion(RequestToConfirm asked) {
-        return new LedgerQuestion.ToConfirm(toRequest(asked.getRequest()), asked.getCloseIfMissing());
+    static LedgerCommand toCommand(RequestToConfirm asked) {
+        return new LedgerCommand.Confirm(toRequest(asked.getRequest()), asked.getCloseIfMissing());
     }
 
     static LedgerRequest toRequest(RecordRequest request) {

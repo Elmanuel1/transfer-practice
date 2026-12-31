@@ -16,10 +16,10 @@ public record PaymentHistory(Map<ClientId, RecordedPayment> payments, Map<Client
     }
 
     /** Keeps the caller of a request that was recorded or refused, or that only asks, from hearing that it is wrong. */
-    public void throwIfAnsweredBefore(LedgerQuestion question, Error failed) {
-        LedgerRequest request = question.request();
+    public void throwIfProcessedBefore(LedgerCommand command, Error failed) {
+        LedgerRequest request = command.request();
         RecordedPayment payment = payments.getOrDefault(request.clientId(), new RecordedPayment(Set.of()));
-        if (question instanceof LedgerQuestion.ToConfirm || refusals.containsKey(request.clientId()) || !payment.recordedBy(request).isEmpty()) {
+        if (command instanceof LedgerCommand.Confirm || refusals.containsKey(request.clientId()) || !payment.recordedBy(request).isEmpty()) {
             throw failed;
         }
     }

@@ -3,8 +3,8 @@ package com.example.ledger.apis.ledger
 import com.example.ledger.LogCapture
 import com.example.ledger.config.WriterProperties
 import com.example.ledger.models.ledger.ClientId
-import com.example.ledger.models.ledger.LedgerAnswer
-import com.example.ledger.models.ledger.LedgerQuestion
+import com.example.ledger.models.ledger.LedgerResult
+import com.example.ledger.models.ledger.LedgerCommand
 import com.example.ledger.models.ledger.LedgerRequest
 import com.example.ledger.models.ledger.Product
 import com.example.transfers.config.Metrics
@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class LedgerQueueSpec extends Specification {
 
-    static final LedgerQuestion QUESTION = new LedgerQuestion.ToRecord(new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false))
+    static final LedgerCommand COMMAND = new LedgerCommand.Record(new LedgerRequest.Return(new ClientId(Product.TRANSFER, 'tr_1'), false))
 
     def registry = new SimpleMeterRegistry()
     def queue = new LedgerQueue(new WriterProperties(500, 10_000, 10_000), new HealthStatusManager(), new LedgerMetrics(new Metrics(registry)))
@@ -34,13 +34,13 @@ class LedgerQueueSpec extends Specification {
     def "10,000 can wait, and the next one fails at once"() {
         given:
         queue.open()
-        def waiting = (1..10_000).collect { queue.add(QUESTION) }
+        def waiting = (1..10_000).collect { queue.add(COMMAND) }
 
         expect:
-        failure(queue.add(QUESTION)) == 'Too many requests wait'
+        failure(queue.add(COMMAND)) == 'Too many requests wait'
         waiting.every { !it.done }
         queue.poll(Duration.ZERO).all().size() == 500
-        !queue.add(QUESTION).done
+        !queue.add(COMMAND).done
     }
 
     def "a queue that becomes full writes one warning, until it was empty again"() {
@@ -51,14 +51,14 @@ class LedgerQueueSpec extends Specification {
         small.open()
 
         when:
-        10.times { small.add(QUESTION) }
+        10.times { small.add(COMMAND) }
 
         then:
         new PollingConditions().eventually { assert warnings() == 1 }
 
         when:
         small.poll(Duration.ZERO)
-        10.times { small.add(QUESTION) }
+        10.times { small.add(COMMAND) }
 
         then:
         new PollingConditions().eventually { assert warnings() == 2 }
@@ -76,7 +76,7 @@ class LedgerQueueSpec extends Specification {
 
         when:
         queue.open()
-        3.times { queue.add(QUESTION) }
+        3.times { queue.add(COMMAND) }
 
         then:
         value('ledger.writer.active') == 1
@@ -94,15 +94,15 @@ class LedgerQueueSpec extends Specification {
 
     def "a queue that is not open takes nothing, and closing it fails all that wait"() {
         given:
-        def early = queue.add(QUESTION)
+        def early = queue.add(COMMAND)
         queue.open()
-        def waiting = (1..3).collect { queue.add(QUESTION) }
+        def waiting = (1..3).collect { queue.add(COMMAND) }
 
         when:
         queue.close()
 
         then:
-        ([early, queue.add(QUESTION)] + waiting).every { failure(it) == 'This instance is not the writer' }
+        ([early, queue.add(COMMAND)] + waiting).every { failure(it) == 'This instance is not the writer' }
         queue.poll(Duration.ZERO).empty
     }
 
@@ -112,13 +112,13 @@ class LedgerQueueSpec extends Specification {
         def writer = CompletableFuture.runAsync {
             while (!stop.get()) {
                 queue.open()
-                queue.poll(Duration.ofNanos(1000)).all().each { it.answer().complete(new LedgerAnswer.Recorded()) }
+                queue.poll(Duration.ofNanos(1000)).all().each { it.result().complete(new LedgerResult.Recorded()) }
                 queue.close()
             }
         }
 
         when:
-        def callers = (1..4).collect { CompletableFuture.supplyAsync { (1..20_000).collect { queue.add(QUESTION) } } }
+        def callers = (1..4).collect { CompletableFuture.supplyAsync { (1..20_000).collect { queue.add(COMMAND) } } }
         def answers = callers*.get().flatten() as List<CompletableFuture>
         stop.set(true)
         writer.get()
@@ -136,7 +136,7 @@ class LedgerQueueSpec extends Specification {
         (1..3000).every {
             queue.open()
             def start = new CyclicBarrier(4)
-            def joined = (1..3).collect { callers.submit({ start.await(); (1..100).collect { queue.add(QUESTION) } } as Callable) }
+            def joined = (1..3).collect { callers.submit({ start.await(); (1..100).collect { queue.add(COMMAND) } } as Callable) }
             start.await()
             queue.close()
             joined.every { it.get().every { it.done } }
@@ -146,7 +146,7 @@ class LedgerQueueSpec extends Specification {
         callers.shutdownNow()
     }
 
-    private static String failure(CompletableFuture<LedgerAnswer> answer) {
+    private static String failure(CompletableFuture<LedgerResult> answer) {
         try {
             answer.get(1, TimeUnit.SECONDS)
             return null

@@ -5,7 +5,7 @@ import com.example.ledger.generated.ConfirmResponse;
 import com.example.ledger.generated.LedgerGrpc;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RecordResponse;
-import com.example.ledger.models.ledger.LedgerQuestion;
+import com.example.ledger.models.ledger.LedgerCommand;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import jakarta.annotation.PostConstruct;
@@ -41,7 +41,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
         CompletableFuture.completedFuture(request)
                 .thenApply(validator::requireValid)
                 .thenApply(LedgerRequestMapper::toRequest)
-                .thenApply(LedgerQuestion.ToRecord::new)
+                .thenApply(LedgerCommand.Record::new)
                 .thenCompose(queue::add)
                 .whenCompleteAsync(new Reply(request, Context.current(), response, metrics), replies);
     }
@@ -54,7 +54,7 @@ class LedgerController extends LedgerGrpc.LedgerImplBase {
         List<ConfirmReply.Asked> all = request.getRequestsList().stream()
                 .map(asked -> new ConfirmReply.Asked(
                         asked.getRequest(),
-                        checked.thenApply(_ -> validator.requireValid(asked)).thenApply(LedgerRequestMapper::toQuestion).thenCompose(queue::add)))
+                        checked.thenApply(_ -> validator.requireValid(asked)).thenApply(LedgerRequestMapper::toCommand).thenCompose(queue::add)))
                 .toList();
         CompletableFuture.allOf(all.stream().map(ConfirmReply.Asked::future).toArray(CompletableFuture[]::new))
                 .whenCompleteAsync(new ConfirmReply(all, Context.current(), response, metrics), replies);

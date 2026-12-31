@@ -4,13 +4,13 @@ import build.buf.validate.ValidateProto;
 import com.example.ledger.exception.InvalidLedgerRequestException;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.generated.RecordRequest;
-import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.LedgerResult;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
-/** Writes one line for each answer. */
+/** Writes one line for each result. */
 @Slf4j
-final class AnswerLog {
+final class ResultLog {
 
     static final String TRANSFER_ID = "transfer_id";
 
@@ -22,21 +22,21 @@ final class AnswerLog {
             .getString()
             .getPattern());
 
-    private AnswerLog() {}
+    private ResultLog() {}
 
-    static void write(String call, RecordRequest request, LedgerAnswer answer) {
+    static void write(String call, RecordRequest request, LedgerResult result) {
         String asked = request.getRequestCase().name();
         String id = transferId(request);
-        switch (answer) {
-            case LedgerAnswer.Recorded _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("Recorded {} of {}", asked, id);
-            case LedgerAnswer.Refused refused ->
+        switch (result) {
+            case LedgerResult.Recorded _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("Recorded {} of {}", asked, id);
+            case LedgerResult.Refused refused ->
                 log.atInfo().addKeyValue(TRANSFER_ID, id).log("Refused {} of {}, because of {}", asked, id, refused.reason());
-            case LedgerAnswer.Missing _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("The ledger does not have {} of {}", asked, id);
-            case LedgerAnswer.Wrong wrong ->
+            case LedgerResult.Missing _ -> log.atInfo().addKeyValue(TRANSFER_ID, id).log("The ledger does not have {} of {}", asked, id);
+            case LedgerResult.WrongRequest wrong ->
                 log.atWarn().addKeyValue(TRANSFER_ID, id).setCause(wrong.cause()).log("{} of {} of {} is an error, and a repeat cannot help", call, asked, id);
-            case LedgerAnswer.Unanswered(UnansweredException cause) ->
+            case LedgerResult.Unanswered(UnansweredException cause) ->
                 log.atDebug().addKeyValue(TRANSFER_ID, id).log("No answer for {} of {}: {}", asked, id, cause.getReason());
-            case LedgerAnswer.Unanswered(Throwable cause) ->
+            case LedgerResult.Unanswered(Throwable cause) ->
                 log.atError().addKeyValue(TRANSFER_ID, id).setCause(cause).log("The ledger failed on {} of {}", asked, id);
         }
     }

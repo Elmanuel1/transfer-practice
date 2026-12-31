@@ -1,6 +1,6 @@
 package com.example.transfers.services.transfer;
 
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.exception.LedgerDidNotAnswerException;
 import com.example.transfers.models.transfer.Transfer;
@@ -47,7 +47,7 @@ public interface TransferService {
      * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
      * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
      */
-    Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now);
+    Optional<Transfer> saveResult(WaitingTransfer asked, LedgerResult result, Instant closeBefore, Instant now);
 
     /** Returns since when the oldest scheduled transfer that is not sent yet has been due: the start of its payment date. */
     Optional<Instant> findOldestDueSince(Instant now);

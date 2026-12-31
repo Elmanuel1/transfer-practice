@@ -9,7 +9,7 @@ import com.example.ledger.generated.RecordRequest;
 import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
@@ -34,22 +34,22 @@ public class GrpcLedgerClient implements LedgerClient {
     private final Duration confirmDeadline;
 
     @Override
-    public LedgerAnswer record(String transferId, LedgerRequest request) {
+    public LedgerResult record(String transferId, LedgerRequest request) {
         RecordRequest message = RequestMapper.toRecord(transferId, request);
         try {
-            return ResponseMapper.toAnswer(writer.record(message).getAnswer());
+            return ResponseMapper.toResult(writer.record(message).getAnswer());
         } catch (StatusRuntimeException failed) {
             log.atDebug().addKeyValue("transfer_id", transferId).setCause(failed).log(
                     "The ledger did not answer transfer {}: {}", transferId, failed.getStatus());
-            return new LedgerAnswer.NoAnswer(failed.getStatus().getCode().name());
+            return new LedgerResult.NoAnswer(failed.getStatus().getCode().name());
         }
     }
 
     @Override
-    public Map<String, LedgerAnswer> confirm(List<RequestToConfirm> requests) {
+    public Map<String, LedgerResult> confirm(List<RequestToConfirm> requests) {
         ConfirmRequest message = RequestMapper.toConfirm(requests);
         try {
-            return ResponseMapper.toAnswers(
+            return ResponseMapper.toResults(
                     requests,
                     writer.withDeadlineAfter(confirmDeadline.toMillis(), TimeUnit.MILLISECONDS).confirm(message));
         } catch (StatusRuntimeException failed) {

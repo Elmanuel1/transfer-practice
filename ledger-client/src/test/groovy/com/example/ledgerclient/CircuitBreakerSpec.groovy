@@ -6,7 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.*
 import com.example.ledgerclient.exception.LedgerReadFailedException
 import com.example.ledgerclient.exception.LedgerUnavailableException
-import com.example.ledgerclient.models.ledger.LedgerAnswer
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.ledgerclient.models.ledger.RequestToConfirm
 import com.example.transfers.clients.ServiceBreaker
@@ -27,9 +27,9 @@ class CircuitBreakerSpec extends Specification {
     // A little longer than the wait of the writer's breaker.
     static final int WAIT = 2100
     static final LedgerRequest BACK = new LedgerRequest.Return(false)
-    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
-    static final LedgerAnswer DOWN = new LedgerAnswer.NoAnswer('UNAVAILABLE')
-    static final LedgerAnswer NOT_CALLED = new LedgerAnswer.NoAnswer('BREAKER_OPEN')
+    static final LedgerResult RECORDED = new LedgerResult.Recorded()
+    static final LedgerResult DOWN = new LedgerResult.NoAnswer('UNAVAILABLE')
+    static final LedgerResult NOT_CALLED = new LedgerResult.NoAnswer('BREAKER_OPEN')
 
     @AutoCleanup
     FakeLedger instance = new FakeLedger()
@@ -225,8 +225,8 @@ class CircuitBreakerSpec extends Specification {
 
         where:
         outcome                 | reason                           | expected                                                            | result
-        Outcome.OUTCOME_REFUSED | Reason.REASON_INSUFFICIENT_FUNDS | new LedgerAnswer.Refused(LedgerAnswer.Reason.INSUFFICIENT_FUNDS) | 'refused'
-        Outcome.OUTCOME_ERROR   | Reason.REASON_INVALID_REQUEST    | new LedgerAnswer.Error('REASON_INVALID_REQUEST')                    | 'error'
+        Outcome.OUTCOME_REFUSED | Reason.REASON_INSUFFICIENT_FUNDS | new LedgerResult.Refused(LedgerResult.Reason.INSUFFICIENT_FUNDS) | 'refused'
+        Outcome.OUTCOME_ERROR   | Reason.REASON_INVALID_REQUEST    | new LedgerResult.Error('REASON_INVALID_REQUEST')                    | 'error'
     }
 
     def "an open breaker of #open leaves the others closed"() {
@@ -295,7 +295,7 @@ class CircuitBreakerSpec extends Specification {
         status << [Status.INVALID_ARGUMENT, Status.INTERNAL]
     }
 
-    private LedgerAnswer record() {
+    private LedgerResult record() {
         ledger.record('tr_1', BACK)
     }
 

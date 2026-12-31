@@ -1,7 +1,7 @@
 package com.example.transfers.services.waitingtransfer;
 
 import com.example.ledgerclient.exception.LedgerUnavailableException;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.models.transfer.LedgerRequest;
 import com.example.transfers.models.transfer.WaitingTransfer;
 import java.time.Instant;
@@ -21,7 +21,7 @@ public interface WaitingTransferService {
      *
      * @throws LedgerUnavailableException when the ledger does not answer
      */
-    Map<String, LedgerAnswer> confirm(List<WaitingTransfer> waiting, Instant closeBefore);
+    Map<String, LedgerResult> confirm(List<WaitingTransfer> waiting, Instant closeBefore);
 
     /** How many wait for this request since before the moment that counts for it. */
     int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore);

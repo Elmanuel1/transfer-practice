@@ -7,7 +7,7 @@ import com.example.ledger.exception.UnansweredException.UnansweredReason
 import com.example.ledger.generated.RecordRequest
 import com.example.ledger.generated.RecordResponse
 import com.example.ledger.generated.Send
-import com.example.ledger.models.ledger.LedgerAnswer
+import com.example.ledger.models.ledger.LedgerResult
 import com.example.ledger.models.ledger.RefusalReason
 import com.example.transfers.config.Metrics
 import io.grpc.Context
@@ -28,7 +28,7 @@ class ReplySpec extends Specification {
 
     def "a caller whose answer cannot be built gets a failed call, and does not wait"() {
         when:
-        reply.accept(new LedgerAnswer.Recorded(), null)
+        reply.accept(new LedgerResult.Recorded(), null)
 
         then:
         1 * response.onNext(_) >> { throw new OutOfMemoryError('on purpose') }
@@ -43,7 +43,7 @@ class ReplySpec extends Specification {
         response.onNext(_) >> { throw new IllegalStateException('on purpose') }
 
         when:
-        reply.accept(new LedgerAnswer.Recorded(), null)
+        reply.accept(new LedgerResult.Recorded(), null)
 
         then:
         log.all.count { it.formattedMessage.startsWith('Recorded SEND') } == 1
@@ -71,9 +71,9 @@ class ReplySpec extends Specification {
 
         where:
         answer                                                                                                     | outcome    | reason
-        new LedgerAnswer.Recorded()                                                                                | 'recorded' | 'none'
-        new LedgerAnswer.Refused(RefusalReason.INSUFFICIENT_FUNDS)                                                 | 'refused'  | 'insufficient_funds'
-        new LedgerAnswer.Wrong(new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.AMOUNT, 'x')) | 'error'    | 'invalid_request'
+        new LedgerResult.Recorded()                                                                                | 'recorded' | 'none'
+        new LedgerResult.Refused(RefusalReason.INSUFFICIENT_FUNDS)                                                 | 'refused'  | 'insufficient_funds'
+        new LedgerResult.WrongRequest(new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.AMOUNT, 'x')) | 'error'    | 'invalid_request'
     }
 
     def "a call without an answer is counted as #reason"() {
@@ -105,7 +105,7 @@ class ReplySpec extends Specification {
 
         where:
         answer                      | failure                                                                           | recorded
-        new LedgerAnswer.Recorded() | null                                                                              | 1
+        new LedgerResult.Recorded() | null                                                                              | 1
         null                        | new CompletionException(new UnansweredException(UnansweredReason.NOT_SAVED))       | 0
     }
 

@@ -1,14 +1,14 @@
 package com.example.ledger.models.ledger;
 
-/** What a caller asks the ledger about one request, and what the ledger may change to answer. */
-public sealed interface LedgerQuestion {
+/** Says what the ledger has to do with one request. */
+public sealed interface LedgerCommand {
 
     LedgerRequest request();
 
     void addTo(Batch batch);
 
     /** Records the request, unless it was recorded or refused before. */
-    record ToRecord(LedgerRequest request) implements LedgerQuestion {
+    record Record(LedgerRequest request) implements LedgerCommand {
 
         @Override
         public void addTo(Batch batch) {
@@ -17,7 +17,7 @@ public sealed interface LedgerQuestion {
     }
 
     /** Moves no money, and can close a missing pay or send, which is then refused for good, also when it still arrives. */
-    record ToConfirm(LedgerRequest request, boolean closeIfMissing) implements LedgerQuestion {
+    record Confirm(LedgerRequest request, boolean closeIfMissing) implements LedgerCommand {
 
         @Override
         public void addTo(Batch batch) {

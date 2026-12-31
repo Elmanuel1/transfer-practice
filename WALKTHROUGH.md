@@ -14,7 +14,7 @@ and `ExchangeRateJob` is in `exchange-rates`. `Currency` is in `ledger-model`, a
    `Counterparty.java` is one of our accounts or someone outside, which decides the route. `Price.java` and
    `Quote.java`: what it costs, and until when.
 3. `models/account/AccountRow.java`, `Account.java`: what we know of an account, and the same with its balances from the ledger.
-4. `ledger-client`: `LedgerClient.java` is all that the apps can ask the ledger, and `LedgerAnswer.java` all that it can answer.
+4. `ledger-client`: `LedgerClient.java` is all that the apps can ask the ledger, and `LedgerResult.java` all that it can answer.
    `clients/LedgerRequestMapper.java` in `core` says what a waiting transfer asks.
 5. `models/transfer/Transfer.java`: what all transfers share. `start` turns a quote into one, and picks the route.
    `CompletedTransfer.java` and `BankTransfer.java`: where it leads. One record per state, with only its legal moves.
@@ -183,7 +183,7 @@ first quote and returns it, without a new price. No lock is needed, because a qu
 
 **Where does a transaction start and end?**
 At each `database.inTransaction` block: two for `create` on `TransferService`, one for `sendScheduled` there, one for `cancel`, one for `carryOut`, which saves the answer of the ledger as the second one of `create` does,
-one for `saveAnswer`, with which the job of `scheduler` saves each answer, and one each for an answer of a proxy and for a return on `BankPaymentService`. An exception inside the block rolls everything back.
+one for `saveResult`, with which the job of `scheduler` saves each result, and one each for an answer of a proxy and for a return on `BankPaymentService`. An exception inside the block rolls everything back.
 
 **Why has saving a quote no transaction?**
 It is one insert, and one statement is already saved whole or not at all. A block is for several writes that belong

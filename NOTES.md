@@ -373,7 +373,7 @@ The settings are `bank-payment.*`.
 **Reasons**: `transfer-service/src/main/resources/iso20022/` has the ISO 20022 lists for rejections and returns, a code and its text per
 line. They are read once, at the start, and stay in memory. The table keeps only the code.
 
-**Transactions**: `sendScheduled`, `cancel`, `carryOut` and `saveAnswer` on `TransferService`, and `saveAnswer` and `saveReturn` on `BankPaymentService`, each
+**Transactions**: `sendScheduled`, `cancel`, `carryOut` and `saveResult` on `TransferService`, and `saveAnswer` and `saveReturn` on `BankPaymentService`, each
 open one with `database.inTransaction`. `create` opens two: one saves the transfer, and one saves the answer of the ledger. `sendScheduled` saves the price of the day together with what the transfer waits for. The exchange rate is read before a
 transaction opens, and neither the ledger nor a proxy is called inside one. Everything inside the block is saved together or
 not at all. The block receives a `DbTransaction`, and every method that locks or writes takes it as a parameter, so

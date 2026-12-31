@@ -3,7 +3,7 @@ package com.example.ledgerclient.clients;
 import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
@@ -14,7 +14,7 @@ import java.util.Map;
 public interface LedgerClient {
 
     /** Asks once, and never throws because the ledger is down. The same request again gets the first answer again. */
-    LedgerAnswer record(String transferId, LedgerRequest request);
+    LedgerResult record(String transferId, LedgerRequest request);
 
     /**
      * Asks what the ledger has for at most 100 requests, one for each transfer, and moves no money. Returns an answer for
@@ -22,7 +22,7 @@ public interface LedgerClient {
      *
      * @throws LedgerUnavailableException when the whole call gets no answer
      */
-    Map<String, LedgerAnswer> confirm(List<RequestToConfirm> requests);
+    Map<String, LedgerResult> confirm(List<RequestToConfirm> requests);
 
     /**
      * One for each currency of the account, without the posted amount.

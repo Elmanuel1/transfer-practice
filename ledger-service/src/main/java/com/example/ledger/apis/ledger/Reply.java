@@ -6,7 +6,7 @@ import com.example.ledger.exception.WrongRequestException;
 import com.example.ledger.generated.Answer;
 import com.example.ledger.generated.RecordRequest;
 import com.example.ledger.generated.RecordResponse;
-import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.LedgerResult;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import java.util.function.BiConsumer;
@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Slf4j
 @RequiredArgsConstructor
-final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwable> {
+final class Reply implements BiConsumer<@Nullable LedgerResult, @Nullable Throwable> {
 
     private final RecordRequest request;
     private final Context call;
@@ -28,41 +28,41 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
     private final LedgerMetrics metrics;
 
     @Override
-    public void accept(@Nullable LedgerAnswer answer, @Nullable Throwable failure) {
+    public void accept(@Nullable LedgerResult result, @Nullable Throwable failure) {
         // Asked first, because gRPC cancels the call also when its answer is sent.
         boolean callerGone = call.isCancelled();
         try {
-            if (answer != null) {
-                send(answer, callerGone);
+            if (result != null) {
+                send(result, callerGone);
                 return;
             }
             // The future wraps what a step of it threw.
             Throwable cause = failure == null ? null : failure.getCause();
             if (cause instanceof WrongRequestException wrong) {
-                send(new LedgerAnswer.Wrong(wrong), callerGone);
+                send(new LedgerResult.WrongRequest(wrong), callerGone);
                 return;
             }
             response.onError(cause);
             if (!(cause instanceof UnansweredException)) {
-                log.atError().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).setCause(failure).log("A call failed");
+                log.atError().addKeyValue(ResultLog.TRANSFER_ID, ResultLog.transferId(request)).setCause(failure).log("A call failed");
             }
-            log.atDebug().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).log("No answer for {}: {}", request.getRequestCase(), String.valueOf(cause));
+            log.atDebug().addKeyValue(ResultLog.TRANSFER_ID, ResultLog.transferId(request)).log("No answer for {}: {}", request.getRequestCase(), String.valueOf(cause));
             countUnanswered(cause instanceof UnansweredException unanswered ? unanswered.getReason() : UnansweredReason.FAILED, callerGone);
         } catch (RuntimeException | Error broken) {
             // The future of the call would keep this to itself, and the caller would wait until its deadline.
             try {
                 response.onError(new UnansweredException(UnansweredReason.FAILED));
             } finally {
-                log.atError().addKeyValue(AnswerLog.TRANSFER_ID, AnswerLog.transferId(request)).setCause(broken).log("An answer was not sent");
+                log.atError().addKeyValue(ResultLog.TRANSFER_ID, ResultLog.transferId(request)).setCause(broken).log("An answer was not sent");
                 countUnanswered(UnansweredReason.FAILED, callerGone);
             }
         }
     }
 
     // Counts after the caller has its answer, so that a failure in between is not counted twice.
-    private void send(LedgerAnswer ledgerAnswer, boolean callerGone) {
+    private void send(LedgerResult result, boolean callerGone) {
         try {
-            Answer answer = AnswerMapper.toAnswer(ledgerAnswer);
+            Answer answer = AnswerMapper.toAnswer(result);
             response.onNext(RecordResponse.newBuilder().setAnswer(answer).build());
             response.onCompleted();
             metrics.answered(LedgerMetrics.RECORD, request.getRequestCase(), answer);
@@ -71,7 +71,7 @@ final class Reply implements BiConsumer<@Nullable LedgerAnswer, @Nullable Throwa
             }
         } finally {
             // Also when the answer did not reach the caller, because the money has moved all the same.
-            AnswerLog.write(LedgerMetrics.RECORD, request, ledgerAnswer);
+            ResultLog.write(LedgerMetrics.RECORD, request, result);
         }
     }
 
