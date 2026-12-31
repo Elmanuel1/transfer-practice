@@ -3,15 +3,16 @@ package com.example.bankproxy.repositories.message;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.MessageRow;
 import com.example.bankproxy.models.message.MessageType;
-import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.database.StandbyWait;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -39,30 +40,6 @@ class MessageRepositoryImpl implements MessageRepository {
     }
 
     @Override
-    public long findNewestUnprocessed() {
-        return jdbc.sql("SELECT COALESCE(max(id), 0) AS id FROM bank_messages WHERE type IS NOT NULL AND processed_at IS NULL")
-                .query((row, rowNumber) -> row.getLong("id"))
-                .single();
-    }
-
-    // One that another instance is processing now is here too, so the later ones of its payment wait for it.
-    @Override
-    public List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit) {
-        return jdbc.sql(
-                        """
-                        SELECT id, payment_id FROM bank_messages
-                        WHERE type IS NOT NULL AND processed_at IS NULL AND id > :afterId AND id <= :newestId
-                        ORDER BY id
-                        LIMIT :limit
-                        """)
-                .param("afterId", afterId)
-                .param("newestId", newestId)
-                .param("limit", limit)
-                .query((row, rowNumber) -> new UnprocessedMessage(row.getLong("id"), new PaymentId(row.getString("payment_id"))))
-                .list();
-    }
-
-    @Override
     public Optional<Instant> findOldestUnprocessed() {
         return jdbc.sql("SELECT received_at FROM bank_messages WHERE type IS NOT NULL AND processed_at IS NULL ORDER BY id LIMIT 1")
                 .query(OffsetDateTime.class)
@@ -70,19 +47,31 @@ class MessageRepositoryImpl implements MessageRepository {
                 .map(OffsetDateTime::toInstant);
     }
 
+    // In the order in which findAllForUpdate locks the payments, so two transactions never wait for each other. The index needs
+    // the check for NULL. A type that only a newer version knows waits until that version runs again.
     @Override
-    public Optional<BankMessage> updateProcessedSkipLocked(DbTransaction tx, long id) {
+    public List<BankMessage> updateNextProcessedSkipLocked(DbTransaction tx, int limit) {
         return jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
-                            SELECT id FROM bank_messages WHERE id = :id AND processed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED)
-                        UPDATE bank_messages SET processed_at = CURRENT_TIMESTAMP FROM next WHERE bank_messages.id = next.id
-                        RETURNING message_id, payment_id, type, code, reason_code, amount, currency, cancellation_request_id
+                            SELECT id FROM bank_messages
+                            WHERE type IS NOT NULL AND processed_at IS NULL AND type = ANY (:types)
+                            ORDER BY id
+                            LIMIT :limit
+                            FOR NO KEY UPDATE SKIP LOCKED),
+                        processed AS (
+                            UPDATE bank_messages SET processed_at = CURRENT_TIMESTAMP FROM next WHERE bank_messages.id = next.id
+                            RETURNING bank_messages.*)
+                        SELECT message_id, payment_id, type, code, reason_code, amount, currency, cancellation_request_id
+                        FROM processed
+                        ORDER BY payment_id, id
                         """)
-                .param("id", id)
-                .query(MessageRow.class)
-                .optional()
-                .map(MessageRow::toMessage);
+                .param("types", Arrays.stream(MessageType.values()).map(Enum::name).toArray(String[]::new))
+                .param("limit", limit)
+                .query(DataClassRowMapper.newInstance(MessageRow.class))
+                .stream()
+                .map(MessageRow::toMessage)
+                .toList();
     }
 
     @Override
@@ -90,7 +79,7 @@ class MessageRepositoryImpl implements MessageRepository {
         return jdbc.sql(
                         """
                         SELECT code FROM bank_messages
-                        WHERE payment_id = :paymentId AND type = :type AND processed_at IS NOT NULL
+                        WHERE payment_id = :paymentId AND type = :type
                         ORDER BY id DESC
                         LIMIT 1
                         """)

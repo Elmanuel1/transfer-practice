@@ -1,8 +1,8 @@
 package com.example.bankproxy.services.message;
 
 import com.example.bankproxy.config.PaymentLog;
+import com.example.bankproxy.exception.MessageFailedException;
 import com.example.bankproxy.models.message.BankMessage;
-import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.repositories.message.MessageRepository;
 import com.example.bankproxy.services.payment.PaymentService;
@@ -34,35 +34,28 @@ class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public long findNewestUnprocessed() {
-        return messages.findNewestUnprocessed();
-    }
-
-    @Override
-    public List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit) {
-        return messages.findUnprocessed(afterId, newestId, limit);
-    }
-
-    @Override
     public Optional<Instant> findOldestUnprocessed() {
         return messages.findOldestUnprocessed();
     }
 
-    // The message counts as processed only together with what it changed. After a crash, it is processed again.
+    // The messages count as processed only together with what they changed. After a crash, they are processed again.
     @Override
-    public boolean process(long id) {
+    public int processNext(int limit) {
         return database.inTransaction((DbTransaction tx) -> {
-            Optional<BankMessage> next = messages.updateProcessedSkipLocked(tx, id);
-            if (next.isEmpty()) {
-                return false;
+            List<BankMessage> next = messages.updateNextProcessedSkipLocked(tx, limit);
+            for (BankMessage message : next) {
+                PaymentId paymentId = message.paymentId();
+                try {
+                    if (payments.apply(tx, message)) {
+                        // "Failed" gave no money back yet, because the bank did not confirm it. One of the two is wrong all the same.
+                        messages.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
+                                paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s too".formatted(code))));
+                    }
+                } catch (RuntimeException failed) {
+                    throw new MessageFailedException(message.id(), failed);
+                }
             }
-            PaymentId paymentId = next.get().paymentId();
-            if (payments.apply(tx, next.get())) {
-                // "Failed" gave no money back yet, because the bank did not confirm it. One of the two is wrong all the same.
-                messages.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
-                        paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s before".formatted(code))));
-            }
-            return true;
+            return next.size();
         });
     }
 }

@@ -17,11 +17,9 @@ class MessageController {
 
     private final BankMessageReader reader;
     private final MessageService messages;
-    private final MessageWorker worker;
 
     @PostMapping("/bank-messages")
     void receive(@RequestHeader HttpHeaders headers, InputStream body) throws IOException {
         messages.save(reader.read(headers, body));
-        worker.start();
     }
 }
