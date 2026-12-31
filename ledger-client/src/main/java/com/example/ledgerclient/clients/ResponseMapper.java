@@ -6,9 +6,9 @@ import com.example.ledger.generated.FindBalancesResponse;
 import com.example.ledger.generated.FindEntriesResponse;
 import com.example.ledger.generated.Outcome;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
+import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.ledgerclient.models.ledger.LedgerResult.Reason;
-import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.models.currency.Currency;
 import java.math.BigDecimal;
@@ -37,7 +37,7 @@ final class ResponseMapper {
         };
     }
 
-    /** Has an answer for each transfer that was asked for. */
+    /** Returns a result for each transfer that was asked for. */
     static Map<String, LedgerResult> toResults(List<RequestToConfirm> asked, ConfirmResponse response) {
         Map<String, LedgerResult> results = new HashMap<>();
         asked.forEach(request -> results.put(request.transferId(), new LedgerResult.NoAnswer("LEFT_OUT")));

@@ -6,8 +6,8 @@ import ch.qos.logback.core.read.ListAppender
 import com.example.ledger.generated.*
 import com.example.ledgerclient.exception.LedgerReadFailedException
 import com.example.ledgerclient.exception.LedgerUnavailableException
-import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.RequestToConfirm
 import com.example.transfers.clients.ServiceBreaker
 import com.google.common.base.Throwables

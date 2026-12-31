@@ -3,8 +3,8 @@ package com.example.ledgerclient
 import com.example.ledger.AppProcess
 import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.models.accountbalance.AccountBalance
-import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.Receiver
 import com.example.transfers.models.bank.Bank
 import spock.lang.AutoCleanup

@@ -36,7 +36,7 @@ public interface TransferService {
     Transfer cancel(String id, Instant now);
 
     /**
-     * Asks the ledger for what a transfer waits for, and returns the request that got its final answer. A first request
+     * Asks the ledger for what a transfer waits for, and returns the request that got its final result. A first request
      * younger than minAge is left to the call that made it, and one older than maxAge to {@link WaitingTransferService#confirm}.
      *
      * @throws LedgerDidNotAnswerException when the ledger has to be asked again
@@ -44,7 +44,7 @@ public interface TransferService {
     Optional<WaitingTransfer> carryOut(String id, Duration minAge, Duration maxAge, Instant now);
 
     /**
-     * Saves an answer of the ledger if the transfer still waits for the same request, and returns what the transfer became.
+     * Saves a result of the ledger if the transfer still waits for the same request, and returns what the transfer became.
      * One that the ledger does not have is saved again as it is, so that transfer-consumer gets a new message.
      */
     Optional<Transfer> saveResult(WaitingTransfer asked, LedgerResult result, Instant closeBefore, Instant now);

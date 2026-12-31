@@ -5,9 +5,9 @@ import com.example.ledger.config.WriterTimeoutProperties
 import com.example.ledger.database.WriterConnection
 import com.example.ledger.database.WriterLock
 import com.example.ledger.models.accountbalance.BalanceCache
-import com.example.ledger.models.ledger.LedgerResult
 import com.example.ledger.models.ledger.LedgerCommand
 import com.example.ledger.models.ledger.LedgerRequest
+import com.example.ledger.models.ledger.LedgerResult
 import com.example.ledger.services.accountbalance.AccountBalanceService
 import com.example.ledger.services.ledger.LedgerService
 import com.example.transfers.database.StandbyWait

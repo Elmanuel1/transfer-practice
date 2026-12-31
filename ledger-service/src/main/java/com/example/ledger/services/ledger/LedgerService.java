@@ -1,8 +1,8 @@
 package com.example.ledger.services.ledger;
 
 import com.example.ledger.database.WriterLock;
-import com.example.ledger.models.ledger.LedgerResult;
 import com.example.ledger.models.ledger.LedgerCommand;
+import com.example.ledger.models.ledger.LedgerResult;
 import java.util.List;
 
 public interface LedgerService {

@@ -1,8 +1,8 @@
 package com.example.ledgerclient
 
 import com.example.ledger.SilentNetwork
-import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions

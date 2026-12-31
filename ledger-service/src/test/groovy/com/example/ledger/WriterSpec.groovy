@@ -43,7 +43,7 @@ class WriterSpec extends LedgerSpecification {
         @Bean
         @Primary
         LedgerService brokenLedger() {
-            { lock, questions -> throw new OutOfMemoryError('on purpose') } as LedgerService
+            { lock, commands -> throw new OutOfMemoryError('on purpose') } as LedgerService
         }
     }
 

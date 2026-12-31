@@ -23,7 +23,7 @@ final class ConfirmReply implements BiConsumer<@Nullable Void, @Nullable Throwab
 
     record Asked(RecordRequest request, CompletableFuture<LedgerResult> future) {
 
-        /** Returns an answer also for a request that got none from the ledger. */
+        /** Returns a result also for a request that got none from the ledger. */
         LedgerResult result() {
             return future.handle((result, failure) -> {
                         if (failure == null) {
