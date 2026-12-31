@@ -4,7 +4,7 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A decision that is saved, for the log.
+ * Tells the log which decision is saved.
  *
  * @param overdueSince since when the payment had no result, when it passed a limit just now
  */
