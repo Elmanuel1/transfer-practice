@@ -8,7 +8,7 @@ public enum PaymentStatus {
     IN_PROGRESS,
     PAID,
     FAILED,
-    /** Means the same as FAILED. Only rows of an older version have it, and nothing writes it. */
+    /** Means FAILED in the rows of an older version. */
     NOT_PAID,
     CANCELLED
 }
