@@ -9,6 +9,7 @@ import io.grpc.ManagedChannelBuilder
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.grpc.server.lifecycle.GrpcServerLifecycle
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.ConcurrentHashMap
@@ -62,7 +63,7 @@ class ProxyApp implements AutoCloseable {
             assert RUNNING.every { app ->
                 def calls = app.context.environment.getRequiredProperty('bank-proxy.open-calls', Integer)
                 [app.worker().creditTransfers, app.worker().followUpRequests].every { it.freeCalls.availablePermits() == calls }
-                        && app.messageWorker().executor.with { it.activeCount == 0 && it.queue.empty }
+                        && app.context.getBean(ThreadPoolTaskScheduler).activeCount == 0
             }
         }
     }
@@ -70,10 +71,6 @@ class ProxyApp implements AutoCloseable {
     /** Shows which work is open, which nothing outside the app can tell. */
     Object worker() {
         context.getBean('paymentWorker')
-    }
-
-    Object messageWorker() {
-        context.getBean('messageWorker')
     }
 
     @Override

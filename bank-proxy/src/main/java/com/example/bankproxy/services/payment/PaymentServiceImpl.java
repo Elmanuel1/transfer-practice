@@ -101,7 +101,7 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public List<SavedSend> saveNextSends(int limit) {
         return bank.takeWork(limit, permitted -> database
-                .commitAll(tx -> payments.updateNextToSendSkipLocked(tx, permitted, policy.notFoundCountsAfter(), claimFor))
+                .commitAll(tx -> payments.claimPaymentsToSend(tx, permitted, policy.notFoundCountsAfter(), claimFor))
                 .stream()
                 .map(SavedSend::new)
                 .toList());
@@ -126,7 +126,7 @@ class PaymentServiceImpl implements PaymentService {
     public List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit) {
         return bank.takeWork(
                 limit,
-                permitted -> database.inTransaction((DbTransaction tx) -> payments.updateNextToFollowUpSkipLocked(tx, permitted, claimFor)));
+                permitted -> database.inTransaction((DbTransaction tx) -> payments.claimPaymentsToFollowUp(tx, permitted, claimFor)));
     }
 
     @Override

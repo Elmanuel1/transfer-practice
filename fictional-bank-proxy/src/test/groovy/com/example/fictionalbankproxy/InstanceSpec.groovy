@@ -6,6 +6,7 @@ import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusReply
 import com.example.bankproxy.repositories.payment.PaymentRepository
+import com.example.bankproxy.services.message.MessageService
 import com.example.bankproxy.services.payment.PaymentService
 import com.example.fictionalbank.FictionalBank
 import com.example.transfers.database.Database
@@ -297,6 +298,68 @@ class InstanceSpec extends FictionalBankSpecification {
         oldFirst << [true, false]
     }
 
+    def "a batch locks its payments in the order of their ids, and another instance skips its messages"() {
+        given: "an instance that looks for messages only once, when it starts"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.poll-every': '1h'])
+        ProxyApp.awaitIdle()
+        def messages = app.context.getBean(MessageService)
+        def (first, second, third) = ['a', 'b', 'c'].collect { it + UUID.randomUUID().toString().substring(1) }
+        [first, second, third].each { saveUnsent(it) }
+        paidMessages(second, 1)
+        paidMessages(first, 1)
+
+        when: "a batch waits for the first payment, although its message came last"
+        def batch
+        def meanwhile = whileLocked("SELECT 1 FROM payments WHERE id = '$first' FOR UPDATE") {
+            batch = CompletableFuture.supplyAsync { messages.processNext(50) }
+            soon.eventually { assert jdbc.sql('SELECT count(*) FROM pg_locks WHERE NOT granted').query(Integer).single() == 1 }
+            paidMessages(third, 1)
+            [jdbc.sql('SELECT id FROM payments WHERE id = ? FOR UPDATE NOWAIT').param(second).query(String).single(),
+             CompletableFuture.supplyAsync { messages.processNext(50) }.get(5, TimeUnit.SECONDS), unprocessed(third)]
+        }
+
+        then:
+        meanwhile == [second, 1, 0]
+        batch.get(5, TimeUnit.SECONDS) == 2
+
+        cleanup:
+        app?.close()
+    }
+
+    def "a full batch of messages is followed by the next one at once"() {
+        given:
+        saveUnsent()
+        paidMessages(id, 120)
+
+        when: "an instance that looks for messages only once, when it starts"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.poll-every': '1h'])
+
+        then:
+        soon.eventually { assert unprocessed(id) == 0 }
+
+        cleanup:
+        app?.close()
+    }
+
+    def "an instance that stops begins no other batch"() {
+        given:
+        saveUnsent()
+        paidMessages(id, 100_000)
+
+        def app = new ProxyApp(bank.url())
+
+        when:
+        def start = System.nanoTime()
+        app.close()
+
+        then: "it does not go on until the limit of 15 seconds"
+        TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start) < 10
+        unprocessed(id) > 0
+
+        cleanup:
+        jdbc.sql('DELETE FROM bank_messages WHERE payment_id = ?').param(id).update()
+    }
+
     def "an answer that contradicts the result of another one in the same batch is saved, and a person is called"() {
         given: "an instance that calls no bank by itself"
         def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
@@ -499,5 +562,15 @@ class InstanceSpec extends FictionalBankSpecification {
 
     private int open(List<String> ids) {
         jdbc.sql('SELECT count(*) FROM payments WHERE id IN (:ids) AND claimed_until IS NOT NULL').param('ids', ids).query(Integer).single()
+    }
+
+    private void paidMessages(String paymentId, int count) {
+        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                    SELECT :id || number, :id, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD' FROM generate_series(1, :count) number""")
+                .param('id', paymentId).param('count', count).update()
+    }
+
+    private int unprocessed(String paymentId) {
+        jdbc.sql('SELECT count(*) FROM bank_messages WHERE payment_id = ? AND processed_at IS NULL').param(paymentId).query(Integer).single()
     }
 }

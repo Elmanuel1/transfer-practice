@@ -8,15 +8,11 @@ import com.example.bank.generated.Money
 import com.example.bank.generated.RequestCancellationRequest
 import com.example.bank.generated.Return
 import com.example.fictionalbank.FictionalBank
-import com.example.bankproxy.BankDatabase
 import com.example.bankproxy.services.message.MessageService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.micrometer.core.instrument.MeterRegistry
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.transaction.support.TransactionTemplate
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -84,10 +80,10 @@ class MessageSpec extends FictionalBankSpecification {
 
         then:
         row().status == 'PAID'
-        errors() == ["Payment $id is PAID, and the bank reported RJCT before".toString()]
+        errors() == ["Payment $id is PAID, and the bank reported RJCT too".toString()]
     }
 
-    def "a person is told once when 'failed' is saved already and comes after 'paid'"() {
+    def "messages of one payment in one batch are processed in their order, and a person is told of both that disagree"() {
         given:
         inProgress()
 
@@ -98,7 +94,7 @@ class MessageSpec extends FictionalBankSpecification {
         then:
         soon.eventually { assert messages()*.processed_at.every() }
         row().status == 'PAID'
-        errors() == ["Payment $id is PAID, and the bank reports RJCT".toString()]
+        errors() == ["Payment $id is PAID, and the bank reported RJCT too".toString(), "Payment $id is PAID, and the bank reports RJCT".toString()]
     }
 
     def "nobody is told when the money comes back after 'failed'"() {
@@ -200,65 +196,7 @@ class MessageSpec extends FictionalBankSpecification {
         soon.eventually { assert row().status == 'PAID' }
     }
 
-    def "the messages of one payment keep their order, and a later one waits while an earlier one fails"() {
-        given:
-        inProgress()
-        jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
-                    VALUES (?, ?, 'ACSC', 'OF_A_NEWER_VERSION', 10.50, 'USD')""").params(id, id).update()
-
-        when: "the worker has looked at both twice"
-        send(message('RETURN', 'RTND'))
-        def before = failures()
-        soon.eventually { assert failures() >= before + 2 }
-
-        then:
-        messages()*.processed_at == [null, null]
-        row().status == 'IN_PROGRESS'
-
-        when:
-        jdbc.sql("UPDATE bank_messages SET type = 'PAYMENT_PAID' WHERE message_id = ?").param(id).update()
-
-        then:
-        soon.eventually { assert messages()*.processed_at.every() }
-        messages()[0].processed_at.before(messages()[1].processed_at)
-        returns().size() == 1
-        errors().empty
-    }
-
-    def "a message that is saved late, when the worker has gone past it, still comes before the next one of its payment"() {
-        given:
-        def other = UUID.randomUUID().toString()
-        [id, other].each {
-            bank.onSend(it, takes('PDNG'))
-            app.calls.send(payment(it))
-        }
-        soon.eventually { assert [id, other].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
-        def late = BankDatabase.dataSource().connection
-        late.autoCommit = false
-        def insert = """INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
-                        SELECT type || payment_id, payment_id, 'ACSC', type, 10.50, 'USD'
-                        FROM (VALUES ('%s', '%s'), ('%s', '%s')) message (payment_id, type) WHERE type <> ''"""
-
-        when: "the worker waits for the other payment, after it has read past the id of the late message"
-        late.createStatement().execute(insert.formatted(id, 'PAYMENT_PAID', id, ''))
-        whileLocked("SELECT 1 FROM payments WHERE id = '$other' FOR UPDATE") {
-            jdbc.sql(insert.formatted(other, 'PAYMENT_PAID', other, 'MONEY_RETURNED')).update()
-            soon.eventually { assert jdbc.sql('SELECT count(*) FROM pg_locks WHERE NOT granted').query(Integer).single() > 0 }
-            late.commit()
-            jdbc.sql(insert.formatted(id, 'MONEY_RETURNED', id, '')).update()
-        }
-
-        then:
-        soon.eventually { assert messages()*.processed_at.every() }
-        messages()*.type == ['PAYMENT_PAID', 'MONEY_RETURNED']
-        messages()[0].processed_at.before(messages()[1].processed_at)
-        errors().empty
-
-        cleanup:
-        late?.close()
-    }
-
-    def "more messages that fail than fit in a batch hold up no other payment, and the log and a metric tell of them"() {
+    def "messages that only a newer version knows hold up no other payment, and a metric tells of them"() {
         given:
         inProgress()
         def size = app.context.environment.getRequiredProperty('bank-proxy.batch-size', Integer) + 1
@@ -268,29 +206,40 @@ class MessageSpec extends FictionalBankSpecification {
         expect:
         report(status('ACSC')) == 200
         row().status == 'PAID'
-        soon.eventually { assert failures() >= size }
+        jdbc.sql("SELECT count(*) FROM bank_messages WHERE type = 'OF_A_NEWER_VERSION' AND processed_at IS NULL").query(Integer).single() == size
         app.context.getBean(MeterRegistry).get('bank.messages.oldest.age').meter().measure().first().value > 0
 
         cleanup:
         jdbc.sql("DELETE FROM bank_messages WHERE type = 'OF_A_NEWER_VERSION'").update()
     }
 
-    def "a message counts as processed only together with what it changes"() {
-        given:
-        inProgress()
+    def "a batch counts as processed only together with everything that it changes"() {
+        given: "a payment that comes before the other one in a batch"
+        def earlier = "0000${id.substring(4)}".toString()
+        [earlier, id].each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert [earlier, id].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+        def processed = { jdbc.sql('SELECT processed_at IS NOT NULL FROM bank_messages WHERE payment_id IN (?, ?)').params(earlier, id).query(Boolean).list() }
 
-        when: "the payment can change, and the return cannot be saved"
+        when: "the first two messages can be processed, and the return of the third cannot be saved"
         def meanwhile = whileLocked('LOCK TABLE returns IN SHARE MODE') {
-            send(message('RETURN', 'RTND'))
-            soon.eventually { assert failures() == 1 }
-            [row().status, messages()*.processed_at]
+            jdbc.sql("""INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                        VALUES (:earlier || 1, :earlier, 'ACSC', 'PAYMENT_PAID', 10.50, 'USD'), (:earlier || 2, :earlier, 'RJCT', 'PAYMENT_FAILED', 10.50, 'USD'),
+                            (:id, :id, 'RTND', 'MONEY_RETURNED', 10.50, 'USD')""").param('earlier', earlier).param('id', id).update()
+            soon.eventually { assert failures().contains("Could not process message $id of the bank".toString()) }
+            [row(earlier).status, row().status, processed(), errors()]
         }
 
-        then:
-        meanwhile == ['IN_PROGRESS', [null]]
-        soon.eventually { assert messages()*.processed_at.every() }
+        then: "nobody was told of a change that was undone"
+        meanwhile == ['IN_PROGRESS', 'IN_PROGRESS', [false] * 3, []]
+
+        and:
+        soon.eventually { assert processed() == [true] * 3 }
+        row(earlier).status == 'PAID'
         returns().size() == 1
-        errors().empty
+        errors() == ["Payment $earlier is PAID, and the bank reported RJCT too".toString(), "Payment $earlier is PAID, and the bank reports RJCT".toString()]
     }
 
     def "two instances share the messages, and none is processed twice"() {
@@ -354,7 +303,8 @@ class MessageSpec extends FictionalBankSpecification {
         jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code) VALUES (?, ?, 'ACSC'), (NULL, ?, 'ACSC')").params(id, id, id).update()
 
         then:
-        app.context.getBean(MessageService).findUnprocessed(0, Long.MAX_VALUE, 100).empty
+        app.context.getBean(MessageService).processNext(100) == 0
+        messages()*.processed_at == [null, null]
         row().status == 'IN_PROGRESS'
     }
 
@@ -751,8 +701,9 @@ class MessageSpec extends FictionalBankSpecification {
         FictionalBank.report(app.messagePort(), message)
     }
 
-    private int failures() {
-        new ArrayList<>(log.list)*.formattedMessage.count { it ==~ /Could not process message \d+ of the bank. It is tried again/ }
+    /** What stopped the worker, each time that it tried. */
+    private List<String> failures() {
+        new ArrayList<>(log.list).findAll { it.formattedMessage.startsWith('Could not process the messages of the bank') }*.throwableProxy*.message
     }
 
     /** Returns what the bank gets, once a message that was saved is processed too. */
@@ -762,14 +713,6 @@ class MessageSpec extends FictionalBankSpecification {
             assert jdbc.sql('SELECT count(*) FROM bank_messages WHERE message_id = ? AND processed_at IS NULL').param(message.messageId).query(Integer).single() == 0
         }
         answer
-    }
-
-    private static <T> T whileLocked(String lock, Closure<T> work) {
-        def database = BankDatabase.dataSource()
-        new TransactionTemplate(new DataSourceTransactionManager(database)).execute {
-            new JdbcTemplate(database).execute(lock)
-            work()
-        }
     }
 
     private Map status(String code, Map more = [:]) {

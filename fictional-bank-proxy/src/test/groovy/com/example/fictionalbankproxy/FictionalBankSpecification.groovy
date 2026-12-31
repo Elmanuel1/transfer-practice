@@ -13,7 +13,10 @@ import com.example.bank.generated.Sender
 import com.example.bankproxy.BankDatabase
 import com.example.fictionalbank.FictionalBank
 import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -108,6 +111,14 @@ abstract class FictionalBankSpecification extends Specification {
             assert bank.sends(id).size() == sends
             assert bank.statusRequests(id).size() == statusRequests
             assert row().claimed_until == null
+        }
+    }
+
+    static <T> T whileLocked(String lock, Closure<T> work) {
+        def database = BankDatabase.dataSource()
+        new TransactionTemplate(new DataSourceTransactionManager(database)).execute {
+            new JdbcTemplate(database).execute(lock)
+            work()
         }
     }
 

@@ -24,7 +24,7 @@ import static com.example.transfers.architecture.ArchitectureRuleSupport.*
 // The package layout is <base>.<layer>.<entity>. Shared code lives in <base>.exception, config, database or clients.
 class ArchitectureRulesSpec extends Specification {
 
-    static final String CRUD_VERBS = '(find|insert|update|upsert|save|delete|count)([A-Z0-9].*)?'
+    static final String CRUD_VERBS = '(find|insert|update|upsert|save|delete|count|claim)([A-Z0-9].*)?'
 
     // Quotes and exchange rates move no money: one insert, and nothing else to save together with it.
     static final String WRITES_ALONE = /.*\.(QuoteRepository(Impl)?\.insert|ExchangeRateRepository(Impl)?\.insertAll)\(.*/
@@ -91,7 +91,7 @@ class ArchitectureRulesSpec extends Specification {
             methods().that().areDeclaredInClassesThat(REPOSITORY).and().arePublic()
                     .and().doNotHaveModifier(JavaModifier.SYNTHETIC).and().doNotHaveModifier(JavaModifier.BRIDGE)
                     .should().haveNameMatching(CRUD_VERBS)
-                    .as('Public repository methods are named find/insert/update/upsert/save/delete/count'),
+                    .as('Public repository methods are named find/insert/update/upsert/save/delete/count/claim'),
 
             classes().that(REPOSITORY).should(notDependOnServicesOrRepositoriesElsewhere())
                     .as('Repositories do not depend on services, or on repositories of another folder'),
@@ -142,7 +142,7 @@ class ArchitectureRulesSpec extends Specification {
                     .as('Services do not build or set jOOQ records; mappers do'),
 
             methods().that().areDeclaredInClassesThat(REPOSITORY).and().arePublic()
-                    .and().haveNameMatching('(insert|update|upsert|save|delete).*|.*(ForUpdate|SkipLocked)')
+                    .and().haveNameMatching('(insert|update|upsert|save|delete|claim).*|.*(ForUpdate|SkipLocked)')
                     .and().haveFullNameNotMatching(WRITES_ALONE)
                     .should(takeAnOpenTransaction())
                     .as('A repository method that locks or writes takes the open DbTransaction, except the inserts of a quote and of exchange rates'),
