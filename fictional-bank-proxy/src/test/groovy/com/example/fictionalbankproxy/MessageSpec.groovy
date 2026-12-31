@@ -8,15 +8,11 @@ import com.example.bank.generated.Money
 import com.example.bank.generated.RequestCancellationRequest
 import com.example.bank.generated.Return
 import com.example.fictionalbank.FictionalBank
-import com.example.bankproxy.BankDatabase
 import com.example.bankproxy.services.message.MessageService
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.micrometer.core.instrument.MeterRegistry
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
-import org.springframework.transaction.support.TransactionTemplate
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -706,14 +702,6 @@ class MessageSpec extends FictionalBankSpecification {
             assert jdbc.sql('SELECT count(*) FROM bank_messages WHERE message_id = ? AND processed_at IS NULL').param(message.messageId).query(Integer).single() == 0
         }
         answer
-    }
-
-    private static <T> T whileLocked(String lock, Closure<T> work) {
-        def database = BankDatabase.dataSource()
-        new TransactionTemplate(new DataSourceTransactionManager(database)).execute {
-            new JdbcTemplate(database).execute(lock)
-            work()
-        }
     }
 
     private Map status(String code, Map more = [:]) {

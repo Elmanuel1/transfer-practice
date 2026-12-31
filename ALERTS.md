@@ -175,8 +175,8 @@ The money of the customer comes back only when the bank or its proxy says that n
 
 3. Search the log of the proxy for each id, as `transfer_id`. Then ask the bank what became of it. Never send it again by hand, and never change the row.
 4. When `bank.answers.rejected` grew, the `ERROR` in the log says what the bank said and what we have. The payment keeps the result that is saved. Ask the bank which of the two is right.
-5. When `bank.messages.oldest.age` is high, the proxy saved a message and cannot process it. The bank does not send it again. Search the log for `Could not process the messages of the bank`: its error names the `message_id` of the row in `bank_messages`. The messages picked with it wait too, because they are saved together.
-   The proxy tries again by itself. A message that a newer version of the proxy saved waits until that version runs again.
+5. When `bank.messages.oldest.age` is high, the proxy saved a message and cannot process it. The bank does not send it again. Search the log for `Could not process the messages of the bank`: its error names the `message_id` of the row in `bank_messages`. All later messages of that bank wait behind it, also those about returned money. Fix the cause, and the proxy goes on by itself.
+   Until then it tries again every second. A message that a newer version of the proxy saved waits until that version runs again.
 
 ## What no alert sees
 

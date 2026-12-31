@@ -4,6 +4,8 @@ import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.services.message.MessageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +17,7 @@ class MessageWorker {
 
     private final MessageService messages;
     private final BankProxyProperties properties;
+    private volatile boolean isStopping;
 
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")
     void processMessages() {
@@ -22,9 +25,14 @@ class MessageWorker {
             int processed;
             do {
                 processed = messages.processNext(properties.batchSize());
-            } while (processed == properties.batchSize());
+            } while (processed == properties.batchSize() && !isStopping);
         } catch (RuntimeException failed) {
             log.warn("Could not process the messages of the bank. They are tried again", failed);
         }
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    void stop() {
+        isStopping = true;
     }
 }
