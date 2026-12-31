@@ -95,11 +95,11 @@ public sealed interface Payment {
 
         /** The status decides about the money, so the bank is asked for it at once. */
         public Decision decide(CancellationReply reply, Instant now) {
-            if (cancellation == null || !(reply instanceof CancellationReply.Answered(CancellationAnswer answer))) {
+            if (cancellation == null || !(reply instanceof CancellationReply.Received(BankCancellationStatus bankStatus))) {
                 return new Decision.AskAgain(with(NextCall.findStatus(now)));
             }
             return new Decision.AskAgain(
-                    new InProgress(order, count, cancellation.answered(answer, now), NextCall.findStatus(now)));
+                    new InProgress(order, count, cancellation.withBankStatus(bankStatus, now), NextCall.findStatus(now)));
         }
 
         @Override

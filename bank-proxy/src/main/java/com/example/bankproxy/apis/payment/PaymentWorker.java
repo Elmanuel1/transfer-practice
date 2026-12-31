@@ -2,7 +2,7 @@ package com.example.bankproxy.apis.payment;
 
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.config.BankProxyProperties;
-import com.example.bankproxy.models.payment.BankReply;
+import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.services.payment.PaymentService;
@@ -22,7 +22,7 @@ class PaymentWorker implements DisposableBean {
     private final DueWork<ClaimedPayment<Payment.Open>> followUpRequests;
     private final PaymentService payments;
     private final BankProxyProperties properties;
-    private final GroupCommit<BankReply, Optional<SavedSend>> replies;
+    private final GroupCommit<CompletedRequest, Optional<SavedSend>> replies;
 
     PaymentWorker(PaymentService payments, BankProxyProperties properties) {
         this.payments = payments;
@@ -46,8 +46,8 @@ class PaymentWorker implements DisposableBean {
         }
     }
 
-    private void save(BankReply reply) {
-        replies.save(reply).ifPresent(again -> replies.save(payments.send(again)));
+    private void save(CompletedRequest completed) {
+        replies.save(completed).ifPresent(again -> replies.save(payments.send(again)));
     }
 
     void startCreditTransfers() {

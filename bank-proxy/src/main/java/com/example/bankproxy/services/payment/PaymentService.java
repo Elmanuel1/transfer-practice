@@ -2,7 +2,7 @@ package com.example.bankproxy.services.payment;
 
 import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.models.message.BankMessage;
-import com.example.bankproxy.models.payment.BankReply;
+import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
@@ -33,16 +33,16 @@ public interface PaymentService {
     Optional<Instant> findOldestOpen();
 
     /** Gives the payment to the bank, and returns its reply. */
-    BankReply send(SavedSend send);
+    CompletedRequest send(SavedSend send);
 
     /** Takes payments that are due for a follow-up request: for their status, or for a cancellation. */
     List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit);
 
     /** Sends the bank a request for the status, or for a cancellation, and returns its reply. */
-    BankReply sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed);
+    CompletedRequest sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed);
 
     /** Saves the replies together, and returns for each the send that has to be made at once, if there is one. */
-    List<Optional<SavedSend>> saveReplies(List<BankReply> replies);
+    List<Optional<SavedSend>> saveReplies(List<CompletedRequest> replies);
 
     /**
      * Stops a payment that was not sent, also when it comes later. For one that was sent, only a customer's request makes the bank

@@ -6,7 +6,7 @@ import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.Reaction;
-import com.example.bankproxy.models.payment.BankReply;
+import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
@@ -130,40 +130,40 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public BankReply send(SavedSend send) {
-        return new BankReply.ToCreditTransfer(send.claimed(), bank.send(send));
+    public CompletedRequest send(SavedSend send) {
+        return new CompletedRequest.CreditTransfer(send.claimed(), bank.send(send));
     }
 
     @Override
-    public BankReply sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed) {
+    public CompletedRequest sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed) {
         Payment.Open payment = claimed.payment();
         CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
         if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
             paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
-            return new BankReply.ToCancellationRequest(claimed, message, bank.requestCancellation(payment.order(), message));
+            return new CompletedRequest.Cancellation(claimed, message, bank.requestCancellation(payment.order(), message));
         }
-        return new BankReply.ToStatusRequest(claimed, bank.findStatus(payment.order()));
+        return new CompletedRequest.StatusRequest(claimed, bank.findStatus(payment.order()));
     }
 
     @Override
-    public List<Optional<SavedSend>> saveReplies(List<BankReply> replies) {
+    public List<Optional<SavedSend>> saveReplies(List<CompletedRequest> replies) {
         List<Optional<Committed<ClaimedPayment<Payment.InProgress>>>> sendAgain = database.commitEach(tx -> {
             Map<PaymentId, LockedPayment<Payment>> payment = payments
-                    .findAllForUpdate(tx, replies.stream().map(reply -> reply.claimed().id()).toList())
+                    .findAllForUpdate(tx, replies.stream().map(completed -> completed.claimed().id()).toList())
                     .stream()
                     .collect(Collectors.toMap(locked -> locked.payment().order().id(), Function.identity()));
             List<Change> changes = new ArrayList<>();
             List<Optional<ClaimedPayment<Payment.InProgress>>> nextSends = new ArrayList<>();
-            for (BankReply reply : replies) {
-                PaymentId id = reply.claimed().id();
+            for (CompletedRequest completed : replies) {
+                PaymentId id = completed.claimed().id();
                 LockedPayment<Payment> locked = Objects.requireNonNull(payment.get(id));
-                String said = reply.contradiction(locked.payment());
+                String said = completed.contradiction(locked.payment());
                 if (said != null) {
                     payments.insertMessage(tx, null, id, said);
                     tx.afterCommit(() -> paymentLog.rejectReport(id, "is %s, and the bank says %s".formatted(locked.payment().status(), said)));
                 }
                 // As long as the claim is ours, nobody else has saved a reply. A customer can have asked for a cancellation.
-                Decision decision = locked.decide(reply, policy);
+                Decision decision = locked.decide(completed, policy);
                 if (decision == null) {
                     nextSends.add(Optional.empty());
                     continue;

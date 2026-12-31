@@ -1,6 +1,6 @@
 package com.example.bankproxy.repositories.payment;
 
-import com.example.bankproxy.models.payment.BankReply;
+import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.Payment;
@@ -102,9 +102,9 @@ public interface PaymentRepository {
         }
 
         /** Null once somebody else took the payment after this claim ran out, or gave it a result. */
-        public @Nullable Decision decide(BankReply reply, RetryPolicy policy) {
-            return reply.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
-                    ? reply.decide(open, now, policy)
+        public @Nullable Decision decide(CompletedRequest completed, RetryPolicy policy) {
+            return completed.claimed().claimedUntil().equals(claimedUntil) && payment instanceof Payment.Open open
+                    ? completed.decide(open, now, policy)
                     : null;
         }
     }

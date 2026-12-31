@@ -1,9 +1,15 @@
 package com.example.bankproxy.exception;
 
-/** The bank signed a message that we cannot read. The content is left out, because it can have a name or an account number. */
+/** Says that the bank signed a message that we cannot read, and its cause can quote that message. */
 public class InvalidMessageException extends RuntimeException {
 
+    private static final String MESSAGE = "The message of the bank cannot be read, or has no id, payment or code";
+
     public InvalidMessageException() {
-        super("The message of the bank cannot be read, or has no id, payment or code");
+        super(MESSAGE);
+    }
+
+    public InvalidMessageException(RuntimeException cause) {
+        super(MESSAGE, cause);
     }
 }

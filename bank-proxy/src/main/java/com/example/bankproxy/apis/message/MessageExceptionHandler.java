@@ -26,11 +26,11 @@ class MessageExceptionHandler {
         log.warn("Refused a message: {}", wrong.getMessage());
     }
 
-    // The bank signed it, so a person has to look.
+    // The bank signed it, so a person has to look. The error can quote the message, and the log has all of it on purpose.
     @ExceptionHandler
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     void invalid(InvalidMessageException wrong) {
-        log.error("Refused a message: {}", wrong.getMessage());
+        log.error("Refused a message", wrong);
     }
 
     // Mostly the database. The bank sends the message again.

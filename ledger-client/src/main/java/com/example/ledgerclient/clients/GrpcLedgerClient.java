@@ -39,7 +39,7 @@ public class GrpcLedgerClient implements LedgerClient {
         try {
             return ResponseMapper.toAnswer(writer.record(message).getAnswer());
         } catch (StatusRuntimeException failed) {
-            log.atDebug().addKeyValue("transfer_id", transferId).log(
+            log.atDebug().addKeyValue("transfer_id", transferId).setCause(failed).log(
                     "The ledger did not answer transfer {}: {}", transferId, failed.getStatus());
             return new LedgerAnswer.NoAnswer(failed.getStatus().getCode().name());
         }

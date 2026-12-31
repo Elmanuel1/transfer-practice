@@ -62,29 +62,29 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
     }
 
     CancellationRequest accept(Instant now) {
-        return state instanceof Accepted ? this : with(new Accepted(state.message(), state.answer(), now));
+        return state instanceof Accepted ? this : with(new Accepted(state.message(), state.bankStatus(), now));
     }
 
     CancellationRequest reject(Instant now) {
-        return state instanceof Rejected ? this : with(new Rejected(state.message(), state.answer(), now));
+        return state instanceof Rejected ? this : with(new Rejected(state.message(), state.bankStatus(), now));
     }
 
     /** The first answer counts, except that "not decided yet" can be followed by a decision. */
-    CancellationRequest answered(CancellationAnswer answer, Instant now) {
+    CancellationRequest withBankStatus(BankCancellationStatus bankStatus, Instant now) {
         return switch (state) {
-            case Sent(CancellationMessage message) -> with(decided(message, answer, now));
-            case Undecided(CancellationMessage message, var _) -> with(decided(message, answer, now));
+            case Sent(CancellationMessage message) -> with(decided(message, bankStatus, now));
+            case Undecided(CancellationMessage message, var _) -> with(decided(message, bankStatus, now));
             case Unsent _, NeverArrived _, Accepted _, Rejected _ -> this;
         };
     }
 
     /** "Not decided yet" can come late, and contradicts nothing. There is a second message only when the first was never had. */
-    boolean contradicts(CancellationMessage message, CancellationAnswer answer) {
-        CancellationAnswer first = message.equals(state.message()) ? state.answer() : CancellationAnswer.NEVER_HAD_IT;
+    boolean contradicts(CancellationMessage message, BankCancellationStatus bankStatus) {
+        BankCancellationStatus first = message.equals(state.message()) ? state.bankStatus() : BankCancellationStatus.NEVER_HAD_IT;
         return first != null
-                && first.code() != CancellationAnswer.Code.PDCR
-                && answer.code() != CancellationAnswer.Code.PDCR
-                && (first.code() != answer.code() || first.neverHadThePayment() != answer.neverHadThePayment());
+                && first.code() != BankCancellationStatus.Code.PDCR
+                && bankStatus.code() != BankCancellationStatus.Code.PDCR
+                && (first.code() != bankStatus.code() || first.neverHadThePayment() != bankStatus.neverHadThePayment());
     }
 
     CancellationRequest with(CancellationState next) {
@@ -98,14 +98,14 @@ public record CancellationRequest(CancelledBy requestedBy, Instant requestedAt, 
     }
 
     // After a second message, the bank had the payment. So a second "never had it" is a refusal like any other.
-    private static CancellationState decided(CancellationMessage message, CancellationAnswer answer, Instant now) {
-        return switch (answer.code()) {
-            case CNCL -> new Accepted(message, answer, now);
-            case PDCR -> new Undecided(message, answer);
+    private static CancellationState decided(CancellationMessage message, BankCancellationStatus bankStatus, Instant now) {
+        return switch (bankStatus.code()) {
+            case CNCL -> new Accepted(message, bankStatus, now);
+            case PDCR -> new Undecided(message, bankStatus);
             case RJCR ->
-                answer.neverHadThePayment() && message.number() == 1
-                        ? new NeverArrived(message, answer)
-                        : new Rejected(message, answer, now);
+                bankStatus.neverHadThePayment() && message.number() == 1
+                        ? new NeverArrived(message, bankStatus)
+                        : new Rejected(message, bankStatus, now);
         };
     }
 }
