@@ -187,15 +187,16 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public void apply(DbTransaction tx, BankMessage message) {
+    public boolean apply(DbTransaction tx, BankMessage message) {
         PaymentId id = message.paymentId();
         LockedPayment<Payment> locked = payments.findAllForUpdate(tx, List.of(id)).stream().findFirst().orElse(null);
         if (locked == null) {
             tx.afterCommit(() -> paymentLog.rejectReport(id, "is not here, and the bank reports about it"));
-            return;
+            return false;
         }
         // While a call to the bank is open, its claim stays.
-        switch (message.decide(locked.payment(), locked.now(), policy)) {
+        Reaction reaction = message.decide(locked.payment(), locked.now(), policy);
+        switch (reaction) {
             case Reaction.Nothing _ -> tx.afterCommit(() -> log.debug("Message {} changes nothing", message.id()));
             case Reaction.CallPerson call -> tx.afterCommit(() -> paymentLog.rejectReport(id, call.reason()));
             case Reaction.Follow next -> follow(tx, List.of(new Change(locked, next.decision(), locked.claimedUntil())));
@@ -203,10 +204,11 @@ class PaymentServiceImpl implements PaymentService {
                 back.decisions().forEach(decision -> follow(tx, List.of(new Change(locked, decision, null))));
                 if (payments.insertReturn(tx, locked, back.reasonCode())) {
                     tx.afterCommit(() -> paymentLog.info(id).log("The money of payment {} came back", id));
-                    return;
+                    return false;
                 }
                 tx.afterCommit(() -> paymentLog.rejectReport(id, "got its money back twice"));
             }
         }
+        return reaction instanceof Reaction.Follow(Decision.End(Payment.Paid _));
     }
 }

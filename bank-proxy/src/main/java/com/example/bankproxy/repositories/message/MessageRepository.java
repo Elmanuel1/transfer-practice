@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.message;
 
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.UnprocessedMessage;
+import com.example.bankproxy.models.payment.PaymentId;
 import com.example.transfers.database.DbTransaction;
 import java.time.Instant;
 import java.util.List;
@@ -24,4 +25,7 @@ public interface MessageRepository {
 
     /** Marks the message as processed and returns it, or nothing when another instance has it or had it. */
     Optional<BankMessage> updateProcessedSkipLocked(DbTransaction tx, long id);
+
+    /** Returns the bank's code in the last processed message that said that the payment failed. */
+    Optional<String> findLastFailure(PaymentId paymentId);
 }

@@ -63,12 +63,28 @@ class MessageSpec extends FictionalBankSpecification {
         answer == 200
         settled(1, 1)
         row().subMap('status', 'reason_code') == [status: saved, reason_code: null]
+        errors().empty
 
         where:
         says   | saved
         'RJCT' | 'NOT_PAID'
         'PDNG' | 'IN_PROGRESS'
         'ACSC' | 'PAID'
+    }
+
+    def "a person is told once when the bank reports 'paid' after 'failed'"() {
+        given: "the bank says that the payment is in progress when it is asked"
+        inProgress()
+        report(status('RJCT'))
+        report(status('RJCT'))
+
+        when:
+        report(status('ACSC'))
+        report(status('ACSC'))
+
+        then:
+        row().status == 'PAID'
+        errors() == ["Payment $id is PAID, and the bank reported RJCT before".toString()]
     }
 
     def "#code changes nothing about a payment in progress"() {

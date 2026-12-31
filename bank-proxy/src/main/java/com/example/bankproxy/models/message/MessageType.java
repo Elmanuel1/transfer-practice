@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 // The table keeps these names.
 /** Says what a message means, whatever code its bank uses for it. */
-enum MessageType {
+public enum MessageType {
     PAYMENT_PAID,
     PAYMENT_FAILED,
     PAYMENT_IN_PROGRESS,

@@ -1,5 +1,6 @@
 package com.example.bankproxy.services.message;
 
+import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
 import com.example.bankproxy.models.message.UnprocessedMessage;
 import com.example.bankproxy.repositories.message.MessageRepository;
@@ -21,6 +22,7 @@ class MessageServiceImpl implements MessageService {
     private final Database database;
     private final MessageRepository messages;
     private final PaymentService payments;
+    private final PaymentLog paymentLog;
 
     // The answer waits for the standby in any case, because the bank does not send the message again after it.
     @Override
@@ -50,7 +52,12 @@ class MessageServiceImpl implements MessageService {
     public boolean process(long id) {
         return database.inTransaction((DbTransaction tx) -> {
             Optional<BankMessage> next = messages.updateProcessedSkipLocked(tx, id);
-            next.ifPresent(message -> payments.apply(tx, message));
+            // "Failed" changes nothing until the bank says it again when it is asked. So "paid" after it needs a person too.
+            next.filter(message -> payments.apply(tx, message))
+                    .map(BankMessage::paymentId)
+                    .ifPresent(paymentId -> messages.findLastFailure(paymentId)
+                            .ifPresent(code -> tx.afterCommit(() ->
+                                    paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s before".formatted(code)))));
             return next.isPresent();
         });
     }

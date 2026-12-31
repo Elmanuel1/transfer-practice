@@ -34,7 +34,7 @@ public class PaymentLog {
         this.metrics = metrics;
         overdue = metrics.counter("bank.payments.overdue", "Times that a payment passed a limit without a result");
         rejectedAnswers = metrics.counter(
-                "bank.answers.rejected", "What the bank said that does not fit the payment, so it changed nothing");
+                "bank.answers.rejected", "What the bank said that does not fit the payment");
         // The monitoring can tell zero from missing only when they are all there from the start.
         List.of(PaymentStatus.PAID, PaymentStatus.NOT_PAID).forEach(status -> results(status, NOBODY));
         List.of(CancelledBy.values()).forEach(origin -> results(PaymentStatus.CANCELLED, origin.name()));
