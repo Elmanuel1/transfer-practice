@@ -176,7 +176,7 @@ class MessageSpec extends FictionalBankSpecification {
 
         then:
         soon.eventually { assert messages()*.processed_at.every() }
-        messages()[0].processed_at.time < messages()[1].processed_at.time
+        messages()[0].processed_at.before(messages()[1].processed_at)
         returns().size() == 1
         errors().empty
     }
@@ -207,7 +207,7 @@ class MessageSpec extends FictionalBankSpecification {
         then:
         soon.eventually { assert messages()*.processed_at.every() }
         messages()*.type == ['PAYMENT_PAID', 'MONEY_RETURNED']
-        messages()[0].processed_at.time < messages()[1].processed_at.time
+        messages()[0].processed_at.before(messages()[1].processed_at)
         errors().empty
 
         cleanup:
@@ -236,12 +236,14 @@ class MessageSpec extends FictionalBankSpecification {
         inProgress()
 
         when: "the payment can change, and the return cannot be saved"
-        whileLocked('LOCK TABLE returns IN SHARE MODE') {
+        def meanwhile = whileLocked('LOCK TABLE returns IN SHARE MODE') {
             send(message('RETURN', 'RTND'))
             soon.eventually { assert failures() == 1 }
+            [row().status, messages()*.processed_at]
         }
 
         then:
+        meanwhile == ['IN_PROGRESS', [null]]
         soon.eventually { assert messages()*.processed_at.every() }
         returns().size() == 1
         errors().empty
