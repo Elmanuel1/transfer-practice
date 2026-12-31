@@ -17,7 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /** Asks the proxy of one bank what became of the payments that wait for long, in case its message got lost. */
 @Slf4j
-record BankResultJob(Bank bank, BankPaymentService payments, BankPaymentProperties properties) implements Job {
+record BankResultJob(Bank bank, BankPaymentService bankPaymentService, BankPaymentProperties properties) implements Job {
 
     @Override
     public String name() {
@@ -39,18 +39,18 @@ record BankResultJob(Bank bank, BankPaymentService payments, BankPaymentProperti
     public void run() {
         Instant since = Instant.now().minus(properties.after());
         try {
-            List<WaitingForBank> page = payments.findWaiting(bank, since, "", properties.size());
+            List<WaitingForBank> page = bankPaymentService.findWaiting(bank, since, "", properties.size());
             while (!page.isEmpty()) {
-                Map<String, PaymentAnswer> answers = payments.ask(bank, page, Instant.now().minus(properties.sendLimit()));
+                Map<String, PaymentAnswer> answers = bankPaymentService.ask(bank, page, Instant.now().minus(properties.sendLimit()));
                 for (WaitingForBank asked : page) {
                     try {
-                        payments.saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), Instant.now());
+                        bankPaymentService.saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), Instant.now());
                     } catch (RuntimeException exception) {
                         log.atError().addKeyValue("transfer_id", asked.id()).setCause(exception).log(
                                 "The answer of the bank {} for transfer {} was not saved, the next run asks again", bank, asked.id());
                     }
                 }
-                page = payments.findWaiting(bank, since, page.getLast().id(), properties.size());
+                page = bankPaymentService.findWaiting(bank, since, page.getLast().id(), properties.size());
             }
         } catch (BankProxyFailedException failed) {
             log.warn("The proxy of the bank {} did not say what became of its payments, the next run asks again", bank, failed);

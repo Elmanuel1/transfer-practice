@@ -10,10 +10,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class AccountBalanceServiceImpl implements AccountBalanceService {
 
-    private final AccountBalanceRepository balances;
+    private final AccountBalanceRepository accountBalanceRepository;
 
     @Override
     public List<AccountBalance> findAll(String accountId, boolean withPosted) {
-        return withPosted ? balances.findAllWithPosted(accountId) : balances.findAll(accountId);
+        return withPosted ? accountBalanceRepository.findAllWithPosted(accountId) : accountBalanceRepository.findAll(accountId);
     }
 }

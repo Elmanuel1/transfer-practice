@@ -480,7 +480,7 @@ the deployment deletes them after a set time.
 | A dependency version or artifact that is not locked and checksummed | `gradle.lockfile` in each module, `gradle/verification-metadata.xml` |
 | A possible null dereference | `gradle/nullaway.gradle` |
 | A call to an API marked for removal | `gradle/removal-warnings.gradle` |
-| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code, no plural class name | `config/pmd/rules.xml` |
+| A coding rule: no `else`, no nested `if`, no swallowed exception, no SQL concatenation, no dead code, no plural class name, a field that holds a repository, service or client named after its class | `config/pmd/rules.xml` |
 | A `default` in a `switch` of the library for the proxies, so a new state cannot be forgotten | `config/pmd/no-default.xml` |
 | A layering, naming or dependency rule | `ArchitectureRulesSpec` |
 | A production file over 200 lines | `gradle/file-size.gradle` |

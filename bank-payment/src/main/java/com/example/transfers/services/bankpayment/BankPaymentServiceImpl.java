@@ -34,14 +34,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class BankPaymentServiceImpl implements BankPaymentService {
 
-    private final BankPaymentRepository payments;
-    private final TransferService transfers;
-    private final BankProxyClient proxies;
+    private final BankPaymentRepository bankPaymentRepository;
+    private final TransferService transferService;
+    private final BankProxyClient bankProxyClient;
     private final Database database;
 
     @Override
     public void carryOut(String transferId, Instant sendLimit, Instant now) {
-        Optional<BankPayment> found = payments.findWaitingById(transferId);
+        Optional<BankPayment> found = bankPaymentRepository.findWaitingById(transferId);
         if (found.isEmpty()) {
             return;
         }
@@ -52,21 +52,21 @@ class BankPaymentServiceImpl implements BankPaymentService {
             return;
         }
         if (transfer.request() == BankRequest.SEND_TO_BANK && !transfer.since().isBefore(sendLimit)) {
-            saveAnswerOrFail(transfer, proxies.send(bankOf(transfer), PaymentOrderMapper.toOrder(found.get())), now);
+            saveAnswerOrFail(transfer, bankProxyClient.send(bankOf(transfer), PaymentOrderMapper.toOrder(found.get())), now);
         }
     }
 
     @Override
     public void saveResult(String transferId, Instant now) {
-        if (transfers.find(transferId) instanceof WaitingForBank transfer) {
-            Map<String, PaymentAnswer> answers = proxies.find(bankOf(transfer), List.of(transferId));
+        if (transferService.find(transferId) instanceof WaitingForBank transfer) {
+            Map<String, PaymentAnswer> answers = bankProxyClient.find(bankOf(transfer), List.of(transferId));
             saveAnswerOrFail(transfer, Objects.requireNonNull(answers.get(transferId)), now);
         }
     }
 
     @Override
     public List<WaitingForBank> findWaiting(Bank bank, Instant since, String afterId, int size) {
-        return payments.findWaiting(bank, since, afterId, size);
+        return bankPaymentRepository.findWaiting(bank, since, afterId, size);
     }
 
     @Override
@@ -78,7 +78,7 @@ class BankPaymentServiceImpl implements BankPaymentService {
                 .map(WaitingForBank::id)
                 .toList();
         if (!toFind.isEmpty()) {
-            answers.putAll(proxies.find(bank, toFind));
+            answers.putAll(bankProxyClient.find(bank, toFind));
         }
         // A proxy that lost a payment it had sent would cancel it as a new one, and the bank may still pay. So it must be in progress.
         waiting.stream()
@@ -87,13 +87,13 @@ class BankPaymentServiceImpl implements BankPaymentService {
                         || answers.get(transfer.id()) instanceof PaymentAnswer.InProgress(boolean rejected) && !rejected)
                 .forEach(transfer -> answers.put(
                         transfer.id(),
-                        proxies.requestCancellation(
+                        bankProxyClient.requestCancellation(
                                 bank, transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency())));
         waiting.stream()
                 .filter(transfer -> !answers.containsKey(transfer.id()))
                 .forEach(transfer -> answers.put(
                         transfer.id(),
-                        proxies.cancel(bank, transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency())));
+                        bankProxyClient.cancel(bank, transfer.id(), transfer.price().receivedAmount(), transfer.price().receivedCurrency())));
         return answers;
     }
 
@@ -105,10 +105,10 @@ class BankPaymentServiceImpl implements BankPaymentService {
             case PaymentAnswer.Error(String reason) -> needsPerson(asked, reason);
             case PaymentAnswer.Pending _, PaymentAnswer.NoAnswer _ -> {}
             case PaymentAnswer.Missing _ -> database.inTransaction(tx -> {
-                if (transfers.findForUpdate(tx, asked.id()) instanceof WaitingForBank waiting
+                if (transferService.findForUpdate(tx, asked.id()) instanceof WaitingForBank waiting
                         && waiting.request() == BankRequest.SEND_TO_BANK) {
                     // Debezium sends every row that is saved, also one with the same values.
-                    transfers.update(tx, waiting);
+                    transferService.update(tx, waiting);
                     tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
                             "The proxy of {} does not have transfer {}, so transfer-consumer sends it again", bankOf(waiting), asked.id()));
                 }
@@ -125,13 +125,13 @@ class BankPaymentServiceImpl implements BankPaymentService {
 
     @Override
     public List<ReturnedPayment> findReturns(Bank bank) {
-        return proxies.findReturns(bank);
+        return bankProxyClient.findReturns(bank);
     }
 
     @Override
     public boolean saveReturn(Bank bank, ReturnedPayment returned, Instant now) {
         boolean saved = database.inTransaction((DbTransaction tx) -> {
-            Transfer transfer = transfers.findForUpdate(tx, returned.paymentId()).sentThrough(bank);
+            Transfer transfer = transferService.findForUpdate(tx, returned.paymentId()).sentThrough(bank);
             if (transfer instanceof WaitingForBank) {
                 return false;
             }
@@ -144,20 +144,20 @@ class BankPaymentServiceImpl implements BankPaymentService {
             if (transfer.returnReceived()) {
                 return true;
             }
-            transfers.update(tx, transfer.returned(returned.reasonCode(), now));
+            transferService.update(tx, transfer.returned(returned.reasonCode(), now));
             tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", transfer.id()).log(
                     "The bank {} sent the money of transfer {} back: {}", bank, transfer.id(), returned.reasonCode()));
             return true;
         });
         if (saved) {
-            proxies.confirmReturn(bank, returned.paymentId());
+            bankProxyClient.confirmReturn(bank, returned.paymentId());
         }
         return saved;
     }
 
     @Override
     public int countWaiting(BankRequest request, Instant since) {
-        return payments.countWaiting(request, since);
+        return bankPaymentRepository.countWaiting(request, since);
     }
 
     private void saveAnswerOrFail(WaitingForBank asked, PaymentAnswer answer, Instant now) {
@@ -170,7 +170,7 @@ class BankPaymentServiceImpl implements BankPaymentService {
     private void saveChange(WaitingForBank asked, Function<WaitingForBank, Transfer> change) {
         database.inTransaction(tx -> {
             // Another call may have saved a result already, and the customer may have cancelled during this one.
-            if (!(transfers.findForUpdate(tx, asked.id()) instanceof WaitingForBank waiting)) {
+            if (!(transferService.findForUpdate(tx, asked.id()) instanceof WaitingForBank waiting)) {
                 return;
             }
             Transfer after = change.apply(waiting);
@@ -178,7 +178,7 @@ class BankPaymentServiceImpl implements BankPaymentService {
             if (after.equals(waiting)) {
                 return;
             }
-            transfers.update(tx, after);
+            transferService.update(tx, after);
             tx.afterCommit(() -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
                     "The proxy of {} answered about transfer {}, which waited for {}: next is {}",
                     bankOf(waiting),

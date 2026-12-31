@@ -13,7 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /** Takes the money that one bank sent back after it had paid, and tells its proxy so. */
 @Slf4j
-record BankReturnJob(Bank bank, BankPaymentService payments, BankPaymentProperties properties) implements Job {
+record BankReturnJob(Bank bank, BankPaymentService bankPaymentService, BankPaymentProperties properties) implements Job {
 
     @Override
     public String name() {
@@ -38,9 +38,9 @@ record BankReturnJob(Bank bank, BankPaymentService payments, BankPaymentProperti
             boolean confirmed = true;
             while (confirmed) {
                 confirmed = false;
-                for (ReturnedPayment returned : payments.findReturns(bank)) {
+                for (ReturnedPayment returned : bankPaymentService.findReturns(bank)) {
                     try {
-                        confirmed |= payments.saveReturn(bank, returned, Instant.now());
+                        confirmed |= bankPaymentService.saveReturn(bank, returned, Instant.now());
                     } catch (BankProxyFailedException failed) {
                         throw failed;
                     } catch (RuntimeException exception) {

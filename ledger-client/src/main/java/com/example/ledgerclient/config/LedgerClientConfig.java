@@ -27,12 +27,12 @@ public class LedgerClientConfig {
     LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerProperties properties, LedgerConfirmProperties confirm, Metrics metrics) {
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
-        LedgerClient ledger = new GrpcLedgerClient(
+        LedgerClient ledgerClient = new GrpcLedgerClient(
                 LedgerGrpc.newBlockingStub(channels.createChannel("ledger-writer", once)),
                 LedgerReaderGrpc.newBlockingStub(channels.createChannel("ledger-reader", once)),
                 confirm.deadline());
         return new CircuitBreakerLedgerClient(
-                ledger,
+                ledgerClient,
                 breaker("writer", properties.writerWait(), properties, metrics),
                 breaker("reader", properties.readerWait(), properties, metrics),
                 breaker("posted_balance", properties.readerWait(), properties, metrics),

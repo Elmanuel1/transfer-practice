@@ -20,16 +20,16 @@ class PaymentWorker implements DisposableBean {
 
     private final DueWork<SavedSend> creditTransfers;
     private final DueWork<ClaimedPayment<Payment.Open>> followUpRequests;
-    private final PaymentService payments;
+    private final PaymentService paymentService;
     private final BankProxyProperties properties;
     private final GroupCommit<CompletedRequest, Optional<SavedSend>> replies;
 
-    PaymentWorker(PaymentService payments, BankProxyProperties properties) {
-        this.payments = payments;
+    PaymentWorker(PaymentService paymentService, BankProxyProperties properties) {
+        this.paymentService = paymentService;
         this.properties = properties;
-        replies = new GroupCommit<>(properties.batchSize(), payments::saveReplies);
-        creditTransfers = new DueWork<>("credit transfers", properties.openCalls(), properties.batchSize(), payments::saveNextSends, send -> save(payments.send(send)));
-        followUpRequests = new DueWork<>("follow-up requests", properties.openCalls(), properties.batchSize(), payments::claimNextFollowUpRequests, claimed -> save(payments.sendFollowUpRequest(claimed)));
+        replies = new GroupCommit<>(properties.batchSize(), paymentService::saveReplies);
+        creditTransfers = new DueWork<>("credit transfers", properties.openCalls(), properties.batchSize(), paymentService::saveNextSends, send -> save(paymentService.send(send)));
+        followUpRequests = new DueWork<>("follow-up requests", properties.openCalls(), properties.batchSize(), paymentService::claimNextFollowUpRequests, claimed -> save(paymentService.sendFollowUpRequest(claimed)));
     }
 
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")
@@ -38,7 +38,7 @@ class PaymentWorker implements DisposableBean {
         startFollowUpRequests();
         // The breaker lets a call through only when somebody wants to make one. So each round tries to send, and this ends once the bank is back.
         try {
-            while (payments.stopNextUnsent()) {
+            while (paymentService.stopNextUnsent()) {
                 startCreditTransfers();
             }
         } catch (RuntimeException failed) {
@@ -47,7 +47,7 @@ class PaymentWorker implements DisposableBean {
     }
 
     private void save(CompletedRequest completed) {
-        replies.save(completed).ifPresent(again -> replies.save(payments.send(again)));
+        replies.save(completed).ifPresent(again -> replies.save(paymentService.send(again)));
     }
 
     void startCreditTransfers() {

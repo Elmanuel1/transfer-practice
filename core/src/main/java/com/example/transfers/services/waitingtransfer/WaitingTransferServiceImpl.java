@@ -19,17 +19,17 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class WaitingTransferServiceImpl implements WaitingTransferService {
 
-    private final WaitingTransferRepository waitingTransfers;
-    private final LedgerClient ledger;
+    private final WaitingTransferRepository waitingTransferRepository;
+    private final LedgerClient ledgerClient;
 
     @Override
     public List<WaitingTransfer> findWaiting(Instant since, String afterId, int size) {
-        return waitingTransfers.findWaiting(since, afterId, size);
+        return waitingTransferRepository.findWaiting(since, afterId, size);
     }
 
     @Override
     public Map<String, LedgerResult> confirm(List<WaitingTransfer> waiting, Instant closeBefore) {
-        return ledger.confirm(waiting.stream()
+        return ledgerClient.confirm(waiting.stream()
                 .map(transfer -> new RequestToConfirm(
                         transfer.id(),
                         LedgerRequestMapper.toRequest(transfer),
@@ -39,11 +39,11 @@ class WaitingTransferServiceImpl implements WaitingTransferService {
 
     @Override
     public int countWaiting(LedgerRequest request, Instant takesMoneyBefore, Instant recordsResultBefore) {
-        return waitingTransfers.countWaiting(request, takesMoneyBefore, recordsResultBefore);
+        return waitingTransferRepository.countWaiting(request, takesMoneyBefore, recordsResultBefore);
     }
 
     @Override
     public Optional<Instant> findOldestWaitingSince(String request) {
-        return waitingTransfers.findOldestWaitingSince(request);
+        return waitingTransferRepository.findOldestWaitingSince(request);
     }
 }

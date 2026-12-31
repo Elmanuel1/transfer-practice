@@ -23,7 +23,7 @@ record RequestBatch(List<PendingRequest> all) {
     }
 
     /** Each caller gets its answer, or a failed call. */
-    void save(LedgerService ledger, WriterLock lock, LedgerMetrics metrics) {
+    void save(LedgerService ledgerService, WriterLock lock, LedgerMetrics metrics) {
         try {
             // Leaves out the callers that do not wait any more.
             List<PendingRequest> waiting =
@@ -32,12 +32,12 @@ record RequestBatch(List<PendingRequest> all) {
                 return;
             }
             metrics.batchStarted(waiting.size());
-            boolean saved = trySave(waiting, ledger, lock, metrics, metrics::batchFailed);
+            boolean saved = trySave(waiting, ledgerService, lock, metrics, metrics::batchFailed);
             if (!saved) {
                 // One bad request fails the whole batch. Alone, it fails only itself, and is not counted again.
                 waiting.stream()
                         .filter(PendingRequest::isWaiting)
-                        .forEach(request -> trySave(List.of(request), ledger, lock, metrics, _ -> {}));
+                        .forEach(request -> trySave(List.of(request), ledgerService, lock, metrics, _ -> {}));
             }
         } finally {
             fail(UnansweredReason.NOT_SAVED);
@@ -51,9 +51,9 @@ record RequestBatch(List<PendingRequest> all) {
 
     /** Throws when this instance cannot save any more. */
     private static boolean trySave(
-            List<PendingRequest> requests, LedgerService ledger, WriterLock lock, LedgerMetrics metrics, Consumer<BatchFailure> onFailure) {
+            List<PendingRequest> requests, LedgerService ledgerService, WriterLock lock, LedgerMetrics metrics, Consumer<BatchFailure> onFailure) {
         try {
-            Iterator<LedgerResult> results = metrics.timeSave(() -> ledger.processAll(
+            Iterator<LedgerResult> results = metrics.timeSave(() -> ledgerService.processAll(
                     lock, requests.stream().map(PendingRequest::command).toList())).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
             requests.forEach(request -> request.result().complete(results.next()));

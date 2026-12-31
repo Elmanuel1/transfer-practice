@@ -13,15 +13,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class AccountController {
 
-    private final AccountService accounts;
+    private final AccountService accountService;
 
     @GetMapping("/{id}")
     AccountResponse find(@PathVariable String id) {
-        return AccountResponse.from(accounts.findWithPosted(id));
+        return AccountResponse.from(accountService.findWithPosted(id));
     }
 
     @GetMapping("/{id}/ledger")
     List<LedgerEntryResponse> findLedger(@PathVariable String id) {
-        return accounts.findEntries(id).stream().map(LedgerEntryResponse::from).toList();
+        return accountService.findEntries(id).stream().map(LedgerEntryResponse::from).toList();
     }
 }

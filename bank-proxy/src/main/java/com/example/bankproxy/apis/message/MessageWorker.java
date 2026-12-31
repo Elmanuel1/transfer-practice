@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class MessageWorker {
 
-    private final MessageService messages;
+    private final MessageService messageService;
     private final BankProxyProperties properties;
     private volatile boolean isStopping;
 
@@ -24,7 +24,7 @@ class MessageWorker {
         try {
             int processed;
             do {
-                processed = messages.processNext(properties.batchSize());
+                processed = messageService.processNext(properties.batchSize());
             } while (processed == properties.batchSize() && !isStopping);
         } catch (RuntimeException failed) {
             log.warn("Could not process the messages of the bank. They are tried again", failed);

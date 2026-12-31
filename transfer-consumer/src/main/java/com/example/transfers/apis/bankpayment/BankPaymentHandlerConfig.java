@@ -12,17 +12,17 @@ import org.springframework.context.annotation.Configuration;
 class BankPaymentHandlerConfig {
 
     @Bean
-    BankPaymentHandler partnerPaymentHandler(BankPaymentService payments, ConsumerProperties properties) {
-        return handlerOf(Bank.PARTNER, payments, properties);
+    BankPaymentHandler partnerPaymentHandler(BankPaymentService bankPaymentService, ConsumerProperties properties) {
+        return handlerOf(Bank.PARTNER, bankPaymentService, properties);
     }
 
     @Bean
-    BankPaymentHandler northPaymentHandler(BankPaymentService payments, ConsumerProperties properties) {
-        return handlerOf(Bank.NORTH, payments, properties);
+    BankPaymentHandler northPaymentHandler(BankPaymentService bankPaymentService, ConsumerProperties properties) {
+        return handlerOf(Bank.NORTH, bankPaymentService, properties);
     }
 
-    private static BankPaymentHandler handlerOf(Bank bank, BankPaymentService payments, ConsumerProperties properties) {
+    private static BankPaymentHandler handlerOf(Bank bank, BankPaymentService bankPaymentService, ConsumerProperties properties) {
         return new BankPaymentHandler(
-                payments, Objects.requireNonNull(properties.paymentTopics().get(bank)), properties.retryDelays());
+                bankPaymentService, Objects.requireNonNull(properties.paymentTopics().get(bank)), properties.retryDelays());
     }
 }

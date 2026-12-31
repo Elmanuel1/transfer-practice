@@ -21,34 +21,34 @@ import org.springframework.stereotype.Service;
 class MessageServiceImpl implements MessageService {
 
     private final Database database;
-    private final MessageRepository messages;
-    private final PaymentService payments;
+    private final MessageRepository messageRepository;
+    private final PaymentService paymentService;
     private final PaymentLog paymentLog;
 
     // The answer waits for the standby in any case, because the bank does not send the message again after it.
     @Override
     public void save(BankMessage message) {
-        if (!database.inTransaction((DbTransaction tx) -> messages.insert(tx, message))) {
+        if (!database.inTransaction((DbTransaction tx) -> messageRepository.insert(tx, message))) {
             log.debug("Message {} is saved already", message.id());
         }
     }
 
     @Override
     public Optional<Instant> findOldestUnprocessed() {
-        return messages.findOldestUnprocessed();
+        return messageRepository.findOldestUnprocessed();
     }
 
     // The messages count as processed only together with what they changed. After a crash, they are processed again.
     @Override
     public int processNext(int limit) {
         return database.inTransaction((DbTransaction tx) -> {
-            List<BankMessage> batch = messages.claimNextMessages(tx, limit);
+            List<BankMessage> batch = messageRepository.claimNextMessages(tx, limit);
             for (BankMessage message : batch) {
                 PaymentId paymentId = message.paymentId();
                 try {
-                    if (payments.apply(tx, message)) {
+                    if (paymentService.apply(tx, message)) {
                         // "Failed" gave no money back yet, because the bank did not confirm it. One of the two is wrong all the same.
-                        messages.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
+                        messageRepository.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
                                 paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s too".formatted(code))));
                     }
                 } catch (RuntimeException failed) {

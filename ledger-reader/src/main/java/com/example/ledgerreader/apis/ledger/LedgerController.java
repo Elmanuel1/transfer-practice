@@ -18,19 +18,19 @@ class LedgerController extends LedgerReaderGrpc.LedgerReaderImplBase {
     // An id after every entry.
     private static final long NEWEST = Long.MAX_VALUE;
 
-    private final AccountBalanceService balances;
-    private final LedgerService ledger;
+    private final AccountBalanceService accountBalanceService;
+    private final LedgerService ledgerService;
 
     @Override
     public void findBalances(FindBalancesRequest request, StreamObserver<FindBalancesResponse> response) {
-        response.onNext(ResponseMapper.toBalances(balances.findAll(request.getAccountId(), request.getWithPostedAmount())));
+        response.onNext(ResponseMapper.toBalances(accountBalanceService.findAll(request.getAccountId(), request.getWithPostedAmount())));
         response.onCompleted();
     }
 
     @Override
     public void findEntries(FindEntriesRequest request, StreamObserver<FindEntriesResponse> response) {
         response.onNext(ResponseMapper.toEntries(
-                ledger.findEntriesBefore(request.getAccountId(), request.getBeforeId() == 0 ? NEWEST : request.getBeforeId())));
+                ledgerService.findEntriesBefore(request.getAccountId(), request.getBeforeId() == 0 ? NEWEST : request.getBeforeId())));
         response.onCompleted();
     }
 }

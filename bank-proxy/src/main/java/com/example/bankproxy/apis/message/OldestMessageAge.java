@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
 @Component
 class OldestMessageAge {
 
-    OldestMessageAge(MessageService messages, Metrics metrics) {
+    OldestMessageAge(MessageService messageService, Metrics metrics) {
         metrics.age(
                 "bank.messages.oldest.age",
                 "Time that the oldest message of the bank waits to be processed",
-                () -> messages.findOldestUnprocessed().orElseGet(Instant::now));
+                () -> messageService.findOldestUnprocessed().orElseGet(Instant::now));
     }
 }

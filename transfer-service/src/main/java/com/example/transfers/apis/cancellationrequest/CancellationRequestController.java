@@ -17,13 +17,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class CancellationRequestController {
 
-    private final TransferService transfers;
+    private final TransferService transferService;
     private final ReasonCodeCatalog reasonCodes;
 
     /** Accepted says that the request is saved. The transfer says what became of it. */
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     TransferResponse create(@PathVariable String transferId) {
-        return TransferResponse.from(transfers.cancel(transferId, Instant.now()), reasonCodes);
+        return TransferResponse.from(transferService.cancel(transferId, Instant.now()), reasonCodes);
     }
 }

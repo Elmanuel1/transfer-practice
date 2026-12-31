@@ -19,17 +19,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class TransferController {
 
-    private final TransferService transfers;
+    private final TransferService transferService;
     private final ReasonCodeCatalog reasonCodes;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     TransferResponse create(@Valid @RequestBody CreateTransferRequest request) {
-        return TransferResponse.from(transfers.create(request.quoteId(), InstantSource.system()), reasonCodes);
+        return TransferResponse.from(transferService.create(request.quoteId(), InstantSource.system()), reasonCodes);
     }
 
     @GetMapping("/{id}")
     TransferResponse find(@PathVariable String id) {
-        return TransferResponse.from(transfers.find(id), reasonCodes);
+        return TransferResponse.from(transferService.find(id), reasonCodes);
     }
 }

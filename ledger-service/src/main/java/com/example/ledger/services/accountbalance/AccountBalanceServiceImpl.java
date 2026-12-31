@@ -16,23 +16,23 @@ import org.springframework.stereotype.Service;
 @Service
 class AccountBalanceServiceImpl implements AccountBalanceService {
 
-    private final AccountBalanceRepository balances;
+    private final AccountBalanceRepository accountBalanceRepository;
     private final BalanceCache cached;
 
-    AccountBalanceServiceImpl(AccountBalanceRepository balances, WriterProperties properties) {
-        this.balances = balances;
+    AccountBalanceServiceImpl(AccountBalanceRepository accountBalanceRepository, WriterProperties properties) {
+        this.accountBalanceRepository = accountBalanceRepository;
         cached = new BalanceCache(properties.cachedBalances());
     }
 
     @Override
     public List<AccountBalance> findAll(Set<AccountBalanceId> ids) {
-        cached.addAll(balances.findAllByIds(cached.missing(ids)));
+        cached.addAll(accountBalanceRepository.findAllByIds(cached.missing(ids)));
         return cached.of(ids);
     }
 
     @Override
     public void saveAll(DbTransaction tx, List<BalanceChange> changes) {
-        if (balances.updateAll(tx, changes) != changes.size()) {
+        if (accountBalanceRepository.updateAll(tx, changes) != changes.size()) {
             throw new LedgerChangedException(changes.size());
         }
     }
@@ -40,7 +40,7 @@ class AccountBalanceServiceImpl implements AccountBalanceService {
     @Override
     public void requireUnchanged(List<AccountBalance> expected) {
         Set<AccountBalanceId> ids = expected.stream().map(AccountBalance::id).collect(Collectors.toSet());
-        if (!Set.copyOf(balances.findAllByIds(ids)).equals(Set.copyOf(expected))) {
+        if (!Set.copyOf(accountBalanceRepository.findAllByIds(ids)).equals(Set.copyOf(expected))) {
             throw new LedgerChangedException(expected.size());
         }
     }

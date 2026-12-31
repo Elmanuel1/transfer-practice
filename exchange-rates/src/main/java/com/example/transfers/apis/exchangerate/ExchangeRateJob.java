@@ -26,7 +26,7 @@ class ExchangeRateJob implements Job {
 
     private final RateSourceProperties source;
     private final ExchangeRateProvider provider;
-    private final ExchangeRateService rates;
+    private final ExchangeRateService exchangeRateService;
     private final ExchangeRateCache cache;
     private final Metrics metrics;
     private final Counter failedInvalidations;
@@ -34,10 +34,10 @@ class ExchangeRateJob implements Job {
     // The oldest one, so one pair that the provider stopped updating shows too.
     private final AtomicReference<@Nullable Instant> oldestPublished = new AtomicReference<>();
 
-    ExchangeRateJob(RateSourceProperties source, ExchangeRateProvider provider, ExchangeRateService rates, ExchangeRateCache cache, Metrics metrics) {
+    ExchangeRateJob(RateSourceProperties source, ExchangeRateProvider provider, ExchangeRateService exchangeRateService, ExchangeRateCache cache, Metrics metrics) {
         this.source = source;
         this.provider = provider;
-        this.rates = rates;
+        this.exchangeRateService = exchangeRateService;
         this.cache = cache;
         this.metrics = metrics;
         failedInvalidations = metrics.counter(
@@ -68,7 +68,7 @@ class ExchangeRateJob implements Job {
             throw new NoUsableExchangeRateException();
         }
         // Saved first: a lookup between a delete and the save would put the old rate back in the cache.
-        rates.save(fetched);
+        exchangeRateService.save(fetched);
         Instant oldest = Collections.min(fetched.stream().map(ExchangeRate::publishedAt).toList());
         // Sent from the first save on. After a restart nothing here knows how old the rates are, and a guess could hide
         // an outage.

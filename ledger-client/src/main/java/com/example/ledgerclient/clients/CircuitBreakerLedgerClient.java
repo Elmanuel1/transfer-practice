@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 /** Does not call a ledger that is down, so nobody waits for it. The money can only have moved when a call was made. */
 public class CircuitBreakerLedgerClient implements LedgerClient {
 
-    private final LedgerClient ledger;
+    private final LedgerClient ledgerClient;
     private final ServiceBreaker writer;
     private final ServiceBreaker reader;
     private final ServiceBreaker postedReader;
@@ -25,8 +25,8 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
 
     /** Reading the posted balance is slower, so it has a breaker of its own. When that is open, the other reads go on. */
     public CircuitBreakerLedgerClient(
-            LedgerClient ledger, ServiceBreaker writer, ServiceBreaker reader, ServiceBreaker postedReader, Metrics metrics) {
-        this.ledger = ledger;
+            LedgerClient ledgerClient, ServiceBreaker writer, ServiceBreaker reader, ServiceBreaker postedReader, Metrics metrics) {
+        this.ledgerClient = ledgerClient;
         this.writer = writer;
         this.reader = reader;
         this.postedReader = postedReader;
@@ -36,7 +36,7 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
     @Override
     public LedgerResult record(String transferId, LedgerRequest request) {
         try {
-            LedgerResult result = writer.call(() -> ledger.record(transferId, request));
+            LedgerResult result = writer.call(() -> ledgerClient.record(transferId, request));
             calls.answered(LedgerCallCounter.RECORD, result);
             return result;
         } catch (CallNotPermittedException open) {
@@ -49,7 +49,7 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
     @Override
     public Map<String, LedgerResult> confirm(List<RequestToConfirm> requests) {
         try {
-            Map<String, LedgerResult> results = ledger.confirm(requests);
+            Map<String, LedgerResult> results = ledgerClient.confirm(requests);
             results.values().forEach(result -> calls.answered(LedgerCallCounter.CONFIRM, result));
             return results;
         } catch (LedgerUnavailableException down) {
@@ -60,17 +60,17 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
 
     @Override
     public List<AccountBalance> findBalances(String accountId) {
-        return read(LedgerCallCounter.FIND_BALANCES, reader, () -> ledger.findBalances(accountId));
+        return read(LedgerCallCounter.FIND_BALANCES, reader, () -> ledgerClient.findBalances(accountId));
     }
 
     @Override
     public List<AccountBalance> findBalancesWithPosted(String accountId) {
-        return read(LedgerCallCounter.FIND_POSTED_BALANCES, postedReader, () -> ledger.findBalancesWithPosted(accountId));
+        return read(LedgerCallCounter.FIND_POSTED_BALANCES, postedReader, () -> ledgerClient.findBalancesWithPosted(accountId));
     }
 
     @Override
     public List<LedgerEntry> findEntries(String accountId, long beforeId) {
-        return read(LedgerCallCounter.FIND_ENTRIES, reader, () -> ledger.findEntries(accountId, beforeId));
+        return read(LedgerCallCounter.FIND_ENTRIES, reader, () -> ledgerClient.findEntries(accountId, beforeId));
     }
 
     private <T> T read(String call, ServiceBreaker breaker, Supplier<T> read) {

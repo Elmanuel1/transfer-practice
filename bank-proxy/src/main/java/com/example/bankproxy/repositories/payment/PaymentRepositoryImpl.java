@@ -33,8 +33,8 @@ class PaymentRepositoryImpl implements PaymentRepository {
             row.getObject("now", OffsetDateTime.class).toInstant());
 
     private final JdbcClient jdbc;
-    private final CancellationRequestRepository cancellations;
-    private final PaymentChangeRepository paymentChanges;
+    private final CancellationRequestRepository cancellationRequestRepository;
+    private final PaymentChangeRepository paymentChangeRepository;
     private final StandbyWait standby;
 
     @Override
@@ -169,14 +169,14 @@ class PaymentRepositoryImpl implements PaymentRepository {
 
     @Override
     public void updateAll(DbTransaction tx, List<Change> changes) {
-        paymentChanges.updateAll(tx, changes);
-        changes.forEach(change -> cancellations.save(tx, change.locked().payment(), change.decision().payment()));
+        paymentChangeRepository.updateAll(tx, changes);
+        changes.forEach(change -> cancellationRequestRepository.save(tx, change.locked().payment(), change.decision().payment()));
     }
 
     private Map<String, CancellationRequest> findRequests(List<LockedRow> rows) {
         return rows.isEmpty()
                 ? Map.of()
-                : cancellations.findAll(rows.stream().map(row -> row.payment().id()).toList());
+                : cancellationRequestRepository.findAll(rows.stream().map(row -> row.payment().id()).toList());
     }
 
     @Override
