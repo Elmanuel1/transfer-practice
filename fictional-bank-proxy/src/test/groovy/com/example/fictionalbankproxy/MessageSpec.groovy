@@ -181,6 +181,39 @@ class MessageSpec extends FictionalBankSpecification {
         errors().empty
     }
 
+    def "a message that is saved late, when the worker has gone past it, still comes before the next one of its payment"() {
+        given:
+        def other = UUID.randomUUID().toString()
+        [id, other].each {
+            bank.onSend(it, takes('PDNG'))
+            app.calls.send(payment(it))
+        }
+        soon.eventually { assert [id, other].every { bank.sends(it).size() == 1 && row(it).claimed_until == null } }
+        def late = BankDatabase.dataSource().connection
+        late.autoCommit = false
+        def insert = """INSERT INTO bank_messages (message_id, payment_id, code, type, amount, currency)
+                        SELECT type || payment_id, payment_id, 'ACSC', type, 10.50, 'USD'
+                        FROM (VALUES ('%s', '%s'), ('%s', '%s')) message (payment_id, type) WHERE type <> ''"""
+
+        when: "the worker waits for the other payment, after it has read past the id of the late message"
+        late.createStatement().execute(insert.formatted(id, 'PAYMENT_PAID', id, ''))
+        whileLocked("SELECT 1 FROM payments WHERE id = '$other' FOR UPDATE") {
+            jdbc.sql(insert.formatted(other, 'PAYMENT_PAID', other, 'MONEY_RETURNED')).update()
+            soon.eventually { assert jdbc.sql('SELECT count(*) FROM pg_locks WHERE NOT granted').query(Integer).single() > 0 }
+            late.commit()
+            jdbc.sql(insert.formatted(id, 'MONEY_RETURNED', id, '')).update()
+        }
+
+        then:
+        soon.eventually { assert messages()*.processed_at.every() }
+        messages()*.type == ['PAYMENT_PAID', 'MONEY_RETURNED']
+        messages()[0].processed_at.time < messages()[1].processed_at.time
+        errors().empty
+
+        cleanup:
+        late?.close()
+    }
+
     def "more messages that fail than fit in a batch hold up no other payment, and the log and a metric tell of them"() {
         given:
         inProgress()
@@ -275,7 +308,7 @@ class MessageSpec extends FictionalBankSpecification {
         jdbc.sql("INSERT INTO bank_messages (message_id, payment_id, code) VALUES (?, ?, 'ACSC'), (NULL, ?, 'ACSC')").params(id, id, id).update()
 
         then:
-        app.context.getBean(MessageService).findUnprocessed(0, 100).empty
+        app.context.getBean(MessageService).findUnprocessed(0, Long.MAX_VALUE, 100).empty
         row().status == 'IN_PROGRESS'
     }
 

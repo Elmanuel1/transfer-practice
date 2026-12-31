@@ -31,8 +31,13 @@ class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public List<UnprocessedMessage> findUnprocessed(long afterId, int limit) {
-        return messages.findUnprocessed(afterId, limit);
+    public long findNewestUnprocessed() {
+        return messages.findNewestUnprocessed();
+    }
+
+    @Override
+    public List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit) {
+        return messages.findUnprocessed(afterId, newestId, limit);
     }
 
     @Override

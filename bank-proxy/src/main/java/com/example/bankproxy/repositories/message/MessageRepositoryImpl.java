@@ -37,17 +37,25 @@ class MessageRepositoryImpl implements MessageRepository {
         return saved == 1;
     }
 
+    @Override
+    public long findNewestUnprocessed() {
+        return jdbc.sql("SELECT COALESCE(max(id), 0) AS id FROM bank_messages WHERE type IS NOT NULL AND processed_at IS NULL")
+                .query((row, rowNumber) -> row.getLong("id"))
+                .single();
+    }
+
     // One that another instance is processing now is here too, so the later ones of its payment wait for it.
     @Override
-    public List<UnprocessedMessage> findUnprocessed(long afterId, int limit) {
+    public List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit) {
         return jdbc.sql(
                         """
                         SELECT id, payment_id FROM bank_messages
-                        WHERE type IS NOT NULL AND processed_at IS NULL AND id > :afterId
+                        WHERE type IS NOT NULL AND processed_at IS NULL AND id > :afterId AND id <= :newestId
                         ORDER BY id
                         LIMIT :limit
                         """)
                 .param("afterId", afterId)
+                .param("newestId", newestId)
                 .param("limit", limit)
                 .query((row, rowNumber) -> new UnprocessedMessage(row.getLong("id"), new PaymentId(row.getString("payment_id"))))
                 .list();

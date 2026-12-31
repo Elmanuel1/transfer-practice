@@ -11,8 +11,11 @@ public interface MessageService {
     /** Saves the message once, whatever is repeated, and leaves its payment as it is. */
     void save(BankMessage message);
 
-    /** Returns the oldest messages after this id that are not processed. */
-    List<UnprocessedMessage> findUnprocessed(long afterId, int limit);
+    /** Returns the id of the newest message that is not processed, or 0 when there is none. */
+    long findNewestUnprocessed();
+
+    /** Returns the oldest messages after the first id, and up to the second, that are not processed. */
+    List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit);
 
     /** Returns when the oldest message that is not processed came. */
     Optional<Instant> findOldestUnprocessed();

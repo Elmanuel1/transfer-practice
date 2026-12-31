@@ -35,10 +35,13 @@ class MessageWorker implements Runnable, DisposableBean {
     public void run() {
         MessageRun run = new MessageRun(messages);
         try {
-            List<UnprocessedMessage> batch = messages.findUnprocessed(0, properties.batchSize());
+            // A message can be saved after this run has gone past its id. A later one of its payment has a higher id than this, so it
+            // is for the next run, which finds both.
+            long newest = messages.findNewestUnprocessed();
+            List<UnprocessedMessage> batch = messages.findUnprocessed(0, newest, properties.batchSize());
             while (!batch.isEmpty() && !executor.isShutdown()) {
                 batch.forEach(run::process);
-                batch = messages.findUnprocessed(batch.getLast().id(), properties.batchSize());
+                batch = messages.findUnprocessed(batch.getLast().id(), newest, properties.batchSize());
             }
         } catch (RuntimeException failed) {
             log.warn("Could not look for messages of the bank. It is tried again", failed);

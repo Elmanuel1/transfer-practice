@@ -13,8 +13,11 @@ public interface MessageRepository {
     /** Returns false for a message that is saved already, and then the end of the transaction waits until the standby has it. */
     boolean insert(DbTransaction tx, BankMessage message);
 
-    /** Returns the oldest ones after this id that are not processed. */
-    List<UnprocessedMessage> findUnprocessed(long afterId, int limit);
+    /** Returns the id of the newest one that is not processed, or 0 when there is none. */
+    long findNewestUnprocessed();
+
+    /** Returns the oldest ones after the first id, and up to the second, that are not processed. */
+    List<UnprocessedMessage> findUnprocessed(long afterId, long newestId, int limit);
 
     /** Returns when the oldest message that is not processed came. */
     Optional<Instant> findOldestUnprocessed();
