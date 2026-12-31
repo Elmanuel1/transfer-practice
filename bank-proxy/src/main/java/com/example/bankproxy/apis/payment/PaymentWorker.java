@@ -28,8 +28,10 @@ class PaymentWorker implements DisposableBean {
         this.paymentService = paymentService;
         this.properties = properties;
         replies = new GroupCommit<>(properties.batchSize(), paymentService::saveReplies);
-        creditTransfers = new DueWork<>("credit transfers", properties.openCalls(), properties.batchSize(), paymentService::saveNextSends, send -> save(paymentService.send(send)));
-        followUpRequests = new DueWork<>("follow-up requests", properties.openCalls(), properties.batchSize(), paymentService::claimNextFollowUpRequests, claimed -> save(paymentService.sendFollowUpRequest(claimed)));
+        creditTransfers = new DueWork<>("credit transfers", properties.openCalls(), properties.batchSize(),
+                paymentService::saveNextSends, send -> save(paymentService.send(send)));
+        followUpRequests = new DueWork<>("follow-up requests", properties.openCalls(), properties.batchSize(),
+                paymentService::claimNextFollowUpRequests, claimed -> save(paymentService.sendFollowUpRequest(claimed)));
     }
 
     @Scheduled(fixedDelayString = "${bank-proxy.poll-every}")

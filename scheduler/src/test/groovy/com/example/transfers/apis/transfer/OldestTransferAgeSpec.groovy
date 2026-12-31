@@ -11,12 +11,12 @@ class OldestTransferAgeSpec extends Specification {
 
     def "without such a transfer the age is about 0, and without the database it is no number"() {
         given:
-        def transfers = Stub(TransferService) {
+        def transferService = Stub(TransferService) {
             findOldestDueSince(_) >>> [Optional.empty()] >> { throw new IllegalStateException('no database') }
         }
 
         when:
-        new OldestTransferAge(transfers, new Metrics(registry))
+        new OldestTransferAge(transferService, new Metrics(registry))
 
         then:
         age() < 1

@@ -42,7 +42,7 @@ import static org.springframework.scheduling.config.TaskExecutionOutcome.Status.
 class BankPaymentJobSpec extends Specification {
 
     @SpringBean
-    BankProxyClient proxies = Mock()
+    BankProxyClient bankProxyClient = Mock()
 
     @Autowired
     List<BankResultJob> resultJobs
@@ -89,12 +89,12 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        4 * proxies.find(_, _) >> { Bank bank, List<String> ids ->
+        4 * bankProxyClient.find(_, _) >> { Bank bank, List<String> ids ->
             asked[bank] << ids
             ids.collectEntries { [it, new PaymentAnswer.Paid()] }
         }
-        2 * proxies.findReturns(_) >> []
-        0 * proxies._
+        2 * bankProxyClient.findReturns(_) >> []
+        0 * bankProxyClient._
         asked[PARTNER].flatten() as Set == atPartner as Set
         asked[PARTNER]*.size() == [2, 2, 1]
         asked[NORTH] == [[atNorth]]
@@ -111,9 +111,9 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        1 * proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.Missing()]
-        proxies.findReturns(_) >> []
-        0 * proxies._
+        1 * bankProxyClient.find(PARTNER, [id]) >> [(id): new PaymentAnswer.Missing()]
+        bankProxyClient.findReturns(_) >> []
+        0 * bankProxyClient._
         state(jdbc, id) == ['IN_PROGRESS', 'SEND_TO_BANK', null, null]
         version(jdbc, id) != before
         errors().empty
@@ -127,9 +127,9 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        1 * proxies.cancel(PARTNER, id, { it == 9.20 }, EUR) >> answer
-        proxies.findReturns(_) >> []
-        0 * proxies._
+        1 * bankProxyClient.cancel(PARTNER, id, { it == 9.20 }, EUR) >> answer
+        bankProxyClient.findReturns(_) >> []
+        0 * bankProxyClient._
         state(jdbc, id) == after
 
         where:
@@ -148,10 +148,10 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        (request == 'RESULT' ? 1 : 0) * proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
-        1 * proxies.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> new PaymentAnswer.Cancelled(CancelledBy.CUSTOMER)
-        proxies.findReturns(_) >> []
-        0 * proxies._
+        (request == 'RESULT' ? 1 : 0) * bankProxyClient.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
+        1 * bankProxyClient.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> new PaymentAnswer.Cancelled(CancelledBy.CUSTOMER)
+        bankProxyClient.findReturns(_) >> []
+        0 * bankProxyClient._
         state(jdbc, id) == ['IN_PROGRESS', 'RETURN', 'REQUESTED', null]
 
         where:
@@ -162,14 +162,14 @@ class BankPaymentJobSpec extends Specification {
         given:
         def id = save(jdbc, [request: 'RESULT', minutes: 6, wish: wish])
         def before = version(jdbc, id)
-        proxies.find(*_) >> [(id): answer]
-        proxies.findReturns(_) >> []
+        bankProxyClient.find(*_) >> [(id): answer]
+        bankProxyClient.findReturns(_) >> []
 
         when:
         runJobs()
 
         then:
-        0 * proxies.requestCancellation(*_)
+        0 * bankProxyClient.requestCancellation(*_)
         version(jdbc, id) == before
         errors().size() == 1
         errors()[0].contains(id)
@@ -182,9 +182,9 @@ class BankPaymentJobSpec extends Specification {
         given:
         def atPartner = save(jdbc, [request: 'RESULT', minutes: 6])
         def atNorth = save(jdbc, [request: 'RESULT', minutes: 6, bank: 'NORTH'])
-        proxies.find(PARTNER, _) >> { throw new BankProxyFailedException(PARTNER, new IllegalStateException('down')) }
-        proxies.find(NORTH, _) >> [(atNorth): new PaymentAnswer.Paid()]
-        proxies.findReturns(_) >> []
+        bankProxyClient.find(PARTNER, _) >> { throw new BankProxyFailedException(PARTNER, new IllegalStateException('down')) }
+        bankProxyClient.find(NORTH, _) >> [(atNorth): new PaymentAnswer.Paid()]
+        bankProxyClient.findReturns(_) >> []
 
         when:
         runJobs()
@@ -198,8 +198,8 @@ class BankPaymentJobSpec extends Specification {
     def "an answer that cannot be saved does not stop the others"() {
         given:
         def ids = (1..2).collect { save(jdbc, [request: 'RESULT', minutes: 6]) }.sort()
-        proxies.find(*_) >> [(ids[1]): new PaymentAnswer.Paid()]
-        proxies.findReturns(_) >> []
+        bankProxyClient.find(*_) >> [(ids[1]): new PaymentAnswer.Paid()]
+        bankProxyClient.findReturns(_) >> []
 
         when:
         runJobs()
@@ -214,9 +214,9 @@ class BankPaymentJobSpec extends Specification {
         given:
         save(jdbc, [request: request, minutes: limit - 1])
         save(jdbc, [request: request, minutes: limit + 1])
-        proxies.find(*_) >> { Bank bank, List<String> ids -> ids.collectEntries { [it, new PaymentAnswer.InProgress(false)] } }
-        proxies.cancel(*_) >> new PaymentAnswer.NoAnswer('UNAVAILABLE')
-        proxies.findReturns(_) >> []
+        bankProxyClient.find(*_) >> { Bank bank, List<String> ids -> ids.collectEntries { [it, new PaymentAnswer.InProgress(false)] } }
+        bankProxyClient.cancel(*_) >> new PaymentAnswer.NoAnswer('UNAVAILABLE')
+        bankProxyClient.findReturns(_) >> []
 
         when:
         runJobs()
@@ -240,10 +240,10 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        2 * proxies.findReturns(PARTNER) >>> [[returned(id)], []]
-        1 * proxies.confirmReturn(PARTNER, id)
-        1 * proxies.findReturns(NORTH) >> []
-        0 * proxies._
+        2 * bankProxyClient.findReturns(PARTNER) >>> [[returned(id)], []]
+        1 * bankProxyClient.confirmReturn(PARTNER, id)
+        1 * bankProxyClient.findReturns(NORTH) >> []
+        0 * bankProxyClient._
         state(jdbc, id) == after
         errors().empty
 
@@ -252,9 +252,9 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        2 * proxies.findReturns(PARTNER) >>> [[returned(id)], []]
-        1 * proxies.confirmReturn(PARTNER, id)
-        1 * proxies.findReturns(NORTH) >> []
+        2 * bankProxyClient.findReturns(PARTNER) >>> [[returned(id)], []]
+        1 * bankProxyClient.confirmReturn(PARTNER, id)
+        1 * bankProxyClient.findReturns(NORTH) >> []
         version(jdbc, id) == saved
         errors().empty
 
@@ -272,9 +272,9 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        1 * proxies.findReturns(PARTNER) >> [returned(id)]
-        1 * proxies.findReturns(NORTH) >> []
-        0 * proxies._
+        1 * bankProxyClient.findReturns(PARTNER) >> [returned(id)]
+        1 * bankProxyClient.findReturns(NORTH) >> []
+        0 * bankProxyClient._
         state(jdbc, id) == ['IN_PROGRESS', 'RESULT', null, null]
         errors().empty
     }
@@ -288,10 +288,10 @@ class BankPaymentJobSpec extends Specification {
         runJobs()
 
         then:
-        2 * proxies.findReturns(PARTNER) >>> [[returned(wrong, amount, currency), returned(right)], [returned(wrong, amount, currency)]]
-        1 * proxies.findReturns(NORTH) >> []
-        1 * proxies.confirmReturn(PARTNER, right)
-        0 * proxies._
+        2 * bankProxyClient.findReturns(PARTNER) >>> [[returned(wrong, amount, currency), returned(right)], [returned(wrong, amount, currency)]]
+        1 * bankProxyClient.findReturns(NORTH) >> []
+        1 * bankProxyClient.confirmReturn(PARTNER, right)
+        0 * bankProxyClient._
         state(jdbc, wrong) == ['SETTLED', null, null, null]
         state(jdbc, right)[1] == 'RETURN'
         errors().size() == 2
@@ -306,15 +306,15 @@ class BankPaymentJobSpec extends Specification {
     def "a return of another amount than the one that is saved already is not confirmed, and calls a person"() {
         given:
         def id = save(jdbc, [status: 'SETTLED'])
-        proxies.findReturns(PARTNER) >>> [[returned(id)], [], [returned(id, 9.10)]]
-        proxies.findReturns(NORTH) >> []
+        bankProxyClient.findReturns(PARTNER) >>> [[returned(id)], [], [returned(id, 9.10)]]
+        bankProxyClient.findReturns(NORTH) >> []
         runJobs()
 
         when:
         runJobs()
 
         then:
-        0 * proxies.confirmReturn(*_)
+        0 * bankProxyClient.confirmReturn(*_)
         errors().size() == 1
         errors().first().contains(id)
     }
@@ -322,14 +322,14 @@ class BankPaymentJobSpec extends Specification {
     def "a return through another bank than the one that got the payment, or for no transfer, is not saved"() {
         given:
         def id = save(jdbc, [status: 'SETTLED', bank: 'NORTH'])
-        proxies.findReturns(PARTNER) >> [returned(id), returned('unknown')]
-        proxies.findReturns(NORTH) >> []
+        bankProxyClient.findReturns(PARTNER) >> [returned(id), returned('unknown')]
+        bankProxyClient.findReturns(NORTH) >> []
 
         when:
         runJobs()
 
         then:
-        0 * proxies.confirmReturn(*_)
+        0 * bankProxyClient.confirmReturn(*_)
         state(jdbc, id) == ['SETTLED', null, null, null]
         errors().size() == 2
     }

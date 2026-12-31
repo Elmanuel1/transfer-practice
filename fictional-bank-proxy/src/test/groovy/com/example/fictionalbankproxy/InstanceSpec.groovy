@@ -268,20 +268,20 @@ class InstanceSpec extends FictionalBankSpecification {
     def "of two answers about one payment that are saved together, only the one of the last claim counts, and it is sent again once"() {
         given: "an instance that calls no bank by itself"
         def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
-        def payments = app.context.getBean(PaymentService)
+        def paymentService = app.context.getBean(PaymentService)
         saveUnsent()
 
         and: "it is the one that is due longest, also when other tests left some"
         timePasses('10 days')
-        def send = payments.saveNextSends(1).first()
+        def send = paymentService.saveNextSends(1).first()
         timePasses('10 days')
-        def claimed = payments.claimNextFollowUpRequests(1).first()
+        def claimed = paymentService.claimNextFollowUpRequests(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
         def old = new CompletedRequest.CreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
         def last = new CompletedRequest.StatusRequest(claimed, new StatusReply.NotFound())
 
         when:
-        def sendAgain = payments.saveReplies(oldFirst ? [old, last] : [last, old])
+        def sendAgain = paymentService.saveReplies(oldFirst ? [old, last] : [last, old])
 
         then:
         sendAgain*.present == (oldFirst ? [false, true] : [true, false])
@@ -302,7 +302,7 @@ class InstanceSpec extends FictionalBankSpecification {
         given: "an instance that looks for messages only once, when it starts"
         def app = new ProxyApp(bank.url(), ['bank-proxy.poll-every': '1h'])
         ProxyApp.awaitIdle()
-        def messages = app.context.getBean(MessageService)
+        def messageService = app.context.getBean(MessageService)
         def (first, second, third) = ['a', 'b', 'c'].collect { it + UUID.randomUUID().toString().substring(1) }
         [first, second, third].each { saveUnsent(it) }
         paidMessages(second, 1)
@@ -311,11 +311,11 @@ class InstanceSpec extends FictionalBankSpecification {
         when: "a batch waits for the first payment, although its message came last"
         def batch
         def meanwhile = whileLocked("SELECT 1 FROM payments WHERE id = '$first' FOR UPDATE") {
-            batch = CompletableFuture.supplyAsync { messages.processNext(50) }
+            batch = CompletableFuture.supplyAsync { messageService.processNext(50) }
             soon.eventually { assert jdbc.sql('SELECT count(*) FROM pg_locks WHERE NOT granted').query(Integer).single() == 1 }
             paidMessages(third, 1)
             [jdbc.sql('SELECT id FROM payments WHERE id = ? FOR UPDATE NOWAIT').param(second).query(String).single(),
-             CompletableFuture.supplyAsync { messages.processNext(50) }.get(5, TimeUnit.SECONDS), unprocessed(third)]
+             CompletableFuture.supplyAsync { messageService.processNext(50) }.get(5, TimeUnit.SECONDS), unprocessed(third)]
         }
 
         then:
@@ -363,16 +363,16 @@ class InstanceSpec extends FictionalBankSpecification {
     def "an answer that contradicts the result of another one in the same batch is saved, and a person is called"() {
         given: "an instance that calls no bank by itself"
         def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
-        def payments = app.context.getBean(PaymentService)
+        def paymentService = app.context.getBean(PaymentService)
         saveUnsent()
         timePasses('10 days')
-        def send = payments.saveNextSends(1).first()
+        def send = paymentService.saveNextSends(1).first()
         timePasses('10 days')
-        def claimed = payments.claimNextFollowUpRequests(1).first()
+        def claimed = paymentService.claimNextFollowUpRequests(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
 
         when:
-        payments.saveReplies([
+        paymentService.saveReplies([
                 new CompletedRequest.StatusRequest(claimed, new StatusReply.Paid()),
                 new CompletedRequest.CreditTransfer(send.claimed(), new SendReply.Failed('AC04')),
         ])
@@ -393,7 +393,7 @@ class InstanceSpec extends FictionalBankSpecification {
         ids.each { saveUnsent(it) }
         def paymentIds = ids.collect { new PaymentId(it) }
         def database = app.context.getBean(Database)
-        def payments = app.context.getBean(PaymentRepository)
+        def paymentRepository = app.context.getBean(PaymentRepository)
         def client = app.context.getBean(JdbcClient)
 
         when: "PostgreSQL finds the rows by their ids for one, and in the order of the table for the other"
@@ -403,7 +403,7 @@ class InstanceSpec extends FictionalBankSpecification {
                     database.inTransaction({ DbTransaction tx ->
                         client.sql("SET LOCAL $notUsed = off".toString()).update()
                         client.sql('SET LOCAL enable_bitmapscan = off').update()
-                        payments.findAllForUpdate(tx, paymentIds).size()
+                        paymentRepository.findAllForUpdate(tx, paymentIds).size()
                     } as Function)
                 }
             }, { Thread.startVirtualThread(it) })

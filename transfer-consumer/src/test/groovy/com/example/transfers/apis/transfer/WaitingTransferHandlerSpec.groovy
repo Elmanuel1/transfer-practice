@@ -61,16 +61,16 @@ class WaitingTransferHandlerSpec extends Specification {
     WaitingTransferHandler handler
 
     @Autowired
-    TransferService transfers
+    TransferService transferService
 
     @Autowired
-    TransferRepository repository
+    TransferRepository transferRepository
 
     @Autowired
-    QuoteService quotes
+    QuoteService quoteService
 
     @Autowired
-    LedgerClient ledger
+    LedgerClient ledgerClient
 
     @Autowired
     JdbcClient jdbc
@@ -102,21 +102,21 @@ class WaitingTransferHandlerSpec extends Specification {
         3.times { handle(id) }
 
         then:
-        transfers.find(id) instanceof CompletedTransfer
+        transferService.find(id) instanceof CompletedTransfer
         [usd('acc_1'), usd('acc_2')] == [[before[0][0] - 10.1, before[0][1] - 10.1], [before[1][0] + 10, before[1][1] + 10]]
     }
 
     def "when the answer of the ledger got lost, the next message gets it, and the money does not move again"() {
         given:
         def id = waiting(BEN) { transferId, quote -> new FirstRequest.Pay(new CompletedTransfer(transferId, quote, quote.price()), ago(6)) }
-        ledger.record(id, LedgerRequestMapper.toRequest(transfers.find(id) as WaitingTransfer))
+        ledgerClient.record(id, LedgerRequestMapper.toRequest(transferService.find(id) as WaitingTransfer))
         def moved = usd('acc_1')
 
         when:
         handle(id)
 
         then:
-        transfers.find(id) instanceof CompletedTransfer
+        transferService.find(id) instanceof CompletedTransfer
         usd('acc_1') == moved
     }
 
@@ -138,7 +138,7 @@ class WaitingTransferHandlerSpec extends Specification {
         def lines = log.list.findAll { it.level == Level.ERROR }*.formattedMessage
         lines.size() == 1
         lines[0].startsWith("The ledger cannot do DELIVER of transfer $id, which keeps waiting: ")
-        transfers.find(id) instanceof WaitingTransfer.Deliver
+        transferService.find(id) instanceof WaitingTransfer.Deliver
         [errors.count(), usd('acc_1')] == [before[0] + 1, before[1]]
 
         cleanup:
@@ -156,7 +156,7 @@ class WaitingTransferHandlerSpec extends Specification {
         (1..2).collect { instances.submit { together.await(); handle(id) } }*.get()
 
         then:
-        (transfers.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
+        (transferService.find(id) as WaitingForBank).request() == BankRequest.SEND_TO_BANK
         usd('acc_1') == [before[0], before[1] - 10.1]
 
         cleanup:
@@ -173,7 +173,7 @@ class WaitingTransferHandlerSpec extends Specification {
 
         then:
         thrown(RequestTooRecentException)
-        transfers.find(id) instanceof WaitingTransfer
+        transferService.find(id) instanceof WaitingTransfer
         usd('acc_1') == before
 
         where:
@@ -189,7 +189,7 @@ class WaitingTransferHandlerSpec extends Specification {
         handle(id)
 
         then:
-        transfers.find(id) instanceof WaitingTransfer
+        transferService.find(id) instanceof WaitingTransfer
         usd('acc_1') == before
     }
 
@@ -202,7 +202,7 @@ class WaitingTransferHandlerSpec extends Specification {
         handle(id)
 
         then:
-        with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AM04' }
+        with(transferService.find(id) as BankTransfer.Rejected) { reasonCode() == 'AM04' }
         [usd('acc_1'), usd('acc_2')] == before
     }
 
@@ -216,7 +216,7 @@ class WaitingTransferHandlerSpec extends Specification {
         handle(id)
 
         then:
-        transfers.find(id) instanceof BankTransfer.Settled
+        transferService.find(id) instanceof BankTransfer.Settled
         usd('acc_1') == [held[0] - 10.1, held[1]]
     }
 
@@ -268,10 +268,10 @@ class WaitingTransferHandlerSpec extends Specification {
         when:
         def event = instances.submit {
             inTransaction { tx ->
-                def waiting = transfers.findForUpdate(tx, id)
+                def waiting = transferService.findForUpdate(tx, id)
                 hasLock.countDown()
                 finish.await(20, TimeUnit.SECONDS)
-                transfers.update(tx, waiting.returned('AC04', Instant.now()))
+                transferService.update(tx, waiting.returned('AC04', Instant.now()))
             }
         }
         hasLock.await(10, TimeUnit.SECONDS)
@@ -288,14 +288,14 @@ class WaitingTransferHandlerSpec extends Specification {
         carriedOut.get(10, TimeUnit.SECONDS)
 
         then:
-        with(transfers.find(id) as WaitingTransfer.Return) { before() instanceof BankTransfer.Settled }
+        with(transferService.find(id) as WaitingTransfer.Return) { before() instanceof BankTransfer.Settled }
         usd('acc_1') == [held[0] - 10.1, held[1]]
 
         when: "the message of its next request"
         handle(id)
 
         then:
-        with(transfers.find(id) as BankTransfer.Returned) { reasonCode() == 'AC04' }
+        with(transferService.find(id) as BankTransfer.Returned) { reasonCode() == 'AC04' }
         usd('acc_1') == [held[0] - 0.1, held[1] + 10]
 
         cleanup:
@@ -317,13 +317,13 @@ class WaitingTransferHandlerSpec extends Specification {
 
     private String waiting(Counterparty to = SampleData.ADA, BigDecimal amount = 10, Closure<Transfer> make) {
         def id = UUID.randomUUID().toString()
-        def quoteId = quotes.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
-        inTransaction { tx -> repository.insert(tx, make(id, quotes.find(quoteId))) }
+        def quoteId = quoteService.create(UUID.randomUUID().toString(), SampleData.order('acc_1', amount, to), Instant.now()).id()
+        inTransaction { tx -> transferRepository.insert(tx, make(id, quoteService.find(quoteId))) }
         id
     }
 
     private void update(String id, Closure<Transfer> change) {
-        inTransaction { tx -> repository.update(tx, change(transfers.findForUpdate(tx, id))) }
+        inTransaction { tx -> transferRepository.update(tx, change(transferService.findForUpdate(tx, id))) }
     }
 
     private void inTransaction(Closure<?> work) {
@@ -331,7 +331,7 @@ class WaitingTransferHandlerSpec extends Specification {
     }
 
     private List<BigDecimal> usd(String account) {
-        ledger.findBalancesWithPosted(account).find { it.currency() == Currency.USD }.with { [it.posted().get(), it.available()] }
+        ledgerClient.findBalancesWithPosted(account).find { it.currency() == Currency.USD }.with { [it.posted().get(), it.available()] }
     }
 
     private Timer duration(String request, boolean first) {

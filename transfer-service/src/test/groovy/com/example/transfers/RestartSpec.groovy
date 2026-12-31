@@ -32,9 +32,9 @@ class RestartSpec extends Specification {
         LedgerAppRunner.openAccount('restarted', [USD: 1000])
         def quote = before.getBean(QuoteService).create('key', order, Instant.now())
         def transfer = before.getBean(TransferService).create(quote.id(), InstantSource.system())
-        def transfers = before.getBean(TransferService)
+        def transferService = before.getBean(TransferService)
         before.getBean(Database).inTransaction({ tx ->
-            transfers.update(tx, transfers.findForUpdate(tx, transfer.id()).paid(Instant.now()).returned('AC04', Instant.now()))
+            transferService.update(tx, transferService.findForUpdate(tx, transfer.id()).paid(Instant.now()).returned('AC04', Instant.now()))
         } as Consumer<DbTransaction>)
         before.close()
 

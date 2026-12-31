@@ -24,7 +24,7 @@ import static com.example.transfers.models.currency.Currency.USD
 class LedgerDownSpec extends ApiSpecification {
 
     @Autowired
-    QuoteRepository quotes
+    QuoteRepository quoteRepository
 
     @Autowired
     MeterRegistry registry
@@ -41,7 +41,7 @@ class LedgerDownSpec extends ApiSpecification {
         given:
         def order = SampleData.order('acc_1', 10, receiver, USD, LocalDate.now(ZoneOffset.UTC).plusDays(days))
         def quote = new Quote("qt_${UUID.randomUUID()}", UUID.randomUUID().toString(), bank, order, order, new Price(0.10, 1.0, 10, USD), Instant.now().plusSeconds(60))
-        quotes.insert(quote)
+        quoteRepository.insert(quote)
         def calls = registry.get('ledger.calls').tags('call', 'Record', 'result', 'no_answer').counter()
         def before = calls.count()
 

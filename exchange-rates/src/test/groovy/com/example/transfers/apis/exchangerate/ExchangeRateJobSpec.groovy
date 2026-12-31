@@ -23,9 +23,9 @@ class ExchangeRateJobSpec extends Specification {
     def registry = new SimpleMeterRegistry()
     def source = new RateSourceProperties(Path.of('unused'), Duration.ofMinutes(1))
     def provider = Mock(ExchangeRateProvider)
-    def rates = Mock(ExchangeRateService)
+    def exchangeRateService = Mock(ExchangeRateService)
     def cache = Mock(ExchangeRateCache)
-    def job = new ExchangeRateJob(source, provider, rates, cache, new Metrics(registry))
+    def job = new ExchangeRateJob(source, provider, exchangeRateService, cache, new Metrics(registry))
 
     def toEuro = new ExchangeRate(USD, EUR, 0.92, Instant.now(), Instant.now())
     def toYen = new ExchangeRate(USD, JPY, 150, Instant.now(), Instant.now())
@@ -38,7 +38,7 @@ class ExchangeRateJobSpec extends Specification {
         1 * provider.fetchAll(_) >> [toEuro, toYen]
 
         then:
-        1 * rates.save([toEuro, toYen])
+        1 * exchangeRateService.save([toEuro, toYen])
 
         then:
         1 * cache.deleteAll([toEuro, toYen]) >> new CacheResult.Done()
@@ -60,7 +60,7 @@ class ExchangeRateJobSpec extends Specification {
     def "when the save fails, the cache keeps the rates that are still the newest"() {
         given:
         provider.fetchAll(_) >> [toEuro]
-        rates.save(_) >> { throw new IllegalStateException('no database') }
+        exchangeRateService.save(_) >> { throw new IllegalStateException('no database') }
 
         when:
         job.run()

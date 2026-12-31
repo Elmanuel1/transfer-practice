@@ -34,7 +34,7 @@ import static com.example.transfers.models.currency.Currency.EUR
 class BankPaymentHandlerSpec extends Specification {
 
     @SpringBean
-    BankProxyClient proxies = Mock()
+    BankProxyClient bankProxyClient = Mock()
 
     @Autowired
     @Qualifier('waitingTransferHandler')
@@ -49,7 +49,7 @@ class BankPaymentHandlerSpec extends Specification {
     RequestHandler north
 
     @Autowired
-    TransferService service
+    TransferService transferService
 
     @Autowired
     JdbcClient jdbc
@@ -62,12 +62,12 @@ class BankPaymentHandlerSpec extends Specification {
         transfers.handle(id, 'SEND_TO_BANK')
 
         then:
-        1 * proxies.send(bank, { PaymentOrder order ->
+        1 * bankProxyClient.send(bank, { PaymentOrder order ->
             order.id() == id && order.amount() == 9.20 && order.currency() == EUR && order.message() == 'rent' &&
                     order.sender() == new Sender('acc_1', 'Alice Martin', '12 Pine Street', '10001', 'New York', 'US') &&
                     order.receiver() == new Receiver('Bo', 'DEUTDEFF', 'DE89370400440532013000')
         }) >> new PaymentAnswer.InProgress(false)
-        0 * proxies._
+        0 * bankProxyClient._
         state(jdbc, id) == ['IN_PROGRESS', 'RESULT', null, null]
 
         where:
@@ -78,7 +78,7 @@ class BankPaymentHandlerSpec extends Specification {
         given:
         def id = save(jdbc, [request: 'SEND_TO_BANK'])
         def before = version(jdbc, id)
-        proxies.send(*_) >> new PaymentAnswer.Pending()
+        bankProxyClient.send(*_) >> new PaymentAnswer.Pending()
 
         when:
         transfers.handle(id, 'SEND_TO_BANK')
@@ -91,7 +91,7 @@ class BankPaymentHandlerSpec extends Specification {
         given:
         def id = save(jdbc, [request: 'SEND_TO_BANK'])
         def before = version(jdbc, id)
-        proxies.send(*_) >> new PaymentAnswer.NoAnswer('DEADLINE_EXCEEDED')
+        bankProxyClient.send(*_) >> new PaymentAnswer.NoAnswer('DEADLINE_EXCEEDED')
 
         when:
         transfers.handle(id, 'SEND_TO_BANK')
@@ -109,7 +109,7 @@ class BankPaymentHandlerSpec extends Specification {
         transfers.handle(id, message)
 
         then:
-        0 * proxies._
+        0 * bankProxyClient._
 
         where:
         what                             | message        | row
@@ -125,7 +125,7 @@ class BankPaymentHandlerSpec extends Specification {
         def id = save(jdbc, [request: request])
 
         when:
-        service.cancel(id, Instant.now())
+        transferService.cancel(id, Instant.now())
 
         then:
         state(jdbc, id) == ['IN_PROGRESS', request, 'REQUESTED', null]
@@ -134,9 +134,9 @@ class BankPaymentHandlerSpec extends Specification {
         transfers.handle(id, request)
 
         then:
-        (request == 'RESULT' ? 1 : 0) * proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
-        1 * proxies.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> answer
-        0 * proxies._
+        (request == 'RESULT' ? 1 : 0) * bankProxyClient.find(PARTNER, [id]) >> [(id): new PaymentAnswer.InProgress(false)]
+        1 * bankProxyClient.requestCancellation(PARTNER, id, { it == 9.20 }, EUR) >> answer
+        0 * bankProxyClient._
         state(jdbc, id) == after
 
         where:
@@ -157,8 +157,8 @@ class BankPaymentHandlerSpec extends Specification {
         transfers.handle(id, 'RESULT')
 
         then:
-        1 * proxies.find(PARTNER, [id]) >> [(id): answer]
-        0 * proxies._
+        1 * bankProxyClient.find(PARTNER, [id]) >> [(id): answer]
+        0 * bankProxyClient._
         state(jdbc, id) == after
 
         where:
@@ -177,8 +177,8 @@ class BankPaymentHandlerSpec extends Specification {
         partner.handle(id, status)
 
         then:
-        1 * proxies.find(PARTNER, [id]) >> [(id): answer]
-        0 * proxies._
+        1 * bankProxyClient.find(PARTNER, [id]) >> [(id): answer]
+        0 * bankProxyClient._
         state(jdbc, id) == after
 
         where:
@@ -202,8 +202,8 @@ class BankPaymentHandlerSpec extends Specification {
         partner.handle(id, status)
 
         then:
-        1 * proxies.find(PARTNER, [id]) >> [(id): answer]
-        0 * proxies._
+        1 * bankProxyClient.find(PARTNER, [id]) >> [(id): answer]
+        0 * bankProxyClient._
         state(jdbc, id) == after
 
         where:
@@ -223,13 +223,13 @@ class BankPaymentHandlerSpec extends Specification {
         north.handle(settled, 'PAID')
 
         then:
-        0 * proxies._
+        0 * bankProxyClient._
     }
 
     def "the same message twice saves one result"() {
         given:
         def id = save(jdbc, [request: 'RESULT'])
-        proxies.find(PARTNER, [id]) >> [(id): new PaymentAnswer.Paid()]
+        bankProxyClient.find(PARTNER, [id]) >> [(id): new PaymentAnswer.Paid()]
         partner.handle(id, 'PAID')
         def after = version(jdbc, id)
 
@@ -243,8 +243,8 @@ class BankPaymentHandlerSpec extends Specification {
     def "a customer who cancels while the proxy answers keeps the wish, and the result stands"() {
         given:
         def id = save(jdbc, [request: 'RESULT'])
-        proxies.find(PARTNER, [id]) >> {
-            service.cancel(id, Instant.now())
+        bankProxyClient.find(PARTNER, [id]) >> {
+            transferService.cancel(id, Instant.now())
             [(id): new PaymentAnswer.Paid()]
         }
 
@@ -258,7 +258,7 @@ class BankPaymentHandlerSpec extends Specification {
     def "a result that the proxy cannot give now is asked for again"() {
         given:
         def id = save(jdbc, [request: 'RESULT'])
-        proxies.find(*_) >> { throw new BankProxyFailedException(PARTNER, new IllegalStateException('down')) }
+        bankProxyClient.find(*_) >> { throw new BankProxyFailedException(PARTNER, new IllegalStateException('down')) }
 
         when:
         partner.handle(id, 'PAID')

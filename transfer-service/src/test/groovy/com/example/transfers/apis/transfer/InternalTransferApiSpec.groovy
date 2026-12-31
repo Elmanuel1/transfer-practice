@@ -23,10 +23,10 @@ class InternalTransferApiSpec extends ApiSpecification {
     Database database
 
     @Autowired
-    QuoteService quotes
+    QuoteService quoteService
 
     @Autowired
-    TransferRepository repository
+    TransferRepository transferRepository
 
     def "a quote gives the price, with a fee of 1% rounded up, and moves no money"() {
         given:
@@ -108,12 +108,12 @@ class InternalTransferApiSpec extends ApiSpecification {
         def from = newAccount(1000)
         def quoted = quote(from, newAccount(0), 100).body.id
         jdbc.sql('UPDATE quotes SET expires_at = ? WHERE id = ?').params(Instant.now().plusMillis(500).atOffset(ZoneOffset.UTC), quoted).update()
-        def quote = quotes.find(quoted)
+        def quote = quoteService.find(quoted)
         CompletableFuture<Reply> waiting = null
 
         when:
         database.inTransaction({ tx ->
-            repository.insert(tx, Transfer.start(UUID.randomUUID().toString(), quote, Instant.now()))
+            transferRepository.insert(tx, Transfer.start(UUID.randomUUID().toString(), quote, Instant.now()))
             waiting = CompletableFuture.supplyAsync { createTransfer(quoted) }
             new PollingConditions(timeout: 5).eventually {
                 assert jdbc.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")

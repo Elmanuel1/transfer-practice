@@ -45,7 +45,7 @@ abstract class ApiSpecification extends Specification {
     JdbcClient jdbc
 
     @Autowired
-    TransferService transfers
+    TransferService transferService
 
     @Autowired
     Database database
@@ -129,8 +129,8 @@ abstract class ApiSpecification extends Specification {
 
     void saveBankReport(String transferId, String answer, String reasonCode = null) {
         inTransaction { tx ->
-            def transfer = transfers.findForUpdate(tx, transferId)
-            transfers.update(tx, switch (answer) {
+            def transfer = transferService.findForUpdate(tx, transferId)
+            transferService.update(tx, switch (answer) {
                 case 'PAID' -> transfer.paid(Instant.now())
                 case 'NOT_PAID' -> transfer.notPaid(reasonCode, Instant.now())
                 case 'CANCELLED' -> transfer.cancelledByCustomer(Instant.now())
@@ -145,7 +145,7 @@ abstract class ApiSpecification extends Specification {
 
     // An early return waits for two requests, one after the other.
     void carryOut(String transferId) {
-        while (transfers.carryOut(transferId, Duration.ZERO, Duration.ofDays(1), Instant.now()).present) { }
+        while (transferService.carryOut(transferId, Duration.ZERO, Duration.ofDays(1), Instant.now()).present) { }
     }
 
     /** What the transfer moved in the ledger, in order: from, to, the amount and its currency. */
