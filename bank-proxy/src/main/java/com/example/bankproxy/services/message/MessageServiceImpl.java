@@ -3,12 +3,16 @@ package com.example.bankproxy.services.message;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.exception.MessageFailedException;
 import com.example.bankproxy.models.message.BankMessage;
+import com.example.bankproxy.models.payment.Decision;
+import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
+import com.example.bankproxy.models.payment.SavedDecision;
 import com.example.bankproxy.repositories.message.MessageRepository;
 import com.example.bankproxy.services.payment.PaymentService;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -43,18 +47,21 @@ class MessageServiceImpl implements MessageService {
     public int processNext(int limit) {
         return database.inTransaction((DbTransaction tx) -> {
             List<BankMessage> batch = messageRepository.claimNextMessages(tx, limit);
+            List<SavedDecision> saved = new ArrayList<>();
             for (BankMessage message : batch) {
                 PaymentId paymentId = message.paymentId();
                 try {
-                    if (paymentService.apply(tx, message)) {
+                    saved.addAll(paymentService.apply(tx, message));
+                    if (saved.getLast().decision() instanceof Decision.RecordResult(Payment.Paid _)) {
                         // "Failed" gave no money back yet, because the bank did not confirm it. One of the two is wrong all the same.
-                        messageRepository.findLastFailure(paymentId).ifPresent(code -> tx.afterCommit(() ->
-                                paymentLog.rejectReport(paymentId, "is PAID, and the bank reported %s too".formatted(code))));
+                        messageRepository.findLastFailure(paymentId).ifPresent(code -> saved.add(new SavedDecision(
+                                paymentId, new Decision.ManualReview("is PAID, and the bank reported %s too".formatted(code)))));
                     }
                 } catch (RuntimeException failed) {
                     throw new MessageFailedException(message.id(), failed);
                 }
             }
+            tx.afterCommit(() -> saved.forEach(paymentLog::log));
             return batch.size();
         });
     }

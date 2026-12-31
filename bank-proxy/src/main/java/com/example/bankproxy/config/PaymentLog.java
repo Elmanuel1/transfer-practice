@@ -5,11 +5,10 @@ import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentStatus;
-import com.example.bankproxy.models.payment.RetryPolicy;
+import com.example.bankproxy.models.payment.SavedDecision;
 import com.example.bankproxy.models.payment.SendCount;
 import com.example.transfers.config.Metrics;
 import io.micrometer.core.instrument.Counter;
-import java.time.Instant;
 import java.util.List;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
@@ -55,21 +54,32 @@ public class PaymentLog {
         callPerson(id, reason);
     }
 
-    /** Tells what was decided about a payment, which it takes as it was before the decision. */
-    public void follow(Payment before, Decision decision, Instant now, RetryPolicy policy) {
-        PaymentId id = before.order().id();
-        if (decision.payment() instanceof Payment.Final result) {
-            String origin = result instanceof Payment.Cancelled cancelled ? cancelled.cancelledBy().name() : NOBODY;
-            results(result.status(), origin).increment();
-            info(id).addKeyValue("cancelled_by", origin).log("Payment {} is {}", id, result.status());
-            return;
+    /** Tells what was decided about a payment, once that is saved. */
+    public void log(SavedDecision saved) {
+        PaymentId id = saved.paymentId();
+        switch (saved.decision()) {
+            case Decision.NoChange _ -> log.atDebug().addKeyValue("transfer_id", id.value()).log("A message changes nothing about payment {}", id);
+            case Decision.ManualReview review -> rejectReport(id, review.reason());
+            case Decision.RecordReturnedMoney _ -> info(id).log("The money of payment {} came back", id);
+            case Decision.RecordResult(Payment.Final payment) -> {
+                String origin = payment instanceof Payment.Cancelled cancelled ? cancelled.cancelledBy().name() : NOBODY;
+                results(payment.status(), origin).increment();
+                info(id).addKeyValue("cancelled_by", origin).log("Payment {} is {}", id, payment.status());
+            }
+            case Decision.SendAgain _ -> logOverdue(saved);
+            case Decision.KeepOpen open -> {
+                logOverdue(saved);
+                if (open.reviewReason() != null) {
+                    callPerson(id, open.reviewReason());
+                }
+            }
         }
-        if (before instanceof Payment.Open open && open.isOverdue(now, policy)) {
+    }
+
+    private void logOverdue(SavedDecision saved) {
+        if (saved.overdueSince() != null) {
             overdue.increment();
-            callPerson(id, "has no result since " + open.openSince());
-        }
-        if (decision instanceof Decision.CallPerson call) {
-            callPerson(id, call.reason());
+            callPerson(saved.paymentId(), "has no result since " + saved.overdueSince());
         }
     }
 

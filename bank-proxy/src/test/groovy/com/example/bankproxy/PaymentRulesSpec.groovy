@@ -40,17 +40,17 @@ class PaymentRulesSpec extends Specification {
 
         where:
         sends | asked | reply                          || decision
-        1     | 179   | new StatusReply.NotFound()     || Decision.AskAgain
+        1     | 179   | new StatusReply.NotFound()     || Decision.KeepOpen
         1     | 180   | new StatusReply.NotFound()     || Decision.SendAgain
-        2     | 179   | new StatusReply.NotFound()     || Decision.AskAgain
+        2     | 179   | new StatusReply.NotFound()     || Decision.KeepOpen
         2     | 180   | new StatusReply.NotFound()     || Decision.SendAgain
-        3     | 180   | new StatusReply.NotFound()     || Decision.AskAgain
-        1     | 0     | new StatusReply.Failed('AC04') || Decision.End
-        2     | 179   | new StatusReply.Failed('AC04') || Decision.AskAgain
-        2     | 180   | new StatusReply.Failed('AC04') || Decision.End
-        3     | 0     | new StatusReply.Paid()         || Decision.End
-        3     | 9999  | new StatusReply.InProgress()   || Decision.AskAgain
-        3     | 9999  | new BankReply.NoAnswer()       || Decision.AskAgain
+        3     | 180   | new StatusReply.NotFound()     || Decision.KeepOpen
+        1     | 0     | new StatusReply.Failed('AC04') || Decision.RecordResult
+        2     | 179   | new StatusReply.Failed('AC04') || Decision.KeepOpen
+        2     | 180   | new StatusReply.Failed('AC04') || Decision.RecordResult
+        3     | 0     | new StatusReply.Paid()         || Decision.RecordResult
+        3     | 9999  | new StatusReply.InProgress()   || Decision.KeepOpen
+        3     | 9999  | new BankReply.NoAnswer()       || Decision.KeepOpen
     }
 
     def "a person is told of each limit, when a call takes #call s, a check comes #late s late, and 'not found' counts after #trusted s"() {

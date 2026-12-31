@@ -6,6 +6,7 @@ import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Payment;
+import com.example.bankproxy.models.payment.SavedDecision;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.transfers.database.DbTransaction;
@@ -51,6 +52,6 @@ public interface PaymentService {
      */
     Payment requestCancellation(PaymentOrder order, CancelledBy requestedBy);
 
-    /** Changes the payment in the transaction that marks the message as processed, and returns whether a "paid" in it gave the payment its result. */
-    boolean apply(DbTransaction tx, BankMessage message);
+    /** Decides what the message means for its payment, saves that in the transaction that marks the message as processed, and returns it. */
+    List<SavedDecision> apply(DbTransaction tx, BankMessage message);
 }
