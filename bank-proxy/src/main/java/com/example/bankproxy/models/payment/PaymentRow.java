@@ -103,7 +103,7 @@ public record PaymentRow(
                         cancellation,
                         toNextCall());
             case PAID -> new Payment.Paid(order, cancellation);
-            case NOT_PAID -> new Payment.NotPaid(order, reasonCode, cancellation);
+            case NOT_PAID, FAILED -> new Payment.NotPaid(order, reasonCode, cancellation);
             case CANCELLED ->
                 new Payment.Cancelled(order, CancelledBy.valueOf(Objects.requireNonNull(cancelledBy)), cancellation);
         };

@@ -10,6 +10,7 @@ import com.example.bankclient.models.payment.Sender
 import com.example.transfers.config.RequestHandler
 import com.example.transfers.exception.BankProxyDidNotAnswerException
 import com.example.transfers.services.transfer.TransferService
+import io.micrometer.core.instrument.MeterRegistry
 import org.spockframework.spring.SpringBean
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
@@ -53,6 +54,17 @@ class BankPaymentHandlerSpec extends Specification {
 
     @Autowired
     JdbcClient jdbc
+
+    @Autowired
+    MeterRegistry registry
+
+    def "a message #status whose last try got no answer has a counter from the start"() {
+        expect:
+        registry.get('transfer.requests.exhausted').tag('request', status).counter().count() == 0
+
+        where:
+        status << ['IN_PROGRESS', 'PAID', 'NOT_PAID', 'FAILED', 'CANCELLED']
+    }
 
     def "a payment goes to the proxy of its bank with all that the bank needs, and waits for the result"() {
         given:
@@ -186,6 +198,7 @@ class BankPaymentHandlerSpec extends Specification {
         'PAID'        | new PaymentAnswer.Paid()                                 || ['IN_PROGRESS', 'DELIVER', null, null]
         'IN_PROGRESS' | new PaymentAnswer.Paid()                                 || ['IN_PROGRESS', 'DELIVER', null, null]
         'NOT_PAID'    | new PaymentAnswer.NotPaid('AC04')                        || ['IN_PROGRESS', 'RETURN', null, 'AC04']
+        'FAILED'      | new PaymentAnswer.NotPaid('AC04')                        || ['IN_PROGRESS', 'RETURN', null, 'AC04']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.TIME_LIMIT)       || ['IN_PROGRESS', 'RETURN', null, 'AB03']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.BANK_UNAVAILABLE) || ['IN_PROGRESS', 'RETURN', null, 'AB07']
         'CANCELLED'   | new PaymentAnswer.Cancelled(CancelledBy.NOT_FOUND)        || ['IN_PROGRESS', 'RETURN', null, 'AB06']

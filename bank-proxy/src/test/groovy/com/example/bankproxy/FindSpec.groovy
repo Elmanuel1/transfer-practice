@@ -45,6 +45,8 @@ class FindSpec extends ProxySpecification {
         [status: 'PAID'] + SENT                                  | PaymentStatus.PAYMENT_STATUS_PAID        | ''     | CancelledBy.CANCELLED_BY_UNSPECIFIED
         [status: 'NOT_PAID'] + SENT                              | PaymentStatus.PAYMENT_STATUS_NOT_PAID    | ''     | CancelledBy.CANCELLED_BY_UNSPECIFIED
         [status: 'NOT_PAID', reason_code: 'AC04'] + SENT         | PaymentStatus.PAYMENT_STATUS_NOT_PAID    | 'AC04' | CancelledBy.CANCELLED_BY_UNSPECIFIED
+        [status: 'FAILED'] + SENT                                | PaymentStatus.PAYMENT_STATUS_NOT_PAID    | ''     | CancelledBy.CANCELLED_BY_UNSPECIFIED
+        [status: 'FAILED', reason_code: 'AC04'] + SENT           | PaymentStatus.PAYMENT_STATUS_NOT_PAID    | 'AC04' | CancelledBy.CANCELLED_BY_UNSPECIFIED
         [status: 'CANCELLED', cancelled_by: 'CUSTOMER']          | PaymentStatus.PAYMENT_STATUS_CANCELLED   | ''     | CancelledBy.CANCELLED_BY_CUSTOMER
         [status: 'CANCELLED', cancelled_by: 'TIME_LIMIT']        | PaymentStatus.PAYMENT_STATUS_CANCELLED   | ''     | CancelledBy.CANCELLED_BY_TIME_LIMIT
         [status: 'CANCELLED', cancelled_by: 'BANK_UNAVAILABLE']  | PaymentStatus.PAYMENT_STATUS_CANCELLED   | ''     | CancelledBy.CANCELLED_BY_BANK_UNAVAILABLE

@@ -66,7 +66,7 @@ start_the_debezium_of_the_bank() (
     until_true slot_is_used
 )
 
-every_payment_has_a_result() { is_true_of_the_bank "SELECT count(*) > 50 AND bool_and(status IN ('PAID', 'NOT_PAID', 'CANCELLED')) FROM payments"; }
+every_payment_has_a_result() { is_true_of_the_bank "SELECT count(*) > 50 AND bool_and(status IN ('PAID', 'NOT_PAID', 'FAILED', 'CANCELLED')) FROM payments"; }
 bank_has_none_twice() { [ -z "$(grep '^TAKEN' "$OUT/bank.log" | sort | uniq -d)" ]; }
 # No money of a payment that the bank made went back, and no customer paid for one that it did not make.
 bank_paid_what_the_customers_paid() {
@@ -76,7 +76,7 @@ bank_paid_what_the_customers_paid() {
 # Kafka waits 3 seconds before it gives a new reader its partitions, so the reader has to wait longer than that.
 every_result_is_in_kafka() {
     docker exec "$BROKER" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server 127.0.0.1:59092 --topic partner.public.payments \
-        --from-beginning --timeout-ms 10000 2> /dev/null | jq -r 'select(.status == "PAID" or .status == "NOT_PAID" or .status == "CANCELLED").id' \
+        --from-beginning --timeout-ms 10000 2> /dev/null | jq -r 'select(.status == "PAID" or .status == "NOT_PAID" or .status == "FAILED" or .status == "CANCELLED").id' \
         | sort -u > "$OUT/results_in_kafka.txt"
     diff -q <(bank_database -c 'SELECT id FROM payments' | sort) "$OUT/results_in_kafka.txt"
 }

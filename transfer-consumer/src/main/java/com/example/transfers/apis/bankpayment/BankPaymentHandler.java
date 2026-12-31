@@ -15,7 +15,7 @@ record BankPaymentHandler(BankPaymentService bankPaymentService, String topic, L
 
     @Override
     public Set<String> requests() {
-        return Set.of("IN_PROGRESS", "PAID", "NOT_PAID", "CANCELLED");
+        return Set.of("IN_PROGRESS", "PAID", "NOT_PAID", "FAILED", "CANCELLED");
     }
 
     @Override
