@@ -7,6 +7,7 @@ import com.example.bankproxy.models.payment.Payment
 import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.RetryPolicy
+import com.example.bankproxy.models.payment.SavedDecision
 import com.example.bankproxy.models.payment.SendCount
 import com.example.transfers.config.Metrics
 import com.example.transfers.models.currency.Currency
@@ -38,7 +39,8 @@ class PaymentLogSpec extends Specification {
         [26, 31, 36].each { minutes ->
             def asked = new NextCall(NextCall.Kind.FIND_STATUS, SENT.plus(Duration.ofMinutes(minutes)))
             def payment = new Payment.InProgress(order(), new SendCount(1, SENT, SENT), null, asked)
-            paymentLog.follow(payment, new Decision.AskAgain(payment), asked.at(), POLICY)
+            def overdueSince = payment.isOverdue(asked.at(), POLICY) ? payment.openSince() : null
+            paymentLog.log(new SavedDecision(id, new Decision.KeepOpen(payment), overdueSince))
         }
 
         then:
@@ -47,7 +49,7 @@ class PaymentLogSpec extends Specification {
 
     def "an answer that does not fit the payment counts"() {
         when:
-        paymentLog.rejectReport(id, 'is PAID, and the bank says RJCT')
+        paymentLog.log(new SavedDecision(id, new Decision.ManualReview('is PAID, and the bank says RJCT')))
 
         then:
         registry.get('bank.answers.rejected').counter().count() == 1
@@ -55,7 +57,7 @@ class PaymentLogSpec extends Specification {
 
     def "a result counts with who cancelled the payment"() {
         when:
-        paymentLog.follow(new Payment.Pending(order()), new Decision.End(new Payment.Cancelled(order(), CancelledBy.CUSTOMER, null)), SENT, POLICY)
+        paymentLog.log(new SavedDecision(id, new Decision.RecordResult(new Payment.Cancelled(order(), CancelledBy.CUSTOMER, null))))
 
         then:
         registry.get('bank.payments.results').tags('status', 'CANCELLED', 'cancelled_by', 'CUSTOMER').counter().count() == 1

@@ -5,7 +5,6 @@ import com.example.bankproxy.clients.SavedSend;
 import com.example.bankproxy.config.BankProxyProperties;
 import com.example.bankproxy.config.PaymentLog;
 import com.example.bankproxy.models.message.BankMessage;
-import com.example.bankproxy.models.message.Reaction;
 import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancelledBy;
@@ -13,6 +12,7 @@ import com.example.bankproxy.models.payment.ClaimedPayment;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
+import com.example.bankproxy.models.payment.SavedDecision;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentOrder;
 import com.example.bankproxy.models.payment.RetryPolicy;
@@ -91,8 +91,11 @@ class PaymentServiceImpl implements PaymentService {
             locked.payment().order().requireSameMoney(order);
             Payment changed = locked.payment().requestCancellation(requestedBy, locked.now(), policy);
             if (changed instanceof Payment.Open open && !open.equals(locked.payment())) {
-                follow(tx, List.of(new Change(locked, new Decision.AskAgain(open), locked.claimedUntil())));
-                tx.afterCommit(() -> paymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id()));
+                List<SavedDecision> saved = savePayments(tx, List.of(new Change(locked, new Decision.KeepOpen(open), locked.claimedUntil())));
+                tx.afterCommit(() -> {
+                    saved.forEach(paymentLog::log);
+                    paymentLog.info(order.id()).log("The cancellation of payment {} is saved", order.id());
+                });
             }
             return changed;
         });
@@ -114,9 +117,9 @@ class PaymentServiceImpl implements PaymentService {
                     Optional<LockedPayment<Payment.Pending>> next = paymentRepository.findNextToSendSkipLocked(tx, stopUnsentAfter);
                     next.ifPresent(locked -> {
                         PaymentId id = locked.payment().order().id();
-                        tx.afterCommit(() -> paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id));
                         Payment.Open stopped = locked.payment().requestCancellation(CancelledBy.BANK_UNAVAILABLE, locked.now(), policy);
-                        follow(tx, List.of(new Change(locked, new Decision.AskAgain(stopped), null)));
+                        savePayments(tx, List.of(new Change(locked, new Decision.KeepOpen(stopped), null)));
+                        tx.afterCommit(() -> paymentLog.info(id).log("Payment {} is not sent any more, because the bank does not answer", id));
                     });
                     return next.isPresent();
                 });
@@ -153,6 +156,7 @@ class PaymentServiceImpl implements PaymentService {
                     .stream()
                     .collect(Collectors.toMap(locked -> locked.payment().order().id(), Function.identity()));
             List<Change> changes = new ArrayList<>();
+            List<SavedDecision> saved = new ArrayList<>();
             List<Optional<ClaimedPayment<Payment.InProgress>>> nextSends = new ArrayList<>();
             for (CompletedRequest completed : replies) {
                 PaymentId id = completed.claimed().id();
@@ -160,10 +164,10 @@ class PaymentServiceImpl implements PaymentService {
                 String said = completed.contradiction(locked.payment());
                 if (said != null) {
                     paymentRepository.insertContradiction(tx, id, said);
-                    tx.afterCommit(() -> paymentLog.rejectReport(id, "is %s, and the bank says %s".formatted(locked.payment().status(), said)));
+                    saved.add(new SavedDecision(id, new Decision.ManualReview("is %s, and the bank says %s".formatted(locked.payment().status(), said))));
                 }
                 // As long as the claim is ours, nobody else has saved a reply. A customer can have asked for a cancellation.
-                Decision decision = locked.decide(completed, policy);
+                Decision.PaymentUpdate decision = locked.decide(completed, policy);
                 if (decision == null) {
                     nextSends.add(Optional.empty());
                     continue;
@@ -174,41 +178,37 @@ class PaymentServiceImpl implements PaymentService {
                 payment.put(id, change.after());
                 nextSends.add(change.nextSend());
             }
-            follow(tx, changes);
+            saved.addAll(savePayments(tx, changes));
+            tx.afterCommit(() -> saved.forEach(paymentLog::log));
             return nextSends;
         });
         return sendAgain.stream().map(saved -> saved.map(SavedSend::new)).toList();
     }
 
-    private void follow(DbTransaction tx, List<Change> changes) {
+    private List<SavedDecision> savePayments(DbTransaction tx, List<Change> changes) {
         paymentRepository.updateAll(tx, changes);
-        changes.forEach(change -> tx.afterCommit(() ->
-                paymentLog.follow(change.locked().payment(), change.decision(), change.locked().now(), policy)));
+        return changes.stream().map(change -> change.saved(policy)).toList();
     }
 
     @Override
-    public boolean apply(DbTransaction tx, BankMessage message) {
+    public List<SavedDecision> apply(DbTransaction tx, BankMessage message) {
         PaymentId id = message.paymentId();
         LockedPayment<Payment> locked = paymentRepository.findAllForUpdate(tx, List.of(id)).stream().findFirst().orElse(null);
         if (locked == null) {
-            tx.afterCommit(() -> paymentLog.rejectReport(id, "is not here, and the bank reports about it"));
-            return false;
+            return List.of(new SavedDecision(id, new Decision.ManualReview("is not here, and the bank reports about it")));
         }
-        // While a call to the bank is open, its claim stays.
-        Reaction reaction = message.decide(locked.payment(), locked.now(), policy);
-        switch (reaction) {
-            case Reaction.Nothing _ -> tx.afterCommit(() -> log.debug("Message {} changes nothing", message.id()));
-            case Reaction.CallPerson call -> tx.afterCommit(() -> paymentLog.rejectReport(id, call.reason()));
-            case Reaction.Follow next -> follow(tx, List.of(new Change(locked, next.decision(), locked.claimedUntil())));
-            case Reaction.Return back -> {
-                back.decisions().forEach(decision -> follow(tx, List.of(new Change(locked, decision, null))));
-                if (paymentRepository.insertReturn(tx, locked, back.reasonCode())) {
-                    tx.afterCommit(() -> paymentLog.info(id).log("The money of payment {} came back", id));
-                    return false;
-                }
-                tx.afterCommit(() -> paymentLog.rejectReport(id, "got its money back twice"));
+        Decision decision = message.decide(locked.payment(), locked.now(), policy);
+        return switch (decision) {
+            case Decision.NoChange _, Decision.ManualReview _ -> List.of(new SavedDecision(id, decision));
+            // While a call to the bank is open, its claim stays.
+            case Decision.PaymentUpdate update -> savePayments(tx, List.of(new Change(locked, update, locked.claimedUntil())));
+            case Decision.RecordReturnedMoney returned -> {
+                List<SavedDecision> saved = new ArrayList<>();
+                returned.saveFirst().forEach(update -> saved.addAll(savePayments(tx, List.of(new Change(locked, update, null)))));
+                boolean isNew = paymentRepository.insertReturn(tx, locked, returned.reasonCode());
+                saved.add(new SavedDecision(id, isNew ? returned : new Decision.ManualReview("got its money back twice")));
+                yield saved;
             }
-        }
-        return reaction instanceof Reaction.Follow(Decision.End(Payment.Paid _));
+        };
     }
 }

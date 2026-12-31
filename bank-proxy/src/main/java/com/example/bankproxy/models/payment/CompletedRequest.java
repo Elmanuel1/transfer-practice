@@ -11,7 +11,7 @@ public sealed interface CompletedRequest {
     /** Returns the code of the bank when it cannot be true together with what is saved. */
     @Nullable String contradiction(Payment saved);
 
-    Decision decide(Payment.Open saved, Instant now, RetryPolicy policy);
+    Decision.PaymentUpdate decide(Payment.Open saved, Instant now, RetryPolicy policy);
 
     record CreditTransfer(ClaimedPayment<Payment.InProgress> claimed, SendReply reply) implements CompletedRequest {
 
@@ -21,7 +21,7 @@ public sealed interface CompletedRequest {
         }
 
         @Override
-        public Decision decide(Payment.Open saved, Instant now, RetryPolicy policy) {
+        public Decision.PaymentUpdate decide(Payment.Open saved, Instant now, RetryPolicy policy) {
             return inProgress(saved).decide(reply, now);
         }
     }
@@ -34,7 +34,7 @@ public sealed interface CompletedRequest {
         }
 
         @Override
-        public Decision decide(Payment.Open saved, Instant now, RetryPolicy policy) {
+        public Decision.PaymentUpdate decide(Payment.Open saved, Instant now, RetryPolicy policy) {
             return claimed.decide(saved, StatusCheck.of(claimed, reply, policy), now, policy);
         }
     }
@@ -48,7 +48,7 @@ public sealed interface CompletedRequest {
         }
 
         @Override
-        public Decision decide(Payment.Open saved, Instant now, RetryPolicy policy) {
+        public Decision.PaymentUpdate decide(Payment.Open saved, Instant now, RetryPolicy policy) {
             return claimed.decide(inProgress(saved), reply, now);
         }
     }

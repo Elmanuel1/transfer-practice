@@ -25,29 +25,29 @@ import org.jspecify.annotations.Nullable;
 public record BankMessage(String id, PaymentId paymentId, String code, OriginalTransactionReference reference, Content content) {
 
     /** What the message changes. One that comes too late or about something else changes nothing. */
-    public Reaction decide(Payment payment, Instant now, RetryPolicy policy) {
+    public Decision decide(Payment payment, Instant now, RetryPolicy policy) {
         return reference.matches(payment.order(), null)
                 ? content.decide(payment, reference, now, policy)
-                : new Reaction.CallPerson("has another amount in a message of the bank");
+                : new Decision.ManualReview("has another amount in a message of the bank");
     }
 
     public sealed interface Content {
 
-        Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy);
+        Decision decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy);
     }
 
     /** It counts as much as the reply to a send: "paid" is final, and after "failed" the bank is asked for the status. */
     public record StatusReport(SendReply reply) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
+        public Decision decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             return switch (payment) {
-                case Payment.InProgress inProgress -> Reaction.of(inProgress, inProgress.decide(reply, now));
+                case Payment.InProgress inProgress -> changeOf(inProgress, inProgress.decide(reply, now));
                 case Payment.Final result when result.contradiction(reply.result()) != null ->
-                    new Reaction.CallPerson("is %s, and the bank reports %s".formatted(result.status(), reply.result()));
-                case Payment.Final _ -> new Reaction.Nothing();
-                case Payment.Pending pending -> new Reaction.Follow(found(pending, now, policy));
-                case StoppedPayment stopped -> new Reaction.Follow(stopped.atBank(now, policy));
+                    new Decision.ManualReview("is %s, and the bank reports %s".formatted(result.status(), reply.result()));
+                case Payment.Final _ -> new Decision.NoChange();
+                case Payment.Pending pending -> Decision.KeepOpen.neverSent(found(pending, now, policy));
+                case StoppedPayment stopped -> Decision.KeepOpen.neverSent(stopped.foundAtBank(now, policy));
             };
         }
     }
@@ -55,21 +55,21 @@ public record BankMessage(String id, PaymentId paymentId, String code, OriginalT
     public record CancellationReport(CancellationReply reply) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
+        public Decision decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             CancellationRequest request = payment.cancellation();
             CancellationMessage message = request == null ? null : request.state().message();
             if (request == null || message == null) {
-                return new Reaction.CallPerson("has no cancellation request at the bank, and the bank answers one");
+                return new Decision.ManualReview("has no cancellation request at the bank, and the bank answers one");
             }
             if (!reference.refersTo(message) || !(reply instanceof CancellationReply.Received(BankCancellationStatus bankStatus))) {
-                return new Reaction.Nothing();
+                return new Decision.NoChange();
             }
             if (reply.contradiction(request, message) != null) {
-                return new Reaction.CallPerson("got a second answer to its cancellation request, %s".formatted(bankStatus.code()));
+                return new Decision.ManualReview("got a second answer to its cancellation request, %s".formatted(bankStatus.code()));
             }
             return payment instanceof Payment.InProgress inProgress
-                    ? Reaction.of(inProgress, inProgress.decide(reply, now))
-                    : new Reaction.Nothing();
+                    ? changeOf(inProgress, inProgress.decide(reply, now))
+                    : new Decision.NoChange();
         }
     }
 
@@ -77,24 +77,30 @@ public record BankMessage(String id, PaymentId paymentId, String code, OriginalT
     public record ReturnReport(@Nullable String reasonCode) implements Content {
 
         @Override
-        public Reaction decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
+        public Decision decide(Payment payment, OriginalTransactionReference reference, Instant now, RetryPolicy policy) {
             return switch (payment) {
-                case Payment.Paid _ -> new Reaction.Return(List.of(), reasonCode);
-                case Payment.InProgress inProgress -> new Reaction.Return(List.of(new Decision.End(inProgress.paid(now))), reasonCode);
+                case Payment.Paid _ -> new Decision.RecordReturnedMoney(List.of(), reasonCode);
+                case Payment.InProgress inProgress ->
+                    new Decision.RecordReturnedMoney(List.of(new Decision.RecordResult(inProgress.paid(now))), reasonCode);
                 case Payment.Final result ->
-                    new Reaction.CallPerson("is %s, and the bank sends its money back".formatted(result.status()));
+                    new Decision.ManualReview("is %s, and the bank sends its money back".formatted(result.status()));
                 case Payment.Pending pending -> returned(found(pending, now, policy), now);
-                case StoppedPayment stopped -> returned(stopped.atBank(now, policy), now);
+                case StoppedPayment stopped -> returned(stopped.foundAtBank(now, policy), now);
             };
         }
 
-        private Reaction returned(Decision.CallPerson found, Instant now) {
-            return new Reaction.Return(List.of(found, new Decision.End(found.payment().paid(now))), reasonCode);
+        private Decision returned(Payment.InProgress found, Instant now) {
+            return new Decision.RecordReturnedMoney(
+                    List.of(Decision.KeepOpen.neverSent(found), new Decision.RecordResult(found.paid(now))), reasonCode);
         }
     }
 
     /** The bank has it, and we did not send it yet. */
-    private static Decision.CallPerson found(Payment.Pending pending, Instant now, RetryPolicy policy) {
-        return pending.requestCancellation(CancelledBy.TIME_LIMIT, now, policy).atBank(now, policy);
+    private static Payment.InProgress found(Payment.Pending pending, Instant now, RetryPolicy policy) {
+        return pending.requestCancellation(CancelledBy.TIME_LIMIT, now, policy).foundAtBank(now, policy);
+    }
+
+    private static Decision changeOf(Payment before, Decision.PaymentUpdate update) {
+        return update.payment().equals(before) ? new Decision.NoChange() : update;
     }
 }

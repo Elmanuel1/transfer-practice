@@ -14,23 +14,22 @@ public record StoppedPayment(PaymentOrder order, CancellationRequest cancellatio
     }
 
     @Override
-    public Decision decide(StatusCheck check, Instant now, RetryPolicy policy) {
+    public Decision.PaymentUpdate decide(StatusCheck check, Instant now, RetryPolicy policy) {
         return switch (check) {
             case StatusCheck.NotFound _ ->
-                new Decision.End(new Payment.Cancelled(order, cancellation.requestedBy(), cancellation.accept(now)));
+                new Decision.RecordResult(new Payment.Cancelled(order, cancellation.requestedBy(), cancellation.accept(now)));
             case StatusCheck.Undecided _ ->
-                new Decision.AskAgain(new StoppedPayment(order, cancellation, policy.after(now, cancellation)));
-            case StatusCheck.Paid _, StatusCheck.Failed _, StatusCheck.AtBank _ -> atBank(now, policy);
+                new Decision.KeepOpen(new StoppedPayment(order, cancellation, policy.after(now, cancellation)));
+            case StatusCheck.Paid _, StatusCheck.Failed _, StatusCheck.AtBank _ -> Decision.KeepOpen.neverSent(foundAtBank(now, policy));
         };
     }
 
     /** With the highest number of sends, it is never sent. Only a customer's request goes on to the bank. */
-    public Decision.CallPerson atBank(Instant now, RetryPolicy policy) {
+    public Payment.InProgress foundAtBank(Instant now, RetryPolicy policy) {
         SendCount last = new SendCount(SendCount.MOST, now, now);
-        Payment.InProgress found = cancellation.requestedBy() == CancelledBy.CUSTOMER
+        return cancellation.requestedBy() == CancelledBy.CUSTOMER
                 ? Payment.InProgress.withRequest(order, last, cancellation.toBank(now, policy), now)
                 : new Payment.InProgress(order, last, null, NextCall.findStatus(now));
-        return new Decision.CallPerson(found, "is at the bank, and was never sent");
     }
 
     @Override
