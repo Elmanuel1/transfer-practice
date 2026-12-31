@@ -5,9 +5,9 @@ import com.example.ledger.exception.RequestFailedException;
 import com.example.ledger.models.accountbalance.BalanceChange;
 import com.example.ledger.models.ledger.Batch;
 import com.example.ledger.models.ledger.ClientId;
-import com.example.ledger.models.ledger.LedgerAnswer;
-import com.example.ledger.models.ledger.LedgerQuestion;
+import com.example.ledger.models.ledger.LedgerCommand;
 import com.example.ledger.models.ledger.LedgerRequest;
+import com.example.ledger.models.ledger.LedgerResult;
 import com.example.ledger.models.ledger.OutsideAccount;
 import com.example.ledger.models.ledger.PaymentHistory;
 import com.example.ledger.repositories.ledger.LedgerRepository;
@@ -31,18 +31,18 @@ class LedgerServiceImpl implements LedgerService {
     private final StandbyWait standby;
 
     @Override
-    public List<LedgerAnswer> answerAll(WriterLock lock, List<LedgerQuestion> questions) {
+    public List<LedgerResult> processAll(WriterLock lock, List<LedgerCommand> commands) {
         // Only these can need a balance or a new account.
-        List<LedgerRequest> toRecord = questions.stream()
-                .filter(LedgerQuestion.ToRecord.class::isInstance)
-                .map(LedgerQuestion::request)
+        List<LedgerRequest> toRecord = commands.stream()
+                .filter(LedgerCommand.Record.class::isInstance)
+                .map(LedgerCommand::request)
                 .toList();
         Set<ClientId> clientIds =
-                questions.stream().map(question -> question.request().clientId()).collect(Collectors.toSet());
+                commands.stream().map(command -> command.request().clientId()).collect(Collectors.toSet());
         Set<AccountBalanceId> namedCustomers =
                 toRecord.stream().flatMap(request -> request.customers().stream()).collect(Collectors.toSet());
         Set<OutsideAccount> outsideAccounts =
-                questions.stream().flatMap(question -> question.request().outsideAccount().stream()).collect(Collectors.toSet());
+                commands.stream().flatMap(command -> command.request().outsideAccount().stream()).collect(Collectors.toSet());
         try {
             Batch saved = lock.commit(tx -> {
                 // In the cache before the records are read, so that a balance which another writer changes in between makes
@@ -56,13 +56,13 @@ class LedgerServiceImpl implements LedgerService {
                         paymentHistory,
                         balances.findAll(customers),
                         accounts.findOrOpen(tx, outsideAccounts, paymentHistory.outsideAccountsOfNewPayments(toRecord)));
-                for (int i = 0; i < questions.size(); i++) {
-                    LedgerQuestion question = questions.get(i);
+                for (int i = 0; i < commands.size(); i++) {
+                    LedgerCommand command = commands.get(i);
                     try {
-                        question.addTo(batch);
+                        command.addTo(batch);
                     } catch (Error failed) {
-                        paymentHistory.throwIfAnsweredBefore(question, failed);
-                        throw new RequestFailedException(question.request().clientId().toString(), i, failed);
+                        paymentHistory.throwIfProcessedBefore(command, failed);
+                        throw new RequestFailedException(command.request().clientId().toString(), i, failed);
                     }
                 }
 
@@ -78,7 +78,7 @@ class LedgerServiceImpl implements LedgerService {
             });
             balances.updateCache(
                     saved.balanceChanges().stream().map(BalanceChange::after).toList());
-            return saved.answers();
+            return saved.results();
         } catch (RuntimeException failed) {
             balances.clearCache();
             throw failed;

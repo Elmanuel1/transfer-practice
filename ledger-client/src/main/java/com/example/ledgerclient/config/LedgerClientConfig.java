@@ -7,7 +7,7 @@ import com.example.ledgerclient.clients.GrpcLedgerClient;
 import com.example.ledgerclient.clients.LedgerClient;
 import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.clients.BreakerConfig;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
@@ -46,7 +46,7 @@ public class LedgerClientConfig {
                 new BreakerConfig(properties.calls(), properties.failurePercent(), properties.testCalls(), wait),
                 failures -> failures
                         // A refusal or an error is an answer, so the ledger is up.
-                        .recordResult(LedgerAnswer.NoAnswer.class::isInstance)
+                        .recordResult(LedgerResult.NoAnswer.class::isInstance)
                         .recordExceptions(LedgerUnavailableException.class)
                         // Any other failure is one of this app, such as before the call, and says nothing about the ledger.
                         .ignoreException(failed ->

@@ -3,9 +3,9 @@ package com.example.ledgerclient.clients;
 import com.example.ledgerclient.exception.LedgerReadFailedException;
 import com.example.ledgerclient.exception.LedgerUnavailableException;
 import com.example.ledgerclient.models.accountbalance.AccountBalance;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
 import com.example.ledgerclient.models.ledger.LedgerEntry;
 import com.example.ledgerclient.models.ledger.LedgerRequest;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
@@ -34,24 +34,24 @@ public class CircuitBreakerLedgerClient implements LedgerClient {
     }
 
     @Override
-    public LedgerAnswer record(String transferId, LedgerRequest request) {
+    public LedgerResult record(String transferId, LedgerRequest request) {
         try {
-            LedgerAnswer answer = writer.call(() -> ledger.record(transferId, request));
-            calls.answered(LedgerCallCounter.RECORD, answer);
-            return answer;
+            LedgerResult result = writer.call(() -> ledger.record(transferId, request));
+            calls.answered(LedgerCallCounter.RECORD, result);
+            return result;
         } catch (CallNotPermittedException open) {
             calls.count(LedgerCallCounter.RECORD, LedgerCallCounter.BREAKER_OPEN, 1);
-            return new LedgerAnswer.NoAnswer("BREAKER_OPEN");
+            return new LedgerResult.NoAnswer("BREAKER_OPEN");
         }
     }
 
     /** Has no breaker. It is called seldom, and has to see when the ledger is back. */
     @Override
-    public Map<String, LedgerAnswer> confirm(List<RequestToConfirm> requests) {
+    public Map<String, LedgerResult> confirm(List<RequestToConfirm> requests) {
         try {
-            Map<String, LedgerAnswer> answers = ledger.confirm(requests);
-            answers.values().forEach(answer -> calls.answered(LedgerCallCounter.CONFIRM, answer));
-            return answers;
+            Map<String, LedgerResult> results = ledger.confirm(requests);
+            results.values().forEach(result -> calls.answered(LedgerCallCounter.CONFIRM, result));
+            return results;
         } catch (LedgerUnavailableException down) {
             calls.count(LedgerCallCounter.CONFIRM, LedgerCallCounter.NO_ANSWER, requests.size());
             throw down;

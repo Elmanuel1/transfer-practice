@@ -1,6 +1,6 @@
 package com.example.transfers.apis.transfer;
 
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.config.ConfirmHandler;
 import com.example.transfers.config.Metrics;
 import com.example.transfers.config.RequestTimer;
@@ -48,11 +48,11 @@ class WaitingTransferConfirm implements ConfirmHandler {
     public void confirm(Instant waitingSince, Instant closeBefore, int size) {
         List<WaitingTransfer> page = waitingTransfers.findWaiting(waitingSince, "", size);
         while (!page.isEmpty()) {
-            Map<String, LedgerAnswer> answers = waitingTransfers.confirm(page, closeBefore);
+            Map<String, LedgerResult> results = waitingTransfers.confirm(page, closeBefore);
             for (WaitingTransfer asked : page) {
                 try {
                     transfers
-                            .saveAnswer(asked, Objects.requireNonNull(answers.get(asked.id())), closeBefore, Instant.now())
+                            .saveResult(asked, Objects.requireNonNull(results.get(asked.id())), closeBefore, Instant.now())
                             .ifPresent(saved -> timer.answered(asked.request().name(), asked.since()));
                 } catch (RuntimeException exception) {
                     log.atError().addKeyValue("transfer_id", asked.id()).setCause(exception).log(

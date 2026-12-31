@@ -31,7 +31,7 @@ import java.util.function.Function
 class RecordAllSpec extends LedgerSpecification {
 
     static final OutsideAccount BOB = new OutsideAccount('Bob', 'Bobs bank', '0123456789')
-    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
+    static final LedgerResult RECORDED = new LedgerResult.Recorded()
 
     // Opened when a test first needs them: PostgreSQL ends the connection of a writer that is idle for 10 seconds.
     Map<Integer, TestWriter> writers = new ConcurrentHashMap<Integer, TestWriter>().withDefault { new TestWriter(it + 1) }
@@ -59,7 +59,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         then:
         answers[0, 1, 6].every { it == RECORDED }
-        answers[2] instanceof LedgerAnswer.Refused
+        answers[2] instanceof LedgerResult.Refused
         answers[3].cause() instanceof DifferentAmountsException
         answers[4].cause() instanceof UnknownAccountException
         answers[5].cause() instanceof RequestOutOfOrderException
@@ -90,7 +90,7 @@ class RecordAllSpec extends LedgerSpecification {
         def answers = saved(pay('early', bob, alice, 60), pay('arrives', alice, bob, 100), pay('late', bob, alice, 60))
 
         then:
-        answers[0] instanceof LedgerAnswer.Refused
+        answers[0] instanceof LedgerResult.Refused
         answers[1, 2].every { it == RECORDED }
         balance(alice) == 60
         balance(bob) == 40
@@ -119,7 +119,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         then:
         answers[0] == RECORDED
-        (answers[1] as LedgerAnswer.Wrong).cause instanceof InvalidLedgerRequestException
+        (answers[1] as LedgerResult.WrongRequest).cause instanceof InvalidLedgerRequestException
         answers[2] == RECORDED
         balance(bob, 'EUR') == 36.8
     }
@@ -133,7 +133,7 @@ class RecordAllSpec extends LedgerSpecification {
 
         then:
         answers[0] == answers[2]
-        answers[0] instanceof LedgerAnswer.Refused
+        answers[0] instanceof LedgerResult.Refused
         balance(alice) == 110
         refusals(id('refused')) == 1
     }
@@ -378,7 +378,7 @@ class RecordAllSpec extends LedgerSpecification {
         }.flatten()
 
         then:
-        answers.every { it == RECORDED || it instanceof LedgerAnswer.Refused }
+        answers.every { it == RECORDED || it instanceof LedgerResult.Refused }
         balance(alice) + balance(bob) == 200
     }
 
@@ -486,11 +486,11 @@ class RecordAllSpec extends LedgerSpecification {
         refusals(id.id())
     }
 
-    private List<LedgerAnswer> saved(LedgerRequest... requests) {
+    private List<LedgerResult> saved(LedgerRequest... requests) {
         writers[0].save(requests.toList())
     }
 
-    private List<LedgerAnswer> again(TestWriter writer, List<LedgerRequest> requests) {
+    private List<LedgerResult> again(TestWriter writer, List<LedgerRequest> requests) {
         for (int attempt = 1; ; attempt++) {
             try {
                 return writer.save(requests)

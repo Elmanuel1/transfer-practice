@@ -3,8 +3,8 @@ package com.example.ledgerclient
 import com.example.ledger.AppProcess
 import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.models.accountbalance.AccountBalance
-import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.Receiver
 import com.example.transfers.models.bank.Bank
 import spock.lang.AutoCleanup
@@ -19,7 +19,7 @@ import static com.example.transfers.models.currency.Currency.USD
 /** The client with both real apps of the ledger, from the call to the entry. */
 class LedgerAppRunnerSpec extends Specification {
 
-    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
+    static final LedgerResult RECORDED = new LedgerResult.Recorded()
 
     @Shared
     @AutoCleanup
@@ -70,7 +70,7 @@ class LedgerAppRunnerSpec extends Specification {
     def "a payment with too little money is refused, and moves no money"() {
         expect:
         ledger.record("tr_$alice", new LedgerRequest.Pay(alice, 100.00, 1.00, USD, ben, 92.00, EUR)) ==
-                new LedgerAnswer.Refused(LedgerAnswer.Reason.INSUFFICIENT_FUNDS)
+                new LedgerResult.Refused(LedgerResult.Reason.INSUFFICIENT_FUNDS)
         balances(alice).USD == [100.00, 100.00]
         balances(ben).EUR == [5.00, 5.00]
         entries(alice) == []

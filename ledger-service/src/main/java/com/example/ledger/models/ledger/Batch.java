@@ -38,7 +38,7 @@ public final class Batch {
     private final Set<AccountBalanceId> customersToCheck = new LinkedHashSet<>();
     private final List<LedgerTransaction> newTransactions = new ArrayList<>();
     private final List<RefusedPayment> refusedPayments = new ArrayList<>();
-    private final List<LedgerAnswer> answers = new ArrayList<>();
+    private final List<LedgerResult> results = new ArrayList<>();
 
     /**
      * Needs what is recorded for all payments of the batch, the balances of all their customers, and the account ids of the
@@ -52,7 +52,8 @@ public final class Batch {
         this.outsideAccounts = Map.copyOf(outsideAccounts);
     }
 
-    /** Works out the answer to the request and what it changes. A wrong request changes nothing for the others. */
+    // A wrong request changes nothing for the others.
+    /** Works out the result of the request and what it changes. */
     public void record(LedgerRequest request) {
         ClientId clientId = request.clientId();
         RecordedPayment paymentBefore = recordedPayments.getOrDefault(clientId, new RecordedPayment(Set.of()));
@@ -60,7 +61,7 @@ public final class Batch {
             List<LedgerTransaction> wanted = request.transactions(paymentBefore, outsideAccounts);
             if (!paymentBefore.recordedBy(request).isEmpty()) {
                 paymentBefore.requireSame(request, wanted);
-                answers.add(new LedgerAnswer.Recorded());
+                results.add(new LedgerResult.Recorded());
                 return;
             }
             RecordedPayment paymentAfter = paymentBefore.with(wanted);
@@ -70,7 +71,7 @@ public final class Batch {
             }
             RefusalReason existingRefusal = refusalReasons.get(clientId);
             if (existingRefusal != null) {
-                answers.add(new LedgerAnswer.Refused(existingRefusal));
+                results.add(new LedgerResult.Refused(existingRefusal));
                 return;
             }
 
@@ -106,9 +107,9 @@ public final class Batch {
             changedCustomers.addAll(customers);
             recordedPayments.put(clientId, paymentAfter);
             newTransactions.addAll(wanted);
-            answers.add(new LedgerAnswer.Recorded());
+            results.add(new LedgerResult.Recorded());
         } catch (WrongRequestException wrong) {
-            answers.add(new LedgerAnswer.Wrong(wrong));
+            results.add(new LedgerResult.WrongRequest(wrong));
         }
     }
 
@@ -120,15 +121,15 @@ public final class Batch {
         try {
             if (!payment.recordedBy(request).isEmpty()) {
                 payment.requireSame(request, request.transactions(payment, outsideAccounts));
-                answers.add(new LedgerAnswer.Recorded());
+                results.add(new LedgerResult.Recorded());
                 return;
             }
             if (existingRefusal != null) {
-                answers.add(new LedgerAnswer.Refused(existingRefusal));
+                results.add(new LedgerResult.Refused(existingRefusal));
                 return;
             }
             if (!closeIfMissing) {
-                answers.add(new LedgerAnswer.Missing());
+                results.add(new LedgerResult.Missing());
                 return;
             }
             switch (request) {
@@ -137,16 +138,16 @@ public final class Batch {
                     throw new InvalidLedgerRequestException(Field.CLOSE_IF_MISSING, request.getClass().getSimpleName());
             }
         } catch (WrongRequestException wrong) {
-            answers.add(new LedgerAnswer.Wrong(wrong));
+            results.add(new LedgerResult.WrongRequest(wrong));
         } catch (StackOverflowError failed) {
             // The stack is free again, and nothing has changed, so the others still get their answers.
-            answers.add(new LedgerAnswer.Unanswered(failed));
+            results.add(new LedgerResult.Unanswered(failed));
         }
     }
 
     /** One for each request, in the same order. */
-    public List<LedgerAnswer> answers() {
-        return List.copyOf(answers);
+    public List<LedgerResult> results() {
+        return List.copyOf(results);
     }
 
     public List<BalanceChange> balanceChanges() {
@@ -172,13 +173,13 @@ public final class Batch {
     public boolean onlyRepeats() {
         return newTransactions.isEmpty()
                 && refusedPayments.isEmpty()
-                && answers.stream().anyMatch(answer -> answer instanceof LedgerAnswer.Recorded || answer instanceof LedgerAnswer.Refused);
+                && results.stream().anyMatch(result -> result instanceof LedgerResult.Recorded || result instanceof LedgerResult.Refused);
     }
 
     private void refuse(ClientId clientId, RefusalReason reason) {
         refusalReasons.put(clientId, reason);
         refusedPayments.add(new RefusedPayment(clientId, reason));
-        answers.add(new LedgerAnswer.Refused(reason));
+        results.add(new LedgerResult.Refused(reason));
     }
 
     private List<AccountBalance> balancesNowOf(Set<AccountBalanceId> ids) {

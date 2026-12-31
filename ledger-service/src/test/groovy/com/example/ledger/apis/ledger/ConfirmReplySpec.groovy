@@ -10,7 +10,7 @@ import com.example.ledger.generated.ConfirmResponse
 import com.example.ledger.generated.Outcome
 import com.example.ledger.generated.RecordRequest
 import com.example.ledger.generated.Send
-import com.example.ledger.models.ledger.LedgerAnswer
+import com.example.ledger.models.ledger.LedgerResult
 import com.example.ledger.models.ledger.RefusalReason
 import com.example.transfers.config.Metrics
 import io.grpc.Context
@@ -27,9 +27,9 @@ import java.util.concurrent.CompletionException
 
 class ConfirmReplySpec extends Specification {
 
-    static final LedgerAnswer RECORDED = new LedgerAnswer.Recorded()
-    static final LedgerAnswer MISSING = new LedgerAnswer.Missing()
-    static final LedgerAnswer CLOSED = new LedgerAnswer.Refused(RefusalReason.CLOSED)
+    static final LedgerResult RECORDED = new LedgerResult.Recorded()
+    static final LedgerResult MISSING = new LedgerResult.Missing()
+    static final LedgerResult CLOSED = new LedgerResult.Refused(RefusalReason.CLOSED)
     static final Throwable NOT_SAVED = new CompletionException(new UnansweredException(UnansweredReason.NOT_SAVED))
     static final Throwable WRONG = new CompletionException(new InvalidLedgerRequestException(InvalidLedgerRequestException.Field.AMOUNT, 'x'))
 
@@ -95,7 +95,7 @@ class ConfirmReplySpec extends Specification {
         new CompletionException(new UnansweredException(UnansweredReason.NOT_THE_WRITER))      | 'not_the_writer' | Level.DEBUG
         new CompletionException(new UnansweredException(UnansweredReason.QUEUE_FULL))          | 'queue_full'     | Level.DEBUG
         new CompletionException(new IllegalStateException('on purpose'))                       | 'failed'         | Level.ERROR
-        new LedgerAnswer.Unanswered(new StackOverflowError())                                  | 'failed'         | Level.ERROR
+        new LedgerResult.Unanswered(new StackOverflowError())                                  | 'failed'         | Level.ERROR
     }
 
     def "a caller that has gone is counted, #what"() {

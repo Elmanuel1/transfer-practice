@@ -1,8 +1,8 @@
 package com.example.ledgerclient
 
 import com.example.ledger.SilentNetwork
-import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
@@ -71,7 +71,7 @@ class WriterChangeSpec extends Specification {
     private static void answeredBy(FakeLedger instance, TestCaller ledger, int seconds) {
         new PollingConditions(timeout: seconds, delay: 0.05).eventually {
             def before = instance.received.size()
-            assert (1..6).every { ledger.record('tr_1', BACK) == new LedgerAnswer.Recorded() }
+            assert (1..6).every { ledger.record('tr_1', BACK) == new LedgerResult.Recorded() }
             assert instance.received.size() == before + 6
         }
     }

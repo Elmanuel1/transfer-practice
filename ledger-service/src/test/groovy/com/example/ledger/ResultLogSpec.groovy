@@ -5,7 +5,7 @@ import com.example.ledger.generated.Outcome
 import spock.lang.AutoCleanup
 import spock.util.concurrent.PollingConditions
 
-class AnswerLogSpec extends LedgerSpecification {
+class ResultLogSpec extends LedgerSpecification {
 
     def soon = new PollingConditions(timeout: 5)
 

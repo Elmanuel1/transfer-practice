@@ -2,7 +2,7 @@ package com.example.transfers.apis.transfer
 
 import com.example.ledger.LedgerAppRunner
 import com.example.ledgerclient.clients.LedgerClient
-import com.example.ledgerclient.models.ledger.LedgerAnswer
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.transfers.LedgerComparison
 import com.example.transfers.SampleData
 import com.example.transfers.clients.LedgerRequestMapper
@@ -169,7 +169,7 @@ class ManualConfirmSpec extends Specification {
     def "a payment that the ledger refused is rejected with the reason of the ledger"() {
         given:
         def id = waiting(6, SEND, SampleData.ADA, 5000)
-        assert ledger.record(id, request(id)) instanceof LedgerAnswer.Refused
+        assert ledger.record(id, request(id)) instanceof LedgerResult.Refused
 
         when:
         job.run()
@@ -188,7 +188,7 @@ class ManualConfirmSpec extends Specification {
 
         then:
         with(transfers.find(id) as BankTransfer.Rejected) { reasonCode() == 'AB03' }
-        ledger.record(id, late) == new LedgerAnswer.Refused(LedgerAnswer.Reason.CLOSED)
+        ledger.record(id, late) == new LedgerResult.Refused(LedgerResult.Reason.CLOSED)
     }
 
     def "#request that the ledger does not have after #minutes minutes is saved again as it is, and still possible"() {
@@ -309,7 +309,7 @@ class ManualConfirmSpec extends Specification {
         def waitingTransfers = Mock(WaitingTransferService)
         def confirm = new WaitingTransferConfirm(waitingTransfers, broken, new Metrics(new SimpleMeterRegistry()))
         def (first, second) = [waiting(6, SEND), waiting(6, SEND)].collect { transfers.find(it) as WaitingTransfer }
-        def recorded = new LedgerAnswer.Recorded()
+        def recorded = new LedgerResult.Recorded()
         def (since, closeBefore) = [Instant.now(), Instant.now() - Duration.ofMinutes(15)]
 
         when:
@@ -318,8 +318,8 @@ class ManualConfirmSpec extends Specification {
         then:
         1 * waitingTransfers.findWaiting(since, '', 2) >> [first, second]
         1 * waitingTransfers.confirm([first, second], closeBefore) >> [(first.id()): recorded, (second.id()): recorded]
-        1 * broken.saveAnswer(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
-        1 * broken.saveAnswer(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
+        1 * broken.saveResult(first, recorded, closeBefore, _ as Instant) >> { throw new IllegalStateException('the row is locked') }
+        1 * broken.saveResult(second, recorded, closeBefore, _ as Instant) >> Optional.empty()
         1 * waitingTransfers.findWaiting(since, second.id(), 2) >> []
     }
 

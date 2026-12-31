@@ -1,7 +1,7 @@
 package com.example.transfers.services.transfer;
 
 import com.example.ledgerclient.clients.LedgerClient;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.clients.LedgerRequestMapper;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
@@ -64,8 +64,8 @@ class TransferServiceImpl implements TransferService {
         }
         log.atInfo().addKeyValue("transfer_id", id).log("Created transfer {} from quote {} as {}", id, quoteId, saved.status());
         // The transfer is saved. Without an answer it keeps waiting, and transfer-consumer asks the ledger again.
-        LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(first));
-        Transfer transfer = saveAnswer(first, answer, first.since(), first.since()).orElseGet(() -> transfers.findById(id));
+        LedgerResult result = ledger.record(id, LedgerRequestMapper.toRequest(first));
+        Transfer transfer = saveResult(first, result, first.since(), first.since()).orElseGet(() -> transfers.findById(id));
         if (transfer instanceof BankTransfer.Rejected rejected && INSUFFICIENT_FUNDS.equals(rejected.reasonCode())) {
             throw new InsufficientFundsException(
                     transfer.order().accountId(), transfer.order().currency().name());
@@ -125,11 +125,11 @@ class TransferServiceImpl implements TransferService {
                 || (seen instanceof FirstRequest late && late.since().plus(maxAge).isBefore(now))) {
             return Optional.empty();
         }
-        LedgerAnswer answer = ledger.record(id, LedgerRequestMapper.toRequest(waiting));
-        if (answer instanceof LedgerAnswer.NoAnswer(String cause)) {
+        LedgerResult result = ledger.record(id, LedgerRequestMapper.toRequest(waiting));
+        if (result instanceof LedgerResult.NoAnswer(String cause)) {
             throw new LedgerDidNotAnswerException(id, cause);
         }
-        return saveAnswer(waiting, answer, now.minus(maxAge), now).map(saved -> waiting);
+        return saveResult(waiting, result, now.minus(maxAge), now).map(saved -> waiting);
     }
 
     @Override
@@ -153,31 +153,31 @@ class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    public Optional<Transfer> saveAnswer(WaitingTransfer asked, LedgerAnswer answer, Instant closeBefore, Instant now) {
-        Optional<Transfer> saved = switch (answer) {
-            case LedgerAnswer.Recorded ignored ->
+    public Optional<Transfer> saveResult(WaitingTransfer asked, LedgerResult result, Instant closeBefore, Instant now) {
+        Optional<Transfer> saved = switch (result) {
+            case LedgerResult.Recorded ignored ->
                 saveIfStillWaiting(
                         asked,
                         // The time that was asked with. The database rounds the one of a new transfer, so that can be before its own limit.
                         waiting -> asked.since().isBefore(closeBefore)
                                 ? waiting.recordedLate(CLOSED, now)
                                 : waiting.recorded(now));
-            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) when asked instanceof FirstRequest ->
+            case LedgerResult.Refused(LedgerResult.Reason reason) when asked instanceof FirstRequest ->
                 // The row, and not what was asked: the customer may have cancelled during the call.
                 saveIfStillWaiting(asked, waiting -> ((FirstRequest) waiting).refused(switch (reason) {
                             case INSUFFICIENT_FUNDS -> INSUFFICIENT_FUNDS;
                             case CLOSED -> CLOSED;
                         }));
-            case LedgerAnswer.Refused(LedgerAnswer.Reason reason) -> keepWaiting(asked, reason.name());
-            case LedgerAnswer.Error(String reason) -> keepWaiting(asked, reason);
-            case LedgerAnswer.Missing ignored -> {
+            case LedgerResult.Refused(LedgerResult.Reason reason) -> keepWaiting(asked, reason.name());
+            case LedgerResult.Error(String reason) -> keepWaiting(asked, reason);
+            case LedgerResult.Missing ignored -> {
                 log.atInfo().addKeyValue("transfer_id", asked.id()).log(
                         "The ledger does not have {} of transfer {}, so transfer-consumer sends it again", asked.request(), asked.id());
                 // Debezium sends every row that is saved, also one with the same values.
                 saveIfStillWaiting(asked, waiting -> waiting);
                 yield Optional.empty();
             }
-            case LedgerAnswer.NoAnswer ignored -> Optional.empty();
+            case LedgerResult.NoAnswer ignored -> Optional.empty();
         };
         saved.ifPresent(after -> log.atInfo().addKeyValue("transfer_id", asked.id()).log(
                 "{} of transfer {} got its answer, next is {}", asked.request(), asked.id(), nextOf(after)));

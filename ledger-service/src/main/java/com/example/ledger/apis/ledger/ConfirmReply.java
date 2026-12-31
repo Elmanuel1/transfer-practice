@@ -6,7 +6,7 @@ import com.example.ledger.exception.WrongRequestException;
 import com.example.ledger.generated.ConfirmResponse;
 import com.example.ledger.generated.ConfirmedRequest;
 import com.example.ledger.generated.RecordRequest;
-import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.LedgerResult;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
@@ -21,17 +21,17 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor
 final class ConfirmReply implements BiConsumer<@Nullable Void, @Nullable Throwable> {
 
-    record Asked(RecordRequest request, CompletableFuture<LedgerAnswer> future) {
+    record Asked(RecordRequest request, CompletableFuture<LedgerResult> future) {
 
-        /** Returns an answer also for a request that got none from the ledger. */
-        LedgerAnswer answer() {
-            return future.handle((answer, failure) -> {
+        /** Returns a result also for a request that got none from the ledger. */
+        LedgerResult result() {
+            return future.handle((result, failure) -> {
                         if (failure == null) {
-                            return answer;
+                            return result;
                         }
                         // The future wraps what a step of it threw.
                         Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                        return cause instanceof WrongRequestException wrong ? new LedgerAnswer.Wrong(wrong) : new LedgerAnswer.Unanswered(cause);
+                        return cause instanceof WrongRequestException wrong ? new LedgerResult.WrongRequest(wrong) : new LedgerResult.Unanswered(cause);
                     })
                     .join();
         }
@@ -51,10 +51,10 @@ final class ConfirmReply implements BiConsumer<@Nullable Void, @Nullable Throwab
             all.forEach(asked -> answers.addRequests(ConfirmedRequest.newBuilder()
                     .setProduct(asked.request().getProduct())
                     .setClientId(asked.request().getClientId())
-                    .setAnswer(AnswerMapper.toAnswer(asked.answer()))));
+                    .setAnswer(AnswerMapper.toAnswer(asked.result()))));
             response.onNext(answers.build());
             response.onCompleted();
-            all.forEach(asked -> metrics.confirmed(asked.request().getRequestCase(), asked.answer(), callerGone));
+            all.forEach(asked -> metrics.confirmed(asked.request().getRequestCase(), asked.result(), callerGone));
         } catch (RuntimeException | Error broken) {
             // The future of the call would keep this to itself, and the caller would wait until its deadline.
             try {
@@ -68,7 +68,7 @@ final class ConfirmReply implements BiConsumer<@Nullable Void, @Nullable Throwab
             // too large they are all the same, and one line is enough.
             all.stream()
                     .limit(all.size() > LedgerRequestMapper.MAX_TO_CONFIRM ? 1 : all.size())
-                    .forEach(asked -> AnswerLog.write(LedgerMetrics.CONFIRM, asked.request(), asked.answer()));
+                    .forEach(asked -> ResultLog.write(LedgerMetrics.CONFIRM, asked.request(), asked.result()));
         }
     }
 }

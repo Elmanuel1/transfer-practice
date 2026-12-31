@@ -1,7 +1,7 @@
 package com.example.transfers.services.waitingtransfer;
 
 import com.example.ledgerclient.clients.LedgerClient;
-import com.example.ledgerclient.models.ledger.LedgerAnswer;
+import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.ledgerclient.models.ledger.RequestToConfirm;
 import com.example.transfers.clients.LedgerRequestMapper;
 import com.example.transfers.models.transfer.FirstRequest;
@@ -28,7 +28,7 @@ class WaitingTransferServiceImpl implements WaitingTransferService {
     }
 
     @Override
-    public Map<String, LedgerAnswer> confirm(List<WaitingTransfer> waiting, Instant closeBefore) {
+    public Map<String, LedgerResult> confirm(List<WaitingTransfer> waiting, Instant closeBefore) {
         return ledger.confirm(waiting.stream()
                 .map(transfer -> new RequestToConfirm(
                         transfer.id(),

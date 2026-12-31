@@ -3,9 +3,9 @@ package com.example.ledgerclient
 import com.example.ledger.generated.*
 import com.example.ledgerclient.exception.LedgerUnavailableException
 import com.example.ledgerclient.models.accountbalance.AccountBalance
-import com.example.ledgerclient.models.ledger.LedgerAnswer
 import com.example.ledgerclient.models.ledger.LedgerEntry
 import com.example.ledgerclient.models.ledger.LedgerRequest
+import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.Receiver
 import com.example.ledgerclient.models.ledger.RequestToConfirm
 import com.example.transfers.models.bank.Bank
@@ -45,7 +45,7 @@ class LedgerClientSpec extends Specification {
         def answer = ledger.record('tr_1', request)
 
         then:
-        answer == new LedgerAnswer.Recorded()
+        answer == new LedgerResult.Recorded()
         instance.received == [RecordRequest.newBuilder().setProduct('TRANSFER').setClientId('tr_1').tap { message ->
             expected.call(message)
         }.build()]
@@ -70,13 +70,13 @@ class LedgerClientSpec extends Specification {
 
         where:
         outcome                     | reason                            | expected
-        Outcome.OUTCOME_RECORDED    | Reason.REASON_UNSPECIFIED         | new LedgerAnswer.Recorded()
-        Outcome.OUTCOME_REFUSED     | Reason.REASON_INSUFFICIENT_FUNDS  | new LedgerAnswer.Refused(LedgerAnswer.Reason.INSUFFICIENT_FUNDS)
-        Outcome.OUTCOME_REFUSED     | Reason.REASON_CLOSED              | new LedgerAnswer.Refused(LedgerAnswer.Reason.CLOSED)
-        Outcome.OUTCOME_REFUSED     | Reason.REASON_UNSPECIFIED         | new LedgerAnswer.Error('refused with REASON_UNSPECIFIED')
-        Outcome.OUTCOME_ERROR       | Reason.REASON_DIFFERENT_AMOUNTS   | new LedgerAnswer.Error('REASON_DIFFERENT_AMOUNTS')
-        Outcome.OUTCOME_UNSPECIFIED | Reason.REASON_UNSPECIFIED         | new LedgerAnswer.NoAnswer('OUTCOME_UNSPECIFIED')
-        Outcome.OUTCOME_MISSING     | Reason.REASON_UNSPECIFIED         | new LedgerAnswer.NoAnswer('OUTCOME_MISSING')
+        Outcome.OUTCOME_RECORDED    | Reason.REASON_UNSPECIFIED         | new LedgerResult.Recorded()
+        Outcome.OUTCOME_REFUSED     | Reason.REASON_INSUFFICIENT_FUNDS  | new LedgerResult.Refused(LedgerResult.Reason.INSUFFICIENT_FUNDS)
+        Outcome.OUTCOME_REFUSED     | Reason.REASON_CLOSED              | new LedgerResult.Refused(LedgerResult.Reason.CLOSED)
+        Outcome.OUTCOME_REFUSED     | Reason.REASON_UNSPECIFIED         | new LedgerResult.Error('refused with REASON_UNSPECIFIED')
+        Outcome.OUTCOME_ERROR       | Reason.REASON_DIFFERENT_AMOUNTS   | new LedgerResult.Error('REASON_DIFFERENT_AMOUNTS')
+        Outcome.OUTCOME_UNSPECIFIED | Reason.REASON_UNSPECIFIED         | new LedgerResult.NoAnswer('OUTCOME_UNSPECIFIED')
+        Outcome.OUTCOME_MISSING     | Reason.REASON_UNSPECIFIED         | new LedgerResult.NoAnswer('OUTCOME_MISSING')
     }
 
     def "an outcome and a reason of a newer ledger are not taken for an answer that we know"() {
@@ -84,13 +84,13 @@ class LedgerClientSpec extends Specification {
         instance.answer = RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcomeValue(99)).build()
 
         then:
-        ledger.record('tr_1', BACK) == new LedgerAnswer.NoAnswer('UNRECOGNIZED')
+        ledger.record('tr_1', BACK) == new LedgerResult.NoAnswer('UNRECOGNIZED')
 
         when:
         instance.answer = RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(Outcome.OUTCOME_REFUSED).setReasonValue(99)).build()
 
         then:
-        ledger.record('tr_1', BACK) == new LedgerAnswer.Error('refused with UNRECOGNIZED')
+        ledger.record('tr_1', BACK) == new LedgerResult.Error('refused with UNRECOGNIZED')
     }
 
     def "a ledger that is too slow gives no answer, and the same request can still get one"() {
@@ -104,7 +104,7 @@ class LedgerClientSpec extends Specification {
         def answer = caller.record('tr_slow', BACK)
 
         then:
-        answer == new LedgerAnswer.NoAnswer('DEADLINE_EXCEEDED')
+        answer == new LedgerResult.NoAnswer('DEADLINE_EXCEEDED')
         Duration.ofNanos(System.nanoTime() - started) < Duration.ofMillis(1200)
 
         and: "it does the work after the caller went away"
@@ -114,7 +114,7 @@ class LedgerClientSpec extends Specification {
         instance.delay = Duration.ZERO
 
         then:
-        ledger.record('tr_slow', BACK) == new LedgerAnswer.Recorded()
+        ledger.record('tr_slow', BACK) == new LedgerResult.Recorded()
 
         cleanup:
         caller.close()
@@ -125,7 +125,7 @@ class LedgerClientSpec extends Specification {
         instance.failure = Status.UNAVAILABLE
 
         expect:
-        ledger.record('tr_1', BACK) == new LedgerAnswer.NoAnswer('UNAVAILABLE')
+        ledger.record('tr_1', BACK) == new LedgerResult.NoAnswer('UNAVAILABLE')
         instance.received.size() == 1
     }
 
@@ -141,9 +141,9 @@ class LedgerClientSpec extends Specification {
 
         expect:
         ledger.confirm(asked) == [
-                recorded: new LedgerAnswer.Recorded(), refused: new LedgerAnswer.Refused(LedgerAnswer.Reason.CLOSED),
-                missing: new LedgerAnswer.Missing(), wrong: new LedgerAnswer.Error('REASON_CLOSED'),
-                unanswered: new LedgerAnswer.NoAnswer('OUTCOME_UNSPECIFIED'), 'left out': new LedgerAnswer.NoAnswer('LEFT_OUT')]
+                recorded: new LedgerResult.Recorded(), refused: new LedgerResult.Refused(LedgerResult.Reason.CLOSED),
+                missing: new LedgerResult.Missing(), wrong: new LedgerResult.Error('REASON_CLOSED'),
+                unanswered: new LedgerResult.NoAnswer('OUTCOME_UNSPECIFIED'), 'left out': new LedgerResult.NoAnswer('LEFT_OUT')]
         with(instance.received.first() as ConfirmRequest) {
             requestsList*.request*.clientId == asked*.transferId()
             requestsList*.request.every { it.product == 'TRANSFER' && it.hasReturn() }
@@ -160,7 +160,7 @@ class LedgerClientSpec extends Specification {
         instance.delay = Duration.ofMillis(1000)
 
         then:
-        caller.confirm([new RequestToConfirm('tr_1', BACK, false)]) == [tr_1: new LedgerAnswer.NoAnswer('LEFT_OUT')]
+        caller.confirm([new RequestToConfirm('tr_1', BACK, false)]) == [tr_1: new LedgerResult.NoAnswer('LEFT_OUT')]
 
         when:
         instance.failure = Status.UNAVAILABLE
@@ -231,7 +231,7 @@ class LedgerClientSpec extends Specification {
         def alone = TestCaller.patient(nobody)
 
         expect:
-        alone.record('tr_1', BACK) == new LedgerAnswer.NoAnswer('UNAVAILABLE')
+        alone.record('tr_1', BACK) == new LedgerResult.NoAnswer('UNAVAILABLE')
 
         when:
         alone.findEntries('acc_a', 0)
@@ -261,7 +261,7 @@ class LedgerClientSpec extends Specification {
     private TestCaller connected() {
         def caller = TestCaller.of([instance.port], [instance.port])
         def answered = new PollingConditions(timeout: 10)
-        answered.eventually { assert caller.record('tr_first', BACK) == new LedgerAnswer.Recorded() }
+        answered.eventually { assert caller.record('tr_first', BACK) == new LedgerResult.Recorded() }
         instance.answer = FindBalancesResponse.defaultInstance
         answered.eventually { assert caller.findBalances('acc_first') == [] }
         instance.answer = answer(Outcome.OUTCOME_RECORDED)

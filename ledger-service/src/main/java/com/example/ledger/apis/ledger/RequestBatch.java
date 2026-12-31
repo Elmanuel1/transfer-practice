@@ -6,7 +6,7 @@ import com.example.ledger.exception.RequestFailedException;
 import com.example.ledger.exception.UnansweredException;
 import com.example.ledger.exception.UnansweredException.UnansweredReason;
 import com.example.ledger.exception.WriterLockLostException;
-import com.example.ledger.models.ledger.LedgerAnswer;
+import com.example.ledger.models.ledger.LedgerResult;
 import com.example.ledger.services.ledger.LedgerService;
 import java.util.Iterator;
 import java.util.List;
@@ -46,21 +46,21 @@ record RequestBatch(List<PendingRequest> all) {
 
     /** Does nothing for a caller that has its answer already. */
     void fail(UnansweredReason reason) {
-        all.forEach(request -> request.answer().completeExceptionally(new UnansweredException(reason)));
+        all.forEach(request -> request.result().completeExceptionally(new UnansweredException(reason)));
     }
 
     /** Throws when this instance cannot save any more. */
     private static boolean trySave(
             List<PendingRequest> requests, LedgerService ledger, WriterLock lock, LedgerMetrics metrics, Consumer<BatchFailure> onFailure) {
         try {
-            Iterator<LedgerAnswer> answers = metrics.timeSave(() -> ledger.answerAll(
-                    lock, requests.stream().map(PendingRequest::question).toList())).iterator();
+            Iterator<LedgerResult> results = metrics.timeSave(() -> ledger.processAll(
+                    lock, requests.stream().map(PendingRequest::command).toList())).iterator();
             // An answer that cannot be delivered throws into its own future, so the others get theirs.
-            requests.forEach(request -> request.answer().complete(answers.next()));
+            requests.forEach(request -> request.result().complete(results.next()));
             log.debug("Answered {} requests together", requests.size());
             return true;
         } catch (RequestFailedException failed) {
-            requests.get(failed.getIndex()).answer().complete(new LedgerAnswer.Wrong(failed));
+            requests.get(failed.getIndex()).result().complete(new LedgerResult.WrongRequest(failed));
             // The stack is free again. After any other error, such as no memory, this instance cannot be trusted to go on.
             if (failed.getCause() instanceof Error error && !(error instanceof StackOverflowError)) {
                 onFailure.accept(BatchFailure.JAVA_ERROR);
@@ -79,7 +79,7 @@ record RequestBatch(List<PendingRequest> all) {
                 // The writer logs it.
                 throw new DataAccessResourceFailureException(failed.toString(), failed);
             }
-            String first = requests.getFirst().question().request().clientId().id();
+            String first = requests.getFirst().command().request().clientId().id();
             log.atWarn()
                     .addKeyValue("transfer_id", first)
                     .setCause(failed)
