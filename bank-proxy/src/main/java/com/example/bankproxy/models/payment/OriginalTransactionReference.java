@@ -17,7 +17,7 @@ public record OriginalTransactionReference(
     private static final Pattern CURRENCY = Pattern.compile("[!-~]{1,64}");
     private static final Pattern REQUEST_ID = Pattern.compile("[!-~]{1,255}");
 
-    /** Returns whether the table can keep it as it is, even when it is about something else. */
+    /** Returns whether the table can keep it as it is, even when it is about another payment. */
     public boolean isWellFormed() {
         return (amount == null || (amount.precision() <= MOST_DIGITS && Math.abs(amount.scale()) <= MOST_DIGITS))
                 && (currency == null || CURRENCY.matcher(currency).matches())
