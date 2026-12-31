@@ -25,7 +25,8 @@ import static com.example.transfers.models.bank.Bank.PARTNER
 import static com.example.transfers.models.currency.Currency.EUR
 import static com.example.transfers.models.currency.Currency.JPY
 
-// The two fixed waits are how slow the proxy is, and the time that an open breaker waits.
+// The fixed waits are how slow the proxy is, the time that an open breaker waits, and an outage of 6 seconds: only after its third try
+// does gRPC wait longer than the breaker.
 class BankProxyClientSpec extends Specification {
 
     static final PaymentOrder ORDER = new PaymentOrder('tr', 92.50, EUR, new From('acc_a', 'Ada', 'Main 1', '10115', 'Berlin', 'DE'),
@@ -276,6 +277,35 @@ class BankProxyClientSpec extends Specification {
 
         cleanup:
         caller?.close()
+    }
+
+    // By itself, gRPC would try at about 1, 3 and 5 seconds, and then not before the 7th.
+    def "a proxy that starts again after 6 seconds answers the next test calls"() {
+        given:
+        def proxy = new FakeProxy()
+        proxy.reset()
+        def caller = TestCaller.of(proxy, north, *PATIENT, '--bank-client.breaker.calls=4', '--bank-client.breaker.open-for=1s')
+        assert caller.send(PARTNER, ORDER) == new PaymentAnswer.Pending()
+        def port = proxy.port
+        proxy.close()
+        def back = System.nanoTime() + 6_300_000_000
+
+        when:
+        // Ends with an open breaker. In the middle of its test calls, those that failed would count after the restart.
+        while (caller.send(PARTNER, ORDER) != new PaymentAnswer.NoAnswer('BREAKER_OPEN') || System.nanoTime() < back) {
+            assert System.nanoTime() < back + 5_000_000_000
+            sleep(20)
+        }
+        proxy = new FakeProxy(Duration.ofDays(1), port)
+        proxy.reset()
+        sleep(1100)
+
+        then:
+        (1..3).every { caller.send(PARTNER, ORDER) == new PaymentAnswer.Pending() }
+
+        cleanup:
+        caller?.close()
+        proxy?.close()
     }
 
     def "a proxy that refuses calls is up, so it is still called"() {

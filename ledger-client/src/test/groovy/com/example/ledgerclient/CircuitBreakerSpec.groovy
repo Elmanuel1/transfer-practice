@@ -9,19 +9,29 @@ import com.example.ledgerclient.exception.LedgerUnavailableException
 import com.example.ledgerclient.models.ledger.LedgerRequest
 import com.example.ledgerclient.models.ledger.LedgerResult
 import com.example.ledgerclient.models.ledger.RequestToConfirm
+import com.example.transfers.clients.BreakerConfig
 import com.example.transfers.clients.ServiceBreaker
+import com.example.transfers.config.Metrics
 import com.google.common.base.Throwables
 import com.google.protobuf.Timestamp
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
+import io.grpc.ConnectivityState
+import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 
+// The fixed waits are the time that an open breaker waits, and an outage of 6 seconds: only after its third try does gRPC wait longer
+// than the breaker.
 class CircuitBreakerSpec extends Specification {
 
     // A little longer than the wait of the writer's breaker.
@@ -80,6 +90,50 @@ class CircuitBreakerSpec extends Specification {
                 ['WARN', 'This app stops calling the ledger (writer): at least 50% of the last 20 calls got no answer'],
                 ['INFO', 'This app calls the ledger again (writer)']]
         calls('Record') == [recorded: 40, refused: 0, error: 0, no_answer: 13, breaker_open: 6]
+    }
+
+    // By itself, gRPC would try at about 1, 3 and 5 seconds, and then not before the 7th.
+    def "a #target that starts again after 6 seconds answers each test call, also when 50 calls come at once"() {
+        given:
+        instance.answer = answer
+        def caller = TestCaller.patient(instance.port, "--ledger.client.breaker.$target-wait=2s")
+        assert call(caller) == expected
+        def port = instance.port
+        instance.close()
+        def back = System.nanoTime() + 6_300_000_000
+
+        when:
+        // Ends with an open breaker. In the middle of its test calls, those that failed would count after the restart.
+        while (!isRefused { call(caller) } || System.nanoTime() < back) {
+            assert System.nanoTime() < back + 5_000_000_000
+            sleep(20)
+        }
+        instance = new FakeLedger(true, port)
+        instance.answer = answer
+        sleep(WAIT)
+        def start = new CountDownLatch(1)
+        def calls = (1..50).collect {
+            CompletableFuture.supplyAsync({
+                start.await()
+                Object result = null
+                def thrown = failure { result = call(caller) }
+                thrown == null ? result : Throwables.getRootCause(thrown)
+            }, { Thread.startVirtualThread(it) })
+        }
+        start.countDown()
+        def answers = calls*.join()
+
+        then: "3 test calls go through, and the others are answered too, or not made"
+        answers.count(expected) >= 3
+        !answers.any { it == DOWN || it instanceof StatusRuntimeException }
+
+        cleanup:
+        caller.close()
+
+        where:
+        target   | answer                               | expected | call
+        'writer' | recorded()                           | RECORDED | { TestCaller it -> it.record('tr_1', BACK) }
+        'reader' | FindBalancesResponse.defaultInstance | []       | { TestCaller it -> it.findBalances('acc_a') }
     }
 
     def "a call to confirm is made while payments are not, and counts for each request in it"() {
@@ -213,6 +267,27 @@ class CircuitBreakerSpec extends Specification {
         'reader-wait'     | ''
     }
 
+    def "a breaker that opens drops the lost connection, so also a test call that is faster than the event finds none"() {
+        given: "a connection to an instance that is gone"
+        def gone = new FakeLedger()
+        def channel = ManagedChannelBuilder.forAddress('127.0.0.1', gone.port).usePlaintext().build()
+        gone.close()
+        def breaker = new ServiceBreaker('ledger', 'writer', new BreakerConfig(2, 50, 1, Duration.ofMinutes(1)), { it }, new Metrics(new SimpleMeterRegistry()))
+        breaker.reconnectBeforeTest(channel)
+        channel.getState(true)
+        new PollingConditions(timeout: 5).eventually { assert channel.getState(false) == ConnectivityState.TRANSIENT_FAILURE }
+
+        when:
+        2.times { failure { breaker.call { throw new IllegalStateException('no answer') } } }
+
+        then:
+        breaker.open
+        new PollingConditions(timeout: 5).eventually { assert channel.getState(false) == ConnectivityState.IDLE }
+
+        cleanup:
+        channel.shutdownNow()
+    }
+
     def "a #outcome is an answer, so it does not open the breaker"() {
         given:
         instance.answer = RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(outcome).setReason(reason)).build()
@@ -295,6 +370,10 @@ class CircuitBreakerSpec extends Specification {
         status << [Status.INVALID_ARGUMENT, Status.INTERNAL]
     }
 
+    private static RecordResponse recorded() {
+        RecordResponse.newBuilder().setAnswer(Answer.newBuilder().setOutcome(Outcome.OUTCOME_RECORDED)).build()
+    }
+
     private LedgerResult record() {
         ledger.record('tr_1', BACK)
     }
@@ -314,6 +393,12 @@ class CircuitBreakerSpec extends Specification {
         } catch (Throwable thrown) {
             thrown
         }
+    }
+
+    private static boolean isRefused(Closure<?> call) {
+        Object result = null
+        def thrown = failure { result = call() }
+        result == NOT_CALLED || thrown?.cause instanceof CallNotPermittedException
     }
 
     private static Logger logger() {

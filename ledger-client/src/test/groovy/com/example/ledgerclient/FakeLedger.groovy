@@ -31,9 +31,9 @@ class FakeLedger implements AutoCloseable {
     private final HealthStatusManager health = new HealthStatusManager()
     private final Server server
 
-    FakeLedger(boolean writer = true) {
+    FakeLedger(boolean writer = true, int port = 0) {
         writes(writer)
-        server = NettyServerBuilder.forAddress(new InetSocketAddress('127.0.0.1', 0))
+        server = NettyServerBuilder.forAddress(new InetSocketAddress('127.0.0.1', port))
                 .permitKeepAliveTime(5, TimeUnit.SECONDS)
                 .permitKeepAliveWithoutCalls(true)
                 .addTransportFilter(new ServerTransportFilter() {
@@ -97,6 +97,6 @@ class FakeLedger implements AutoCloseable {
 
     @Override
     void close() {
-        server.shutdownNow()
+        server.shutdownNow().awaitTermination()
     }
 }

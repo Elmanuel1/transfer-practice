@@ -4,4 +4,6 @@ dependencies {
     implementation libs.resilience4j.circuitbreaker
     // An app that calls a service has the metrics module itself. The others do not get it from here.
     compileOnly project(':metrics')
+    // An app that calls a service over gRPC has it from the client.
+    compileOnly libs.grpc.stub
 }

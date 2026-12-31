@@ -302,6 +302,8 @@ The apps stop when the tests end, also when these are killed. A test opens accou
 
 **Circuit breaker**: when half of the last 20 calls to the ledger got no answer, the app stops calling it, so nobody waits for a ledger that is
 down. After 1 second for the writer, or 10 for the reader, it lets 3 calls through. When fewer than half of them fail, it calls the ledger again.
+When it stops calling, and again before these calls, it drops a lost connection, so the next call opens a new one. By itself, gRPC waits up to
+2 minutes between its tries. The calls to a proxy do the same.
 A refusal or an error is an answer, so it does not count. A ledger with too much to do counts as one without an answer: when the queue of the writer is
 full, or too many reads of the posted balance run at once. The writer, the reader and the reads of the posted balance have a breaker each. A
 payment that was not sent has no answer yet, as when the ledger does not answer. Each instance of an app has breakers of its own, in memory. The job

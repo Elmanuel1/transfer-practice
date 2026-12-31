@@ -8,6 +8,7 @@ import com.example.transfers.clients.BreakerConfig;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
 import com.example.transfers.models.bank.Bank;
+import io.grpc.ManagedChannel;
 import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
@@ -31,29 +32,32 @@ public class BankProxyClientConfig {
     @Bean
     BankProxyClient bankProxyClient(GrpcChannelFactory channels, BankProxyClientProperties properties, Metrics metrics) {
         BankProxyClientProperties.Breaker limits = properties.breaker();
-        BreakerConfig breaker =
+        BreakerConfig settings =
                 new BreakerConfig(limits.calls(), limits.failurePercent(), limits.testCalls(), limits.openFor());
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
         Map<Bank, BankConnection> connections = new EnumMap<>(Bank.class);
         for (Bank bank : Bank.values()) {
-            String channel = "bank-proxy-" + bank.name().toLowerCase(Locale.ROOT);
+            ManagedChannel channel =
+                    channels.createChannel("bank-proxy-" + bank.name().toLowerCase(Locale.ROOT), once);
             // With it, a proxy refuses the calls for another bank.
             Metadata headers = new Metadata();
             headers.put(BANK, bank.name());
+            ServiceBreaker breaker = new ServiceBreaker(
+                    "proxy",
+                    bank.name(),
+                    settings,
+                    // A failure of this app itself, such as before the call, says nothing about the proxy.
+                    failures -> failures.recordException(BankConnection::gotNoAnswer)
+                            .ignoreException(failed -> !(failed instanceof StatusRuntimeException)),
+                    metrics);
+            breaker.reconnectBeforeTest(channel);
             connections.put(
                     bank,
                     new BankConnection(
-                            BankPaymentsGrpc.newBlockingStub(channels.createChannel(channel, once))
+                            BankPaymentsGrpc.newBlockingStub(channel)
                                     .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers)),
-                            new ServiceBreaker(
-                                    "proxy",
-                                    bank.name(),
-                                    breaker,
-                                    // A failure of this app itself, such as before the call, says nothing about the proxy.
-                                    failures -> failures.recordException(BankConnection::gotNoAnswer)
-                                            .ignoreException(failed -> !(failed instanceof StatusRuntimeException)),
-                                    metrics)));
+                            breaker));
         }
         return new GrpcBankProxyClient(connections, properties.listDeadline());
     }

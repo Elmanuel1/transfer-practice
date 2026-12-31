@@ -11,6 +11,7 @@ import com.example.ledgerclient.models.ledger.LedgerResult;
 import com.example.transfers.clients.BreakerConfig;
 import com.example.transfers.clients.ServiceBreaker;
 import com.example.transfers.config.Metrics;
+import io.grpc.ManagedChannel;
 import java.time.Duration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -27,20 +28,23 @@ public class LedgerClientConfig {
     LedgerClient ledgerClient(GrpcChannelFactory channels, BreakerProperties properties, LedgerConfirmProperties confirm, Metrics metrics) {
         // The caller decides when to try again, so gRPC does not.
         ChannelBuilderOptions once = ChannelBuilderOptions.defaults().withCustomizer((name, channel) -> channel.disableRetry());
+        ManagedChannel writer = channels.createChannel("ledger-writer", once);
+        ManagedChannel reader = channels.createChannel("ledger-reader", once);
         LedgerClient ledgerClient = new GrpcLedgerClient(
-                LedgerGrpc.newBlockingStub(channels.createChannel("ledger-writer", once)),
-                LedgerReaderGrpc.newBlockingStub(channels.createChannel("ledger-reader", once)),
+                LedgerGrpc.newBlockingStub(writer),
+                LedgerReaderGrpc.newBlockingStub(reader),
                 confirm.deadline());
         return new CircuitBreakerLedgerClient(
                 ledgerClient,
-                breaker("writer", properties.writerWait(), properties, metrics),
-                breaker("reader", properties.readerWait(), properties, metrics),
-                breaker("posted_balance", properties.readerWait(), properties, metrics),
+                breaker("writer", writer, properties.writerWait(), properties, metrics),
+                breaker("reader", reader, properties.readerWait(), properties, metrics),
+                breaker("posted_balance", reader, properties.readerWait(), properties, metrics),
                 metrics);
     }
 
-    private static ServiceBreaker breaker(String target, Duration wait, BreakerProperties properties, Metrics metrics) {
-        return new ServiceBreaker(
+    private static ServiceBreaker breaker(
+            String target, ManagedChannel channel, Duration wait, BreakerProperties properties, Metrics metrics) {
+        ServiceBreaker breaker = new ServiceBreaker(
                 "ledger",
                 target,
                 new BreakerConfig(properties.calls(), properties.failurePercent(), properties.testCalls(), wait),
@@ -52,5 +56,7 @@ public class LedgerClientConfig {
                         .ignoreException(failed ->
                                 !(failed instanceof LedgerUnavailableException || failed instanceof LedgerReadFailedException)),
                 metrics);
+        breaker.reconnectBeforeTest(channel);
+        return breaker;
     }
 }
