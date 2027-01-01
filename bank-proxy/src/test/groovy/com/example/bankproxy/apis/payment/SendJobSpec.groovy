@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class SendJobSpec extends Specification {
 
-    def paymentService = Stub(PaymentService)
+    def paymentService = Mock(PaymentService)
     def properties = new BankProxyProperties('PARTNER', null, null, null, null, Duration.ofSeconds(1), null, 1, 1, 3, null, null, [], true, null, null, null, null, null, null)
     @AutoCleanup('stop')
     def sendJob = new SendJob(paymentService, properties)
@@ -31,15 +31,11 @@ class SendJobSpec extends Specification {
     }
 
     def "late repeats go to the check job batch after batch, until one is not full"() {
-        given:
-        def batches = [true, true, false]
-        paymentService.checkNextLateRepeats(1) >> { batches.removeFirst() }
-
         when:
         sendJob.giveUpLateSends()
 
         then:
-        batches.empty
+        3 * paymentService.checkNextLateRepeats(1) >>> [true, true, false]
     }
 
     def "a database that fails while payments are stopped does not end the work"() {

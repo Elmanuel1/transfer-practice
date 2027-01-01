@@ -138,7 +138,7 @@ class BreakerSpec extends FictionalBankSpecification {
 
         then:
         soon.eventually { assert [id, *others].every { row(it).status == 'PAID' } }
-        bank.requests.findAll { it.paymentId == id }*.method.with { it.indexOf('GET') < it.indexOf('POST') }
+        bank.requests.find { it.paymentId == id }.method == 'GET'
         bank.taken.count { it == id } == 1
     }
 
