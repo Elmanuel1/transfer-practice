@@ -70,3 +70,8 @@ SELECT format('measured: %s calls to the writer with the result %s', grew, tags 
 WHERE app = 'transfer-service' AND name = 'ledger.calls' AND tags ->> 'call' = 'Record' AND grew > 0 ORDER BY grew DESC;
 SELECT DISTINCT ON (tags ->> 'request') format('measured: a %s waited %s s, seen %s s after the fault', tags ->> 'request', value, (at - :broken) / 1000)
 FROM during WHERE name = 'transfer.requests.oldest.age' AND value > 0 AND value <> 'NaN' ORDER BY tags ->> 'request', value DESC;
+-- The scheduler asks about them only later, so they can explain money that waits. Also from before the fault, when the first calls are slow.
+SELECT format('measured: %s times a %s ran out of tries, first seen %s s after the fault', sum(times), request, (min(first_at) - :broken) / 1000)
+FROM (SELECT tags ->> 'request' AS request, max(value) AS times, min(at) FILTER (WHERE value > 0) AS first_at
+      FROM samples WHERE name = 'transfer.requests.exhausted' AND at <= :repaired GROUP BY instance, tags) AS counted
+WHERE times > 0 GROUP BY request ORDER BY request;
