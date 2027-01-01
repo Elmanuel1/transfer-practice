@@ -29,10 +29,7 @@ public interface PaymentRepository {
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
-    /**
-     * Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. A
-     * repeat is picked only until the "not found" that led to it is too old.
-     */
+    /** Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. */
     List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
 
     /** Lets the bank be asked again before a repeat whose "not found" is too old to send on. */

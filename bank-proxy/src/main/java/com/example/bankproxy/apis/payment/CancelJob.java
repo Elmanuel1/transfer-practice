@@ -6,7 +6,8 @@ import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.services.payment.PaymentService;
 import org.springframework.stereotype.Component;
 
-/** Asks the bank to cancel payments. The answer cancels nothing yet: {@link CheckJob} asks for the status next. */
+// The answer cancels nothing yet: CheckJob asks for the status next.
+/** Asks the bank to cancel payments. */
 @Component
 class CancelJob extends PaymentJob<ClaimedPayment<Payment.Open>> {
 

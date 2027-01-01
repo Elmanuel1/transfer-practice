@@ -13,10 +13,8 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/**
- * Makes one kind of request to the bank, for each payment that it is due for, and saves the reply. The reply says which job has the
- * payment next. It runs in the background, so nobody who gives us a payment waits for the bank.
- */
+// The reply says which job has the payment next. All of it runs in the background, so nobody who gives us a payment waits for the bank.
+/** Makes one kind of request to the bank for each payment that it is due for, and saves the reply. */
 abstract class PaymentJob<T> implements DisposableBean {
 
     private final DueWork<T> dueWork;

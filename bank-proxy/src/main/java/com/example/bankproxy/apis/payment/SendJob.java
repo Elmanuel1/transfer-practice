@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Sends payments to the bank, for the first time or again. {@link CheckJob} has each of them next. */
+/** Sends payments to the bank, for the first time or again. */
 @Slf4j
 @Component
 class SendJob extends PaymentJob<SavedSend> {

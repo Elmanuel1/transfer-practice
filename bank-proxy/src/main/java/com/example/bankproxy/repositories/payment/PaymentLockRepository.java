@@ -11,7 +11,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
-/** Locks payments for their next call to the bank, or for a change. Part of a payment, so only {@link PaymentRepository} uses it. */
+// Part of a payment, so only PaymentRepositoryImpl uses it.
+/** Locks payments for their next call to the bank, or for a change. */
 interface PaymentLockRepository {
 
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
