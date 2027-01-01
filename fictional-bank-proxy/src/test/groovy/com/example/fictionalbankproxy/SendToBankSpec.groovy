@@ -386,6 +386,18 @@ class SendToBankSpec extends FictionalBankSpecification {
         errors().first().startsWith("Payment $id has no result since ")
     }
 
+    def "a person is not told again of a time limit that passed before a repeat waited too long"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        when: "the answer that came 3 minutes after the limit told a person already"
+        saveRepeat('6 minutes', id, '33 minutes')
+
+        then:
+        settled(0, 1)
+        errors().empty
+    }
+
     def "a person is told once of a time limit that passed just before the payment is sent again"() {
         given:
         bank.onSend(id, takes('PDNG'))
