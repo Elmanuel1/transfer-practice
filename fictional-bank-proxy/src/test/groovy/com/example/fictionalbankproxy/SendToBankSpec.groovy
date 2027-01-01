@@ -337,7 +337,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
-        soon.eventually { assert app.worker().followUpRequests.freeCalls.availablePermits() == 200 }
+        soon.eventually { assert app.work('checkJob').freeCalls.availablePermits() == 200 }
 
         then:
         soon.eventually {
@@ -351,6 +351,92 @@ class SendToBankSpec extends FictionalBankSpecification {
         'ACSC' | 'PAID'     | 'RJCT' | ['RJCT']
         'RJCT' | 'FAILED'   | 'ACSC' | ['ACSC']
         'ACSC' | 'PAID'     | 'ACSC' | []
+    }
+
+    def "a repeat that waited too long is checked first, and a bank that #what gets #requests"() {
+        given: "the bank said 5 minutes ago that it does not have the payment"
+        if (hasIt) {
+            bank.payments[id] = [paymentId: id, status: 'ACSC']
+        }
+
+        when:
+        saveRepeat('5 minutes')
+
+        then:
+        soon.eventually { assert row().status == 'PAID' }
+        row().sends == sends
+        bank.requests.findAll { it.paymentId == id }*.method == requests
+
+        where:
+        what                | hasIt | sends | requests
+        'has the payment'   | true  | 1     | ['GET']
+        'does not have it'  | false | 2     | ['GET', 'POST']
+    }
+
+    def "a person is told of a time limit that passed while a repeat waited"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        when: "the limit passed 8 minutes ago, 10 minutes after the bank said that it does not have it"
+        saveRepeat('18 minutes')
+
+        then:
+        settled(0, 1)
+        errors().size() == 1
+        errors().first().startsWith("Payment $id has no result since ")
+    }
+
+    def "a person is not told again of a time limit that passed before a repeat waited too long"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        when: "the answer that came 3 minutes after the limit told a person already"
+        saveRepeat('6 minutes', id, '33 minutes')
+
+        then:
+        settled(0, 1)
+        errors().empty
+    }
+
+    def "a person is told once of a time limit that passed just before the payment is sent again"() {
+        given:
+        bank.onSend(id, takes('PDNG'))
+
+        when: "the limit passed 30 seconds ago, and half a minute before that the bank said that it does not have the payment"
+        saveRepeat('1 minute', id, '29 minutes 30 seconds')
+
+        then:
+        settled(1, 0)
+        errors().size() == 1
+
+        when:
+        timePasses(NOT_FOUND_COUNTS_AFTER)
+
+        then:
+        settled(1, 1)
+        errors().size() == 1
+    }
+
+    def "a person is told once of a time limit that passed before the bank says that it does not have the payment"() {
+        given: "a bank that gets only the second send"
+        bank.onSend(id, cutsTheConnection(false), takes('PDNG'))
+        send()
+        settled(1, 0)
+
+        when:
+        timePasses('33 minutes')
+
+        then:
+        settled(2, 1)
+        row().sends == 2
+        errors().size() == 1
+
+        when:
+        timePasses(NOT_FOUND_COUNTS_AFTER)
+
+        then:
+        settled(2, 2)
+        errors().size() == 1
     }
 
     private void send() {

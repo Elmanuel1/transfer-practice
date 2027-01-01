@@ -6,8 +6,13 @@ import java.time.Instant;
 public record NextCall(Kind kind, Instant at) {
 
     public enum Kind {
+        SEND,
         FIND_STATUS,
         REQUEST_CANCELLATION
+    }
+
+    static NextCall send(Instant at) {
+        return new NextCall(Kind.SEND, at);
     }
 
     static NextCall findStatus(Instant at) {

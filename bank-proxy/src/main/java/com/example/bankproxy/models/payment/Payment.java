@@ -84,8 +84,12 @@ public sealed interface Payment {
         public Decision.PaymentUpdate decide(SendReply reply, Instant now) {
             return switch (reply) {
                 case SendReply.Paid _ -> new Decision.RecordResult(paid(now));
-                case SendReply.Failed _ when nextCall.kind() == NextCall.Kind.FIND_STATUS -> new Decision.KeepOpen(with(NextCall.findStatus(now)));
+                case SendReply.Failed _ when nextCall.kind() != NextCall.Kind.REQUEST_CANCELLATION ->
+                    new Decision.KeepOpen(with(NextCall.findStatus(now)));
                 case SendReply.InProgress _ when cancellation != null && cancellation.neverArrived() -> arrived(cancellation, now);
+                // The bank has it after all, so the send that is due must not go out.
+                case SendReply.InProgress _, SendReply.UnknownCode _ when nextCall.kind() == NextCall.Kind.SEND ->
+                    new Decision.KeepOpen(with(NextCall.findStatus(now)));
                 case SendReply.Failed _,
                         SendReply.InProgress _,
                         SendReply.UnknownCode _,
@@ -111,11 +115,7 @@ public sealed interface Payment {
                 case StatusCheck.Failed failed -> new Decision.RecordResult(new Failed(order, failed.reasonCode(), rejected(now)));
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.endsWhenNotFound() -> cancelled(cancellation, now);
                 case StatusCheck.NotFound _ when cancellation != null && cancellation.isOpen() -> keepOpen(now, policy);
-                case StatusCheck.NotFound _ when count.sends() < policy.maxSends() -> {
-                    SendCount next = count.next(now);
-                    yield new Decision.SendAgain(
-                            new InProgress(order, next, cancellation, NextCall.findStatus(policy.notFoundCountsFrom(next))));
-                }
+                case StatusCheck.NotFound _ when count.sends() < policy.maxSends() -> new Decision.KeepOpen(with(NextCall.send(now)));
                 case StatusCheck.NotFound _ when cancellation == null && policy.takesCancellationRequests() ->
                     new Decision.KeepOpen(withRequest(order, count, CancellationRequest.toBank(CancelledBy.NOT_FOUND, now, policy), now));
                 case StatusCheck.NotFound _ ->

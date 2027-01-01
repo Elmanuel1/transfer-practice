@@ -9,6 +9,7 @@ import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
@@ -19,7 +20,6 @@ import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.bankproxy.repositories.payment.PaymentRepository;
 import com.example.bankproxy.repositories.payment.PaymentRepository.Change;
 import com.example.bankproxy.repositories.payment.PaymentRepository.LockedPayment;
-import com.example.transfers.database.Committed;
 import com.example.transfers.database.Database;
 import com.example.transfers.database.DbTransaction;
 import java.time.Duration;
@@ -102,7 +102,11 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public List<SavedSend> saveNextSends(int limit) {
         return bankClient.takeWork(limit, permitted -> database
-                .commitAll(tx -> paymentRepository.claimPaymentsToSend(tx, permitted, policy.notFoundCountsAfter(), claimFor))
+                .commitAll(tx -> {
+                    List<ClaimedSend> sends = paymentRepository.claimPaymentsToSend(tx, permitted, policy, claimFor);
+                    tx.afterCommit(() -> sends.forEach(send -> paymentLog.log(send.saved(policy))));
+                    return sends.stream().map(ClaimedSend::claimed).toList();
+                })
                 .stream()
                 .map(SavedSend::new)
                 .toList());
@@ -124,10 +128,24 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit) {
+    public boolean checkNextLateRepeats(int limit) {
+        return database.inTransaction((DbTransaction tx) -> paymentRepository.updateLateRepeatsToCheck(tx, limit, policy)) == limit;
+    }
+
+    @Override
+    public List<ClaimedPayment<Payment.Open>> claimNextChecks(int limit) {
+        return claimNext(NextCall.Kind.FIND_STATUS, limit);
+    }
+
+    @Override
+    public List<ClaimedPayment<Payment.Open>> claimNextCancellations(int limit) {
+        return claimNext(NextCall.Kind.REQUEST_CANCELLATION, limit);
+    }
+
+    private List<ClaimedPayment<Payment.Open>> claimNext(NextCall.Kind kind, int limit) {
         return bankClient.takeWork(
                 limit,
-                permitted -> database.inTransaction((DbTransaction tx) -> paymentRepository.claimPaymentsToFollowUp(tx, permitted, claimFor)));
+                permitted -> database.inTransaction((DbTransaction tx) -> paymentRepository.claimPaymentsToAskAbout(tx, kind, permitted, claimFor)));
     }
 
     @Override
@@ -136,26 +154,28 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public CompletedRequest sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed) {
+    public CompletedRequest check(ClaimedPayment<Payment.Open> claimed) {
+        return new CompletedRequest.StatusRequest(claimed, bankClient.findStatus(claimed.payment().order()));
+    }
+
+    // Only a request with a message makes this the next call.
+    @Override
+    public CompletedRequest cancel(ClaimedPayment<Payment.Open> claimed) {
         Payment.Open payment = claimed.payment();
-        CancellationMessage message = payment.cancellation() == null ? null : payment.cancellation().state().message();
-        if (payment.nextCall().kind() == NextCall.Kind.REQUEST_CANCELLATION && message != null) {
-            paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
-            return new CompletedRequest.Cancellation(claimed, message, bankClient.requestCancellation(payment.order(), message));
-        }
-        return new CompletedRequest.StatusRequest(claimed, bankClient.findStatus(payment.order()));
+        CancellationMessage message = Objects.requireNonNull(Objects.requireNonNull(payment.cancellation()).state().message());
+        paymentLog.info(claimed.id()).log("The bank is asked to cancel payment {}, request {}", claimed.id(), message.number());
+        return new CompletedRequest.Cancellation(claimed, message, bankClient.requestCancellation(payment.order(), message));
     }
 
     @Override
-    public List<Optional<SavedSend>> saveReplies(List<CompletedRequest> replies) {
-        List<Optional<Committed<ClaimedPayment<Payment.InProgress>>>> sendAgain = database.commitEach(tx -> {
+    public void saveReplies(List<CompletedRequest> replies) {
+        database.inTransaction((DbTransaction tx) -> {
             Map<PaymentId, LockedPayment<Payment>> payment = paymentRepository
                     .findAllForUpdate(tx, replies.stream().map(completed -> completed.claimed().id()).toList())
                     .stream()
                     .collect(Collectors.toMap(locked -> locked.payment().order().id(), Function.identity()));
             List<Change> changes = new ArrayList<>();
             List<SavedDecision> saved = new ArrayList<>();
-            List<Optional<ClaimedPayment<Payment.InProgress>>> nextSends = new ArrayList<>();
             for (CompletedRequest completed : replies) {
                 PaymentId id = completed.claimed().id();
                 LockedPayment<Payment> locked = Objects.requireNonNull(payment.get(id));
@@ -167,20 +187,16 @@ class PaymentServiceImpl implements PaymentService {
                 // As long as the claim is ours, nobody else has saved a reply. A customer can have asked for a cancellation.
                 Decision.PaymentUpdate decision = locked.decide(completed, policy);
                 if (decision == null) {
-                    nextSends.add(Optional.empty());
                     continue;
                 }
-                Change change = Change.afterReply(locked, decision, claimFor);
+                Change change = new Change(locked, decision, null);
                 changes.add(change);
                 // The next reply about the same payment is compared with what this one changed.
                 payment.put(id, change.after());
-                nextSends.add(change.nextSend());
             }
             saved.addAll(savePayments(tx, changes));
             tx.afterCommit(() -> saved.forEach(paymentLog::log));
-            return nextSends;
         });
-        return sendAgain.stream().map(saved -> saved.map(SavedSend::new)).toList();
     }
 
     private List<SavedDecision> savePayments(DbTransaction tx, List<Change> changes) {

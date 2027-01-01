@@ -766,7 +766,7 @@ class MessageSpec extends FictionalBankSpecification {
     }
 
     private void idle() {
-        soon.eventually { assert app.worker().creditTransfers.freeCalls.availablePermits() == 200 }
+        soon.eventually { assert app.work('sendJob').freeCalls.availablePermits() == 200 }
     }
 
     private Map<String, Object> request() {

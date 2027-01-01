@@ -2,7 +2,9 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.Decision;
+import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.RetryPolicy;
@@ -10,7 +12,6 @@ import com.example.bankproxy.models.payment.SavedDecision;
 import com.example.transfers.database.DbTransaction;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -30,13 +31,16 @@ public interface PaymentRepository {
     Optional<Instant> findOldestOpen();
 
     /** Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. */
-    List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor);
+    List<ClaimedSend> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
 
-    /** Returns one that is due to be sent for at least this long, that nobody has locked, and that has no cancellation request. */
+    /** Lets the bank be asked again before a repeat whose "not found" is too old to send on, and returns how many it changed. */
+    int updateLateRepeatsToCheck(DbTransaction tx, int limit, RetryPolicy policy);
+
+    /** Returns one that was never sent, that is due for at least this long, that nobody has locked, and that has no cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
-    /** Picks and claims those that are due for a follow-up request, and that no other instance has locked or claimed. */
-    List<ClaimedPayment<Payment.Open>> claimPaymentsToFollowUp(DbTransaction tx, int limit, Duration claimFor);
+    /** Picks and claims those whose next call is a status check or a cancellation request and is due, and that no other instance has locked or claimed. */
+    List<ClaimedPayment<Payment.Open>> claimPaymentsToAskAbout(DbTransaction tx, NextCall.Kind kind, int limit, Duration claimFor);
 
     /** Returns the ones that exist, because a bank can name any. */
     List<LockedPayment<Payment>> findAllForUpdate(DbTransaction tx, List<PaymentId> ids);
@@ -53,13 +57,6 @@ public interface PaymentRepository {
     /** Without a claim, another instance can take the payment when its next call is due. */
     record Change(LockedPayment<?> locked, Decision.PaymentUpdate decision, @Nullable Instant claimedUntil) {
 
-        /** Gives the payment free for other instances, except for a send that is made at once. */
-        public static Change afterReply(LockedPayment<?> locked, Decision.PaymentUpdate decision, Duration claimFor) {
-            // The table keeps microseconds, and the claim is compared with what it has.
-            return new Change(
-                    locked, decision, decision instanceof Decision.SendAgain ? locked.now.plus(claimFor).truncatedTo(ChronoUnit.MICROS) : null);
-        }
-
         /** Returns the decision for the log, once it is saved. */
         public SavedDecision saved(RetryPolicy policy) {
             return new SavedDecision(locked.payment.order().id(), decision, locked.overdueSince(policy));
@@ -68,13 +65,6 @@ public interface PaymentRepository {
         /** Returns the payment as it is once this is saved, still locked. */
         public LockedPayment<Payment> after() {
             return new LockedPayment<>(decision.payment(), locked.now, claimedUntil);
-        }
-
-        /** Returns the send that has to be made as soon as this is saved. */
-        public Optional<ClaimedPayment<Payment.InProgress>> nextSend() {
-            return decision instanceof Decision.SendAgain(var payment) && claimedUntil != null
-                    ? Optional.of(new ClaimedPayment<>(payment, locked.now, claimedUntil))
-                    : Optional.empty();
         }
     }
 

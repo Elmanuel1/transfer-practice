@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param maxSends how often a payment is sent at most, always with the same id
  * @param notFoundCountsAfter how long after a send was saved the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two status requests for a payment that has no result, and between two repeats of a cancellation
- * request
+ * request. A "not found" that is older leads to no other send
  * @param overdueAfter how long after the first send a person is told that there is no result
  * @param takesCancellationRequests whether the bank can be asked to cancel a payment
  * @param cancellationStatusEvery the time between two status requests right after a cancellation request
@@ -58,10 +58,13 @@ public record RetryPolicy(
     }
 
     /**
-     * When the answer came that led to the next call. That call is a fixed time after it, so no time is lost. It can be a little
+     * When the answer came that led to the next call. A send is due at once, and any other call a fixed time after it, so no time is lost. It can be a little
      * too early, and then a person is told twice.
      */
     Instant lastAnswer(NextCall next, @Nullable SendCount count, @Nullable CancellationRequest cancellation) {
+        if (next.kind() == NextCall.Kind.SEND) {
+            return next.at();
+        }
         if (cancellation != null
                 && cancellation.isOpen()
                 && !next.at().isAfter(cancellation.lastSentAt().plus(cancellationStatusFor).plus(cancellationStatusEvery))) {

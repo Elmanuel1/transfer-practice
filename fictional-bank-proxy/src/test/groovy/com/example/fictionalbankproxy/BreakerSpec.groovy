@@ -117,6 +117,31 @@ class BreakerSpec extends FictionalBankSpecification {
         soon.eventually { assert [id, *others].every { row(it).status == 'PAID' } }
     }
 
+    def "a repeat that waits while the bank is down is not cancelled, and the bank is asked again before it is sent"() {
+        given:
+        bank.isDown = true
+        def others = (1..CALLS).collect { UUID.randomUUID().toString() }
+        others.each { app.calls.send(payment(it)) }
+        soon.eventually { assert app.context.getBean(MeterRegistry).get('bank.breaker.open').gauge().value() == 1 }
+
+        when:
+        saveRepeat('11 minutes')
+
+        then:
+        soon.eventually { assert row().next_call == 'FIND_STATUS' }
+        row().subMap('status', 'sends') == [status: 'IN_PROGRESS', sends: 1]
+        jdbc.sql('SELECT count(*) FROM cancellation_requests WHERE payment_id = ?').param(id).query(Integer).single() == 0
+
+        when:
+        bank.isDown = false
+        others.each { timePasses(NOT_FOUND_COUNTS_AFTER, it) }
+
+        then:
+        soon.eventually { assert [id, *others].every { row(it).status == 'PAID' } }
+        bank.requests.find { it.paymentId == id }.method == 'GET'
+        bank.taken.count { it == id } == 1
+    }
+
     private RequiredSearch metric(String name, String... tags) {
         app.context.getBean(MeterRegistry).get(name).tags(tags)
     }

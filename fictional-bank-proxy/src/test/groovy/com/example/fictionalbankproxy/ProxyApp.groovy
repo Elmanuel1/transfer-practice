@@ -17,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
 /** One instance of the app. The tests start and stop it themselves, because a second one would take payments from the first. */
 class ProxyApp implements AutoCloseable {
 
+    static final List<String> JOBS = ['sendJob', 'checkJob', 'cancelJob']
+
     final ConfigurableApplicationContext context
     final BankPaymentsGrpc.BankPaymentsBlockingStub calls
     private static final Set<ProxyApp> RUNNING = ConcurrentHashMap.newKeySet()
@@ -63,15 +65,15 @@ class ProxyApp implements AutoCloseable {
         new PollingConditions(timeout: 5, delay: 0.01).eventually {
             assert RUNNING.every { app ->
                 def calls = app.context.environment.getRequiredProperty('bank-proxy.open-calls', Integer)
-                [app.worker().creditTransfers, app.worker().followUpRequests].every { it.freeCalls.availablePermits() == calls }
+                JOBS.every { app.work(it).freeCalls.availablePermits() == calls }
                         && app.context.getBean(ThreadPoolTaskScheduler).activeCount == 0
             }
         }
     }
 
-    /** Shows which work is open, which nothing outside the app can tell. */
-    Object worker() {
-        context.getBean('paymentWorker')
+    /** Shows which work of a job is open, which nothing outside the app can tell. */
+    Object work(String job) {
+        context.getBean(job).dueWork
     }
 
     @Override

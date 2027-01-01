@@ -66,20 +66,15 @@ public class PaymentLog {
                 results(payment.status(), origin).increment();
                 info(id).addKeyValue("cancelled_by", origin).log("Payment {} is {}", id, payment.status());
             }
-            case Decision.SendAgain _ -> logOverdue(saved);
             case Decision.KeepOpen open -> {
-                logOverdue(saved);
+                if (saved.overdueSince() != null) {
+                    overdue.increment();
+                    callPerson(id, "has no result since " + saved.overdueSince());
+                }
                 if (open.reviewReason() != null) {
                     callPerson(id, open.reviewReason());
                 }
             }
-        }
-    }
-
-    private void logOverdue(SavedDecision saved) {
-        if (saved.overdueSince() != null) {
-            overdue.increment();
-            callPerson(saved.paymentId(), "has no result since " + saved.overdueSince());
         }
     }
 

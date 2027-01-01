@@ -5,6 +5,7 @@ import com.example.bankproxy.models.payment.BankReply
 import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
+import com.example.bankproxy.models.payment.ClaimedSend
 import com.example.bankproxy.models.payment.Decision
 import com.example.bankproxy.models.payment.NextCall
 import com.example.bankproxy.models.payment.Payment
@@ -12,6 +13,7 @@ import com.example.bankproxy.models.payment.PaymentId
 import com.example.bankproxy.models.payment.PaymentOrder
 import com.example.bankproxy.models.payment.RetryPolicy
 import com.example.bankproxy.models.payment.SendCount
+import com.example.bankproxy.models.payment.SendReply
 import com.example.bankproxy.models.payment.StatusCheck
 import com.example.bankproxy.models.payment.StatusReply
 import com.example.transfers.models.currency.Currency
@@ -28,29 +30,44 @@ class PaymentRulesSpec extends Specification {
     static final int HALF_AN_HOUR = 1800
     static final int TWELVE_HOURS = 43_200
 
-    def "asked #asked seconds after send #sends, #reply leads to #decision"() {
+    def "asked #asked seconds after send #sends, #reply leads to #next"() {
         given:
         def payment = payment()
-        (sends - 1).times { payment = payment.decide(check(payment, 180 * (it + 1), new StatusReply.NotFound()), at(180 * (it + 1)), POLICY).payment() }
+        (sends - 1).times { payment = sentAgain(payment, 180 * (it + 1)) }
         def askedAt = 180 * (sends - 1) + asked
 
-        expect:
-        payment.count().sends() == sends
-        payment.decide(check(payment, askedAt, reply), at(askedAt), POLICY).class == decision
+        when:
+        def decision = payment.decide(check(payment, askedAt, reply), at(askedAt), POLICY)
+
+        then:
+        (decision instanceof Decision.RecordResult ? 'a result' : decision.payment().nextCall().kind().name()) == next
 
         where:
-        sends | asked | reply                          || decision
-        1     | 179   | new StatusReply.NotFound()     || Decision.KeepOpen
-        1     | 180   | new StatusReply.NotFound()     || Decision.SendAgain
-        2     | 179   | new StatusReply.NotFound()     || Decision.KeepOpen
-        2     | 180   | new StatusReply.NotFound()     || Decision.SendAgain
-        3     | 180   | new StatusReply.NotFound()     || Decision.KeepOpen
-        1     | 0     | new StatusReply.Failed('AC04') || Decision.RecordResult
-        2     | 179   | new StatusReply.Failed('AC04') || Decision.KeepOpen
-        2     | 180   | new StatusReply.Failed('AC04') || Decision.RecordResult
-        3     | 0     | new StatusReply.Paid()         || Decision.RecordResult
-        3     | 9999  | new StatusReply.InProgress()   || Decision.KeepOpen
-        3     | 9999  | new BankReply.NoAnswer()       || Decision.KeepOpen
+        sends | asked | reply                          || next
+        1     | 179   | new StatusReply.NotFound()     || 'FIND_STATUS'
+        1     | 180   | new StatusReply.NotFound()     || 'SEND'
+        2     | 179   | new StatusReply.NotFound()     || 'FIND_STATUS'
+        2     | 180   | new StatusReply.NotFound()     || 'SEND'
+        3     | 179   | new StatusReply.NotFound()     || 'FIND_STATUS'
+        3     | 180   | new StatusReply.NotFound()     || 'REQUEST_CANCELLATION'
+        1     | 0     | new StatusReply.Failed('AC04') || 'a result'
+        2     | 179   | new StatusReply.Failed('AC04') || 'FIND_STATUS'
+        2     | 180   | new StatusReply.Failed('AC04') || 'a result'
+        3     | 0     | new StatusReply.Paid()         || 'a result'
+        3     | 9999  | new StatusReply.InProgress()   || 'FIND_STATUS'
+        3     | 9999  | new BankReply.NoAnswer()       || 'FIND_STATUS'
+    }
+
+    def "a repeat that is due does not go out once the bank reports #reply"() {
+        given:
+        def due = payment().decide(check(payment(), 180, new StatusReply.NotFound()), at(180), POLICY).payment()
+
+        expect:
+        due.nextCall() == NextCall.send(at(180))
+        due.decide((SendReply) reply, at(181)).payment().nextCall() == NextCall.findStatus(at(181))
+
+        where:
+        reply << [new SendReply.InProgress(), new SendReply.Failed('AC04'), new BankReply.UnknownCode('WHAT')]
     }
 
     def "a person is told of each limit, when a call takes #call s, a check comes #late s late, and 'not found' counts after #trusted s"() {
@@ -94,6 +111,24 @@ class PaymentRulesSpec extends Specification {
         payment.isOverdue(at(HALF_AN_HOUR + 5), policy)
     }
 
+    def "a person is told when the limit passes after the status request that led to a repeat, and before the repeat"() {
+        given: "a repeat that waited until 5 seconds after the limit"
+        def now = at(HALF_AN_HOUR + 5)
+        def count = new SendCount(2, SENT, now)
+        def payment = new Payment.InProgress(payment().order(), count, null, NextCall.findStatus(POLICY.notFoundCountsFrom(count)))
+
+        expect: "told when it is sent, unless the answer before came after the limit"
+        new ClaimedSend(new ClaimedPayment(payment, now, now.plusSeconds(60)), at(HALF_AN_HOUR + answered)).saved(POLICY).overdueSince() == told
+
+        and: "not again with the next answer"
+        !payment.isOverdue(at(HALF_AN_HOUR + 200), POLICY)
+
+        where:
+        answered || told
+        -5       || SENT
+        1        || null
+    }
+
     def "an answer '#second' after '#first' to the same cancellation request #what"() {
         given:
         def cancelled = payment().requestCancellation(CancelledBy.CUSTOMER, at(10), POLICY)
@@ -128,6 +163,14 @@ class PaymentRulesSpec extends Specification {
         def count = new SendCount(1, SENT, SENT)
         def order = new PaymentOrder(new PaymentId('1'), 10.50, Currency.USD, null)
         new Payment.InProgress(order, count, null, NextCall.findStatus(policy.notFoundCountsFrom(count)))
+    }
+
+    /** The bank does not have it, and the repeat goes out in the same second. */
+    private static Payment.InProgress sentAgain(Payment.InProgress payment, int askedAt) {
+        def due = payment.decide(check(payment, askedAt, new StatusReply.NotFound()), at(askedAt), POLICY).payment()
+        assert due.nextCall() == NextCall.send(at(askedAt))
+        def count = new SendCount(due.count().sends() + 1, due.count().firstAt(), at(askedAt))
+        new Payment.InProgress(due.order(), count, due.cancellation(), NextCall.findStatus(POLICY.notFoundCountsFrom(count)))
     }
 
     private static StatusCheck check(Payment.InProgress payment, int askedAt, StatusReply reply) {

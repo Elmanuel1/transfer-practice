@@ -28,11 +28,8 @@ public sealed interface Decision {
     /** Saves that the payment is paid, not paid or cancelled. */
     record RecordResult(Payment.Final payment) implements PaymentUpdate {}
 
-    /** Sends the payment once more with the same id, because the bank does not have it. */
-    record SendAgain(Payment.InProgress payment) implements PaymentUpdate {}
-
     /**
-     * Asks the bank again, because there is no result yet.
+     * Goes on with the next call to the bank, because there is no result yet.
      *
      * @param reviewReason why a person has to look too. Null when nobody has to
      */

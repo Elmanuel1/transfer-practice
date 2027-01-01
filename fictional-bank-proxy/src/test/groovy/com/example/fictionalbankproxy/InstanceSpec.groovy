@@ -265,7 +265,7 @@ class InstanceSpec extends FictionalBankSpecification {
         app?.close()
     }
 
-    def "of two answers about one payment that are saved together, only the one of the last claim counts, and it is sent again once"() {
+    def "of two answers about one payment that are saved together, only the one of the last claim counts, and it is due to be sent again once"() {
         given: "an instance that calls no bank by itself"
         def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
         def paymentService = app.context.getBean(PaymentService)
@@ -275,20 +275,31 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def send = paymentService.saveNextSends(1).first()
         timePasses('10 days')
-        def claimed = paymentService.claimNextFollowUpRequests(1).first()
+        def claimed = paymentService.claimNextChecks(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
         def old = new CompletedRequest.CreditTransfer(send.claimed(), new SendReply.Failed('AC04'))
         def last = new CompletedRequest.StatusRequest(claimed, new StatusReply.NotFound())
 
         when:
-        def sendAgain = paymentService.saveReplies(oldFirst ? [old, last] : [last, old])
+        paymentService.saveReplies(oldFirst ? [old, last] : [last, old])
+
+        then: "the next call is a send, for any instance, and it is not counted yet"
+        def first = row()
+        first.subMap('status', 'sends', 'next_call', 'claimed_until', 'reason_code') ==
+                [status: 'IN_PROGRESS', sends: 1, next_call: 'SEND', claimed_until: null, reason_code: null]
+
+        when: "another look comes before the send is over"
+        def sends = paymentService.saveNextSends(200).findAll { it.claimed().id().value() == id }
+        def again = paymentService.saveNextSends(200).findAll { it.claimed().id().value() == id }
 
         then:
-        sendAgain*.present == (oldFirst ? [false, true] : [true, false])
+        sends.size() == 1
+        sends.first().claimed().payment().count().sends() == 2
+        again.empty
         with(row()) {
-            status == 'IN_PROGRESS'
-            sends == 2
-            reason_code == null
+            subMap('status', 'sends', 'next_call') == [status: 'IN_PROGRESS', sends: 2, next_call: 'FIND_STATUS']
+            first_sent_at == first.first_sent_at
+            next_call_at.time - last_sent_at.time == 187_000
         }
 
         cleanup:
@@ -296,6 +307,26 @@ class InstanceSpec extends FictionalBankSpecification {
 
         where:
         oldFirst << [true, false]
+    }
+
+    def "each job takes only the payments whose next call is its own"() {
+        given: "an instance that calls no bank by itself"
+        def app = new ProxyApp(bank.url(), ['bank-proxy.open-calls': 0])
+        def paymentService = app.context.getBean(PaymentService)
+        def (send, check, cancel) = (1..3).collect { UUID.randomUUID().toString() }
+        [send, check, cancel].each { saveRepeat('0 seconds', it) }
+        timePasses('5 minutes', check)
+        soon.eventually { assert row(check).next_call == 'FIND_STATUS' }
+        app.calls.requestCancellation(cancellation('10.50', cancel))
+        def ours = { claimed -> claimed*.id()*.value().findAll { it in [send, check, cancel] } }
+
+        expect:
+        ours(paymentService.claimNextCancellations(200)) == [cancel]
+        ours(paymentService.claimNextChecks(200)) == [check]
+        ours(paymentService.saveNextSends(200)*.claimed()) == [send]
+
+        cleanup:
+        app?.close()
     }
 
     def "a batch locks its payments in the order of their ids, and another instance skips its messages"() {
@@ -368,7 +399,7 @@ class InstanceSpec extends FictionalBankSpecification {
         timePasses('10 days')
         def send = paymentService.saveNextSends(1).first()
         timePasses('10 days')
-        def claimed = paymentService.claimNextFollowUpRequests(1).first()
+        def claimed = paymentService.claimNextChecks(1).first()
         assert [send.claimed().id().value(), claimed.id().value()] == [id, id]
 
         when:
@@ -454,9 +485,9 @@ class InstanceSpec extends FictionalBankSpecification {
         soon.eventually { assert bank.sends(id).size() == 1 }
 
         when:
-        def worker = app.worker()
+        def work = ProxyApp.JOBS.collect { app.work(it) }
         def stop = CompletableFuture.runAsync { app.close() }
-        soon.eventually { assert worker.creditTransfers.picker.shutdown && worker.followUpRequests.picker.shutdown }
+        soon.eventually { assert work.every { it.picker.shutdown } }
 
         then:
         !stop.done

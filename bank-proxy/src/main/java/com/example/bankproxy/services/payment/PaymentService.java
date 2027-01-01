@@ -22,7 +22,7 @@ public interface PaymentService {
     /** The ones that exist, in any order. */
     List<Payment> findAll(List<PaymentId> ids);
 
-    /** Takes payments that are due to be sent, and saves that they are sent now. */
+    /** Takes payments that are due to be sent, for the first time or again, and saves that they are sent now. */
     List<SavedSend> saveNextSends(int limit);
 
     /**
@@ -31,20 +31,27 @@ public interface PaymentService {
      */
     boolean stopNextUnsent();
 
+    /** Gives late repeats to the status check, and returns true when there can be more. */
+    boolean checkNextLateRepeats(int limit);
+
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();
 
     /** Gives the payment to the bank, and returns its reply. */
     CompletedRequest send(SavedSend send);
 
-    /** Takes payments that are due for a follow-up request: for their status, or for a cancellation. */
-    List<ClaimedPayment<Payment.Open>> claimNextFollowUpRequests(int limit);
+    List<ClaimedPayment<Payment.Open>> claimNextChecks(int limit);
 
-    /** Sends the bank a request for the status, or for a cancellation, and returns its reply. */
-    CompletedRequest sendFollowUpRequest(ClaimedPayment<Payment.Open> claimed);
+    /** Asks the bank for the status, and returns its reply. */
+    CompletedRequest check(ClaimedPayment<Payment.Open> claimed);
 
-    /** Saves the replies together, and returns for each the send that has to be made at once, if there is one. */
-    List<Optional<SavedSend>> saveReplies(List<CompletedRequest> replies);
+    List<ClaimedPayment<Payment.Open>> claimNextCancellations(int limit);
+
+    /** Asks the bank to cancel the payment, and returns its reply. */
+    CompletedRequest cancel(ClaimedPayment<Payment.Open> claimed);
+
+    /** Saves the replies together, with what each payment needs next. */
+    void saveReplies(List<CompletedRequest> replies);
 
     /**
      * Stops a payment that was not sent, also when it comes later. For one that was sent, only a customer's request makes the bank
