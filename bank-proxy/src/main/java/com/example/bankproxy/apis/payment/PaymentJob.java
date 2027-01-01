@@ -17,7 +17,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 /** Makes one kind of request to the bank for each payment that it is due for, and saves the reply. */
 abstract class PaymentJob<T> implements DisposableBean {
 
-    private final DueWork<T> dueWork;
+    final DueWork<T> dueWork;
     private final Duration claimFor;
 
     PaymentJob(

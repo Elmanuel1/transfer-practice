@@ -1,6 +1,7 @@
 package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -17,9 +18,9 @@ interface PaymentLockRepository {
 
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);
 
-    List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
+    List<ClaimedSend> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
 
-    void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy);
+    int updateLateRepeatsToCheck(DbTransaction tx, int limit, RetryPolicy policy);
 
     List<ClaimedPayment<Payment.Open>> claimPaymentsToAskAbout(DbTransaction tx, NextCall.Kind kind, int limit, Duration claimFor);
 

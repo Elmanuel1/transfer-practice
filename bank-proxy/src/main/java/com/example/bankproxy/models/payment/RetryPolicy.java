@@ -58,18 +58,20 @@ public record RetryPolicy(
     }
 
     /**
-     * When the answer came that led to the next call. That call is a fixed time after it, so no time is lost. It can be a little
+     * When the answer came that led to the next call. A send is due at once, and any other call a fixed time after it, so no time is lost. It can be a little
      * too early, and then a person is told twice.
      */
     Instant lastAnswer(NextCall next, @Nullable SendCount count, @Nullable CancellationRequest cancellation) {
+        if (next.kind() == NextCall.Kind.SEND) {
+            return next.at();
+        }
         if (cancellation != null
                 && cancellation.isOpen()
                 && !next.at().isAfter(cancellation.lastSentAt().plus(cancellationStatusFor).plus(cancellationStatusEvery))) {
             return next.at().minus(cancellationStatusEvery);
         }
         if (count != null && next.at().equals(notFoundCountsFrom(count))) {
-            // A repeat goes out up to statusEvery after the answer that led to it.
-            return count.sends() == 1 ? count.lastAt() : count.lastAt().minus(statusEvery);
+            return count.lastAt();
         }
         return next.at().minus(statusEvery);
     }

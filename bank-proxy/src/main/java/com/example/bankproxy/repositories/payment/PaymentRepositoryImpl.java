@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CancellationRow;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -79,13 +80,13 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
+    public List<ClaimedSend> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
         return paymentLockRepository.claimPaymentsToSend(tx, limit, policy, claimFor);
     }
 
     @Override
-    public void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy) {
-        paymentLockRepository.updateLateRepeatsToCheck(tx, policy);
+    public int updateLateRepeatsToCheck(DbTransaction tx, int limit, RetryPolicy policy) {
+        return paymentLockRepository.updateLateRepeatsToCheck(tx, limit, policy);
     }
 
     @Override

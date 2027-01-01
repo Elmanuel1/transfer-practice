@@ -30,6 +30,18 @@ class SendJobSpec extends Specification {
         tests.get() >= 3
     }
 
+    def "late repeats go to the check job batch after batch, until one is not full"() {
+        given:
+        def batches = [true, true, false]
+        paymentService.checkNextLateRepeats(1) >> { batches.removeFirst() }
+
+        when:
+        sendJob.giveUpLateSends()
+
+        then:
+        batches.empty
+    }
+
     def "a database that fails while payments are stopped does not end the work"() {
         given:
         paymentService.saveNextSends(_) >> []

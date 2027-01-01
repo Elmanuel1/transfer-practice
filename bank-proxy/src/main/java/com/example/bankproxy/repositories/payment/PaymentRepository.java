@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
@@ -30,10 +31,10 @@ public interface PaymentRepository {
     Optional<Instant> findOldestOpen();
 
     /** Picks those that are due to be sent and that no other instance has locked or claimed, and saves them as sent and claimed. */
-    List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
+    List<ClaimedSend> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor);
 
-    /** Lets the bank be asked again before a repeat whose "not found" is too old to send on. */
-    void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy);
+    /** Lets the bank be asked again before a repeat whose "not found" is too old to send on, and returns how many it changed. */
+    int updateLateRepeatsToCheck(DbTransaction tx, int limit, RetryPolicy policy);
 
     /** Returns one that was never sent, that is due for at least this long, that nobody has locked, and that has no cancellation request. */
     Optional<LockedPayment<Payment.Pending>> findNextToSendSkipLocked(DbTransaction tx, Duration dueFor);

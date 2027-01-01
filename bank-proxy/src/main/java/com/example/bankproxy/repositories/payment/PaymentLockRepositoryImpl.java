@@ -2,6 +2,7 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
@@ -55,12 +56,11 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
 
     // MATERIALIZED: the rows are picked once, before the update. A rejected cancellation request can be there, and a send does not need it.
     @Override
-    public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(
-            DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
+    public List<ClaimedSend> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
         return jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
-                            SELECT id
+                            SELECT id, next_call_at AS due_since
                             FROM payments
                             WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
                               AND (sends = 0 OR next_call_at > CURRENT_TIMESTAMP - CAST(:notFoundValidFor AS INTERVAL))
@@ -75,23 +75,22 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                             claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
                         FROM next
                         WHERE payments.id = next.id
-                        RETURNING payments.*, CURRENT_TIMESTAMP AS now
+                        RETURNING payments.*, CURRENT_TIMESTAMP AS now, due_since
                         """)
                 .param("limit", limit)
                 .param("notFoundValidFor", policy.statusEvery().toString())
                 .param("notFoundCountsAfter", policy.notFoundCountsAfter().toString())
                 .param("claimFor", claimFor.toString())
-                .query(LOCKED)
-                .list()
-                .stream()
-                .map(row -> row.toClaimed(null, Payment.InProgress.class))
-                .toList();
+                .query((row, rowNumber) -> new ClaimedSend(
+                        LOCKED.mapRow(row, rowNumber).toClaimed(null, Payment.InProgress.class),
+                        row.getObject("due_since", OffsetDateTime.class).toInstant()))
+                .list();
     }
 
-    // The check is due since the answer before, so a person is still told of a limit that passed since then.
+    // The check is due as long after the "not found" as after any other answer, so a limit that passed since then is told once.
     @Override
-    public void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy) {
-        jdbc.sql(
+    public int updateLateRepeatsToCheck(DbTransaction tx, int limit, RetryPolicy policy) {
+        return jdbc.sql(
                         """
                         WITH late AS MATERIALIZED (
                             SELECT id
@@ -99,11 +98,14 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                             WHERE next_call = 'SEND' AND sends > 0
                               AND next_call_at <= CURRENT_TIMESTAMP - CAST(:notFoundValidFor AS INTERVAL)
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
+                            ORDER BY next_call_at
+                            LIMIT :limit
                             FOR NO KEY UPDATE SKIP LOCKED)
-                        UPDATE payments SET next_call = 'FIND_STATUS'
+                        UPDATE payments SET next_call = 'FIND_STATUS', next_call_at = next_call_at + CAST(:notFoundValidFor AS INTERVAL)
                         FROM late
                         WHERE payments.id = late.id
                         """)
+                .param("limit", limit)
                 .param("notFoundValidFor", policy.statusEvery().toString())
                 .update();
     }

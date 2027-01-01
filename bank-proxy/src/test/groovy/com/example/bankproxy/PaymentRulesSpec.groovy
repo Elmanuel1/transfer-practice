@@ -5,6 +5,7 @@ import com.example.bankproxy.models.payment.BankReply
 import com.example.bankproxy.models.payment.CancellationReply
 import com.example.bankproxy.models.payment.CancelledBy
 import com.example.bankproxy.models.payment.ClaimedPayment
+import com.example.bankproxy.models.payment.ClaimedSend
 import com.example.bankproxy.models.payment.Decision
 import com.example.bankproxy.models.payment.NextCall
 import com.example.bankproxy.models.payment.Payment
@@ -111,12 +112,21 @@ class PaymentRulesSpec extends Specification {
     }
 
     def "a person is told when the limit passes after the status request that led to a repeat, and before the repeat"() {
-        given: "a repeat that waited from 5 seconds before the limit until 5 seconds after it"
-        def count = new SendCount(2, SENT, at(HALF_AN_HOUR + 5))
+        given: "a repeat that waited until 5 seconds after the limit"
+        def now = at(HALF_AN_HOUR + 5)
+        def count = new SendCount(2, SENT, now)
         def payment = new Payment.InProgress(payment().order(), count, null, NextCall.findStatus(POLICY.notFoundCountsFrom(count)))
 
-        expect:
-        payment.isOverdue(at(HALF_AN_HOUR + 6), POLICY)
+        expect: "told when it is sent, unless the answer before came after the limit"
+        new ClaimedSend(new ClaimedPayment(payment, now, now.plusSeconds(60)), at(HALF_AN_HOUR + answered)).saved(POLICY).overdueSince() == told
+
+        and: "not again with the next answer"
+        !payment.isOverdue(at(HALF_AN_HOUR + 200), POLICY)
+
+        where:
+        answered || told
+        -5       || SENT
+        1        || null
     }
 
     def "an answer '#second' after '#first' to the same cancellation request #what"() {

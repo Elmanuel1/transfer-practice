@@ -9,6 +9,7 @@ import com.example.bankproxy.models.payment.CompletedRequest;
 import com.example.bankproxy.models.payment.CancellationMessage;
 import com.example.bankproxy.models.payment.CancelledBy;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.ClaimedSend;
 import com.example.bankproxy.models.payment.Decision;
 import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
@@ -101,7 +102,11 @@ class PaymentServiceImpl implements PaymentService {
     @Override
     public List<SavedSend> saveNextSends(int limit) {
         return bankClient.takeWork(limit, permitted -> database
-                .commitAll(tx -> paymentRepository.claimPaymentsToSend(tx, permitted, policy, claimFor))
+                .commitAll(tx -> {
+                    List<ClaimedSend> sends = paymentRepository.claimPaymentsToSend(tx, permitted, policy, claimFor);
+                    tx.afterCommit(() -> sends.forEach(send -> paymentLog.log(send.saved(policy))));
+                    return sends.stream().map(ClaimedSend::claimed).toList();
+                })
                 .stream()
                 .map(SavedSend::new)
                 .toList());
@@ -123,8 +128,8 @@ class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public void checkLateRepeats() {
-        database.inTransaction((DbTransaction tx) -> paymentRepository.updateLateRepeatsToCheck(tx, policy));
+    public boolean checkNextLateRepeats(int limit) {
+        return database.inTransaction((DbTransaction tx) -> paymentRepository.updateLateRepeatsToCheck(tx, limit, policy)) == limit;
     }
 
     @Override

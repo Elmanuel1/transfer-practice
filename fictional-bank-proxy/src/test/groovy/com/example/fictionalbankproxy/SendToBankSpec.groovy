@@ -377,13 +377,54 @@ class SendToBankSpec extends FictionalBankSpecification {
         given:
         bank.payments[id] = [paymentId: id, status: 'PDNG']
 
-        when: "first sent 20 minutes before the bank said that it does not have it, which was 12 minutes ago"
-        saveRepeat('12 minutes')
+        when: "the limit passed 8 minutes ago, 10 minutes after the bank said that it does not have it"
+        saveRepeat('18 minutes')
 
         then:
         settled(0, 1)
         errors().size() == 1
         errors().first().startsWith("Payment $id has no result since ")
+    }
+
+    def "a person is told once of a time limit that passed just before the payment is sent again"() {
+        given:
+        bank.onSend(id, takes('PDNG'))
+
+        when: "the limit passed 30 seconds ago, and half a minute before that the bank said that it does not have the payment"
+        saveRepeat('1 minute', id, '29 minutes 30 seconds')
+
+        then:
+        settled(1, 0)
+        errors().size() == 1
+
+        when:
+        timePasses(NOT_FOUND_COUNTS_AFTER)
+
+        then:
+        settled(1, 1)
+        errors().size() == 1
+    }
+
+    def "a person is told once of a time limit that passed before the bank says that it does not have the payment"() {
+        given: "a bank that gets only the second send"
+        bank.onSend(id, cutsTheConnection(false), takes('PDNG'))
+        send()
+        settled(1, 0)
+
+        when:
+        timePasses('33 minutes')
+
+        then:
+        settled(2, 1)
+        row().sends == 2
+        errors().size() == 1
+
+        when:
+        timePasses(NOT_FOUND_COUNTS_AFTER)
+
+        then:
+        settled(2, 2)
+        errors().size() == 1
     }
 
     private void send() {

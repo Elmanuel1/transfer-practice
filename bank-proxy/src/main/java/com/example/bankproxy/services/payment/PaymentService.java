@@ -31,8 +31,8 @@ public interface PaymentService {
      */
     boolean stopNextUnsent();
 
-    /** Lets the bank be asked again about payments whose repeat waited too long, because its answer can be wrong by now. */
-    void checkLateRepeats();
+    /** Lets the bank be asked again about payments whose repeat waited too long, because its answer can be wrong by now. True when there can be more. */
+    boolean checkNextLateRepeats(int limit);
 
     /** When the oldest payment without a result came. */
     Optional<Instant> findOldestOpen();

@@ -85,14 +85,14 @@ abstract class FictionalBankSpecification extends Specification {
                     'Rent of May', 'PENDING', 'SEND', now() + INTERVAL '1 hour')""").param(paymentId).update()
     }
 
-    /** One that was sent once, 20 minutes before the bank said that it does not have it. That was so long ago. */
-    void saveRepeat(String notFoundFor, String paymentId = id) {
+    /** One that was sent once. The bank said so long ago, and so long after the send, that it does not have it. */
+    void saveRepeat(String notFoundFor, String paymentId = id, String notFoundAfter = '20 minutes') {
         jdbc.sql("""
                 INSERT INTO payments (id, amount, currency, sender_account_id, sender_name, sender_street, sender_postcode, sender_town, sender_country,
                     receiver_name, receiver_bank, receiver_account_number, message, status, sends, first_sent_at, last_sent_at, next_call, next_call_at)
                 SELECT ?, 10.50, 'USD', 'acc_1', 'Alice Sender', '1 Main Street', '100001', 'Lagos', 'NG', 'Bob Receiver', 'ABCDUS33', '0123456789',
-                    'Rent of May', 'IN_PROGRESS', 1, due_at - INTERVAL '20 minutes', due_at - INTERVAL '20 minutes', 'SEND', due_at
-                FROM (SELECT now() - CAST(? AS INTERVAL) AS due_at) time""").params(paymentId, notFoundFor).update()
+                    'Rent of May', 'IN_PROGRESS', 1, sent_at, sent_at, 'SEND', due_at
+                FROM (SELECT due_at, due_at - CAST(? AS INTERVAL) AS sent_at FROM (SELECT now() - CAST(? AS INTERVAL) AS due_at) due) time""").params(paymentId, notFoundAfter, notFoundFor).update()
     }
 
     /** Makes all of them due in one moment, so an instance finds more than it can take. */

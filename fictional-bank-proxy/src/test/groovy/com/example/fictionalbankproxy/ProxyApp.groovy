@@ -73,8 +73,7 @@ class ProxyApp implements AutoCloseable {
 
     /** Shows which work of a job is open, which nothing outside the app can tell. */
     Object work(String job) {
-        def bean = context.getBean(job)
-        bean.class.superclass.getDeclaredField('dueWork').tap { accessible = true }.get(bean)
+        context.getBean(job).dueWork
     }
 
     @Override
