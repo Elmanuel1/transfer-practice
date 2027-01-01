@@ -27,11 +27,11 @@ import org.springframework.validation.annotation.Validated;
  * @param sendValidFor a send that was saved longer ago than this is not made any more
  * @param claimFor how long one instance has a payment for itself
  * @param pollEvery how often each instance looks for payments that are due, and for messages of the bank that are not processed
- * @param openCalls the most first sends, and the most follow-up requests, that one instance makes at a time. A later send counts as a follow-up request. With 0 it only saves payments
+ * @param openCalls the most calls that each job of one instance has open at a time. With 0 it only saves payments
  * @param batchSize the most payments that one statement picks, the most replies of the bank that are saved together, and the most messages of the bank that are processed together
  * @param maxSends how often a payment is sent at most. The table allows 3
  * @param notFoundCountsAfter how long after the end of a send the bank can still say that it does not have the payment, although it does
- * @param statusEvery the time between two status requests for a payment that has no result
+ * @param statusEvery the time between two status requests for a payment that has no result, and how long a "not found" can lead to another send
  * @param overdueAfter how long after the first send a person is told that there is no result
  * @param takesCancellationRequests whether this bank can be asked to cancel a payment
  * @param cancellationStatusEvery the time between two status requests right after a cancellation request

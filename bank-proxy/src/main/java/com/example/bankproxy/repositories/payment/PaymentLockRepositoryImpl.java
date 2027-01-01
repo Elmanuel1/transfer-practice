@@ -2,9 +2,11 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CancellationRequest;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
+import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.bankproxy.repositories.payment.PaymentRepository.LockedPayment;
 import com.example.transfers.database.DbTransaction;
 import java.time.Duration;
@@ -39,7 +41,7 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                         """
                         SELECT *, CURRENT_TIMESTAMP AS now
                         FROM payments
-                        WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP - CAST(:dueFor AS INTERVAL)
+                        WHERE next_call = 'SEND' AND sends = 0 AND next_call_at <= CURRENT_TIMESTAMP - CAST(:dueFor AS INTERVAL)
                           AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                         ORDER BY next_call_at
                         LIMIT 1
@@ -51,22 +53,24 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                 .map(row -> row.with(null, Payment.Pending.class));
     }
 
-    // MATERIALIZED: the rows are picked once, before the update.
+    // MATERIALIZED: the rows are picked once, before the update. A rejected cancellation request can be there, and a send does not need it.
     @Override
     public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(
-            DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor) {
+            DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
         return jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
                             SELECT id
                             FROM payments
                             WHERE next_call = 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
+                              AND (sends = 0 OR next_call_at > CURRENT_TIMESTAMP - CAST(:notFoundValidFor AS INTERVAL))
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                             ORDER BY next_call_at
                             LIMIT :limit
                             FOR NO KEY UPDATE SKIP LOCKED)
                         UPDATE payments
-                        SET status = 'IN_PROGRESS', sends = 1, first_sent_at = CURRENT_TIMESTAMP, last_sent_at = CURRENT_TIMESTAMP,
+                        SET status = 'IN_PROGRESS', sends = sends + 1, first_sent_at = coalesce(first_sent_at, CURRENT_TIMESTAMP),
+                            last_sent_at = CURRENT_TIMESTAMP,
                             next_call = 'FIND_STATUS', next_call_at = CURRENT_TIMESTAMP + CAST(:notFoundCountsAfter AS INTERVAL),
                             claimed_until = CURRENT_TIMESTAMP + CAST(:claimFor AS INTERVAL)
                         FROM next
@@ -74,7 +78,8 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                         RETURNING payments.*, CURRENT_TIMESTAMP AS now
                         """)
                 .param("limit", limit)
-                .param("notFoundCountsAfter", notFoundCountsAfter.toString())
+                .param("notFoundValidFor", policy.statusEvery().toString())
+                .param("notFoundCountsAfter", policy.notFoundCountsAfter().toString())
                 .param("claimFor", claimFor.toString())
                 .query(LOCKED)
                 .list()
@@ -83,14 +88,35 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                 .toList();
     }
 
+    // The check is due since the answer before, so a person is still told of a limit that passed since then.
     @Override
-    public List<ClaimedPayment<Payment.Open>> claimPaymentsToFollowUp(DbTransaction tx, int limit, Duration claimFor) {
+    public void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy) {
+        jdbc.sql(
+                        """
+                        WITH late AS MATERIALIZED (
+                            SELECT id
+                            FROM payments
+                            WHERE next_call = 'SEND' AND sends > 0
+                              AND next_call_at <= CURRENT_TIMESTAMP - CAST(:notFoundValidFor AS INTERVAL)
+                              AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
+                            FOR NO KEY UPDATE SKIP LOCKED)
+                        UPDATE payments SET next_call = 'FIND_STATUS'
+                        FROM late
+                        WHERE payments.id = late.id
+                        """)
+                .param("notFoundValidFor", policy.statusEvery().toString())
+                .update();
+    }
+
+    // The first condition is the one of the index.
+    @Override
+    public List<ClaimedPayment<Payment.Open>> claimPaymentsToAskAbout(DbTransaction tx, NextCall.Kind kind, int limit, Duration claimFor) {
         List<LockedRow> rows = jdbc.sql(
                         """
                         WITH next AS MATERIALIZED (
                             SELECT id
                             FROM payments
-                            WHERE next_call <> 'SEND' AND next_call_at <= CURRENT_TIMESTAMP
+                            WHERE next_call <> 'SEND' AND next_call = :kind AND next_call_at <= CURRENT_TIMESTAMP
                               AND (claimed_until IS NULL OR claimed_until <= CURRENT_TIMESTAMP)
                             ORDER BY next_call_at
                             LIMIT :limit
@@ -100,6 +126,7 @@ class PaymentLockRepositoryImpl implements PaymentLockRepository {
                         WHERE payments.id = next.id
                         RETURNING payments.*, CURRENT_TIMESTAMP AS now
                         """)
+                .param("kind", kind.name())
                 .param("limit", limit)
                 .param("claimFor", claimFor.toString())
                 .query(LOCKED)

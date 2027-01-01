@@ -337,7 +337,7 @@ class SendToBankSpec extends FictionalBankSpecification {
         timePasses('61 seconds')
         soon.eventually { assert row().status == saved }
         late.countDown()
-        soon.eventually { assert app.worker().followUpRequests.freeCalls.availablePermits() == 200 }
+        soon.eventually { assert app.work('checkJob').freeCalls.availablePermits() == 200 }
 
         then:
         soon.eventually {
@@ -351,6 +351,39 @@ class SendToBankSpec extends FictionalBankSpecification {
         'ACSC' | 'PAID'     | 'RJCT' | ['RJCT']
         'RJCT' | 'FAILED'   | 'ACSC' | ['ACSC']
         'ACSC' | 'PAID'     | 'ACSC' | []
+    }
+
+    def "a repeat that waited too long is checked first, and a bank that #what gets #requests"() {
+        given: "the bank said 5 minutes ago that it does not have the payment"
+        if (hasIt) {
+            bank.payments[id] = [paymentId: id, status: 'ACSC']
+        }
+
+        when:
+        saveRepeat('5 minutes')
+
+        then:
+        soon.eventually { assert row().status == 'PAID' }
+        row().sends == sends
+        bank.requests.findAll { it.paymentId == id }*.method == requests
+
+        where:
+        what                | hasIt | sends | requests
+        'has the payment'   | true  | 1     | ['GET']
+        'does not have it'  | false | 2     | ['GET', 'POST']
+    }
+
+    def "a person is told of a time limit that passed while a repeat waited"() {
+        given:
+        bank.payments[id] = [paymentId: id, status: 'PDNG']
+
+        when: "first sent 20 minutes before the bank said that it does not have it, which was 12 minutes ago"
+        saveRepeat('12 minutes')
+
+        then:
+        settled(0, 1)
+        errors().size() == 1
+        errors().first().startsWith("Payment $id has no result since ")
     }
 
     private void send() {

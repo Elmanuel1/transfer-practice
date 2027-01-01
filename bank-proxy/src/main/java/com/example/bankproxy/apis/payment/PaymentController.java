@@ -27,21 +27,23 @@ import org.springframework.stereotype.Controller;
 class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
 
     private final PaymentService paymentService;
-    private final PaymentWorker worker;
+    private final SendJob sendJob;
+    private final CheckJob checkJob;
+    private final CancelJob cancelJob;
     private final ReturnedPaymentService returnedPaymentService;
 
     @Override
     public void send(SendRequest request, StreamObserver<SendResponse> response) {
         response.onNext(ResponseMapper.toSendResponse(paymentService.save(RequestMapper.toOrder(request))));
         response.onCompleted();
-        worker.startCreditTransfers();
+        sendJob.start();
     }
 
     @Override
     public void cancel(CancelRequest request, StreamObserver<CancelResponse> response) {
         response.onNext(ResponseMapper.toCancelResponse(paymentService.requestCancellation(RequestMapper.toOrder(request), CancelledBy.TIME_LIMIT)));
         response.onCompleted();
-        worker.startFollowUpRequests();
+        checkJob.start();
     }
 
     @Override
@@ -50,7 +52,9 @@ class PaymentController extends BankPaymentsGrpc.BankPaymentsImplBase {
         response.onNext(ResponseMapper.toRequestCancellationResponse(
                 paymentService.requestCancellation(RequestMapper.toOrder(request), CancelledBy.CUSTOMER)));
         response.onCompleted();
-        worker.startFollowUpRequests();
+        // The bank gets a request only for a payment that was sent. For any other it is asked for the status.
+        cancelJob.start();
+        checkJob.start();
     }
 
     @Override

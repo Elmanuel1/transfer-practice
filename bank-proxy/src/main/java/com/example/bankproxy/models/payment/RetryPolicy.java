@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param maxSends how often a payment is sent at most, always with the same id
  * @param notFoundCountsAfter how long after a send was saved the bank can still say that it does not have the payment, although it does
  * @param statusEvery the time between two status requests for a payment that has no result, and between two repeats of a cancellation
- * request
+ * request. A "not found" that is older leads to no other send
  * @param overdueAfter how long after the first send a person is told that there is no result
  * @param takesCancellationRequests whether the bank can be asked to cancel a payment
  * @param cancellationStatusEvery the time between two status requests right after a cancellation request
@@ -68,7 +68,8 @@ public record RetryPolicy(
             return next.at().minus(cancellationStatusEvery);
         }
         if (count != null && next.at().equals(notFoundCountsFrom(count))) {
-            return count.lastAt();
+            // A repeat goes out up to statusEvery after the answer that led to it.
+            return count.sends() == 1 ? count.lastAt() : count.lastAt().minus(statusEvery);
         }
         return next.at().minus(statusEvery);
     }

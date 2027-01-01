@@ -2,9 +2,11 @@ package com.example.bankproxy.repositories.payment;
 
 import com.example.bankproxy.models.payment.CancellationRow;
 import com.example.bankproxy.models.payment.ClaimedPayment;
+import com.example.bankproxy.models.payment.NextCall;
 import com.example.bankproxy.models.payment.Payment;
 import com.example.bankproxy.models.payment.PaymentId;
 import com.example.bankproxy.models.payment.PaymentRow;
+import com.example.bankproxy.models.payment.RetryPolicy;
 import com.example.transfers.database.DbTransaction;
 import com.example.transfers.database.StandbyWait;
 import java.time.Duration;
@@ -77,14 +79,18 @@ class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(
-            DbTransaction tx, int limit, Duration notFoundCountsAfter, Duration claimFor) {
-        return paymentLockRepository.claimPaymentsToSend(tx, limit, notFoundCountsAfter, claimFor);
+    public List<ClaimedPayment<Payment.InProgress>> claimPaymentsToSend(DbTransaction tx, int limit, RetryPolicy policy, Duration claimFor) {
+        return paymentLockRepository.claimPaymentsToSend(tx, limit, policy, claimFor);
     }
 
     @Override
-    public List<ClaimedPayment<Payment.Open>> claimPaymentsToFollowUp(DbTransaction tx, int limit, Duration claimFor) {
-        return paymentLockRepository.claimPaymentsToFollowUp(tx, limit, claimFor);
+    public void updateLateRepeatsToCheck(DbTransaction tx, RetryPolicy policy) {
+        paymentLockRepository.updateLateRepeatsToCheck(tx, policy);
+    }
+
+    @Override
+    public List<ClaimedPayment<Payment.Open>> claimPaymentsToAskAbout(DbTransaction tx, NextCall.Kind kind, int limit, Duration claimFor) {
+        return paymentLockRepository.claimPaymentsToAskAbout(tx, kind, limit, claimFor);
     }
 
     @Override
